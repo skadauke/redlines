@@ -27,6 +27,7 @@ import {
   EditError,
   newestView,
   parse,
+  fineEdits,
   plainPayload,
   TAKES_IN,
   Untrackable,
@@ -806,13 +807,73 @@ function markNames(state: EditorState, from: number, to: number): string[] {
 }
 
 /**
+ * `edit` written as one replacement of the author's that runs from `from` (the block above, or the
+ * container) to the first mark of another person's after the edit, and starts after the last one of
+ * theirs before it, so that their marks stay outside it, live and theirs (#2413): where the format
+ * writes that at its own grain (it reads alike in every order of decisions) and the newest view
+ * reads as the key's edit. Null where it doesn't.
+ */
+function theirsOutside(
+  state: EditorState,
+  edit: KeyEdit,
+  from: number,
+  block: Block,
+): KeyEdit | null {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  if (!parsed || !me) return null;
+  const set = state.changes(edit.changes);
+  let lo = Infinity;
+  let hi = -Infinity;
+  set.iterChangedRanges((a, b) => {
+    lo = Math.min(lo, a);
+    hi = Math.max(hi, b);
+  });
+  if (!Number.isFinite(lo)) return null;
+  // Their markers, in the file.
+  const markers = parsed.marks
+    .filter((mark) => mark.entry.by !== me)
+    .flatMap((mark) =>
+      mark.segments.flatMap(({ open, close }) => (close ? [open, close] : [open])),
+    );
+  if (markers.some((m) => m.from < hi && m.to > lo)) return null;
+  const start = Math.max(from, ...markers.filter((m) => m.to <= lo).map((m) => m.to));
+  const after = markers.filter((m) => m.from >= hi).map((m) => m.from);
+  const end = after.length ? Math.min(...after) : state.doc.lineAt(block.lines.to).to;
+  if (start > lo || end < hi) return null;
+  const text = state.doc.toString();
+  const planned = set.apply(state.doc).toString();
+  const insert = planned.slice(start, set.mapPos(end, 1));
+  try {
+    const ctx = contextFor(state);
+    const { changes } = fineEdits(text, [{ from: start, to: end, insert }], ctx);
+    const written = applyChanges(text, changes);
+    const live = new Set(parse(written).marks.map((mark) => mark.id));
+    if (parsed.marks.some((mark) => mark.entry.by !== me && !live.has(mark.id))) return null;
+    const read = (file: string) => newestView(file).text.replace(/\n+$/, '');
+    if (read(written) !== read(planned)) return null;
+    const caret = caretKeptInLine(state, changes, state.selection.main.head);
+    return {
+      changes,
+      selection: EditorSelection.single(caret),
+      userEvent: 'delete.backward.block',
+      caretExact: caret,
+      final: true,
+    };
+  } catch (error) {
+    if (error instanceof EditError || error instanceof Untrackable) return null;
+    throw error;
+  }
+}
+
+/**
  * Whether the tracked layer, writing `edit`, would take a pending mark or comment of another
  * person's into the old text of the author's replacement, where it is no longer theirs to decide
- * (#2405). Tried only where one of theirs is in `around`, the outermost container of the block.
+ * (#2405, #2413). Tried only where one of theirs has a marker in `from`–`to`.
  */
-function foldsTheirs(state: EditorState, edit: KeyEdit, around: SyntaxNode): boolean {
+function foldsTheirs(state: EditorState, edit: KeyEdit, from: number, to: number): boolean {
   if (!state.field(trackingField, false) || edit.plain || edit.changes.length === 0) return false;
-  if (!othersMarkIn(state, around.from, around.to)) return false;
+  if (!othersMarkIn(state, from, to)) return false;
   const me = state.facet(authorFacet)?.handle;
   const parsed = state.field(parsedField, false);
   if (!parsed) return false;
@@ -2603,10 +2664,15 @@ export function planBackspace(state: EditorState): KeyEdit | null {
     const level = levelInOwnChange(state, block) ?? innerQuoteLevel(state, block, nodes);
     edit = level && nextPressWorks(state, level) ? level : unquote(state, block, inner);
   } else edit = joinOrMove(state, block, prev, 'delete.backward.block');
-  // In a quote, a write that would take another person's mark into the author's old text asks to
-  // be made without tracking instead, which keeps the mark theirs (#2405).
-  if (nodes.some((node) => node.name === 'Blockquote') && foldsTheirs(state, edit, nodes[0]!)) {
-    return { ...nothing(state), refusal: TAKES_IN };
+  // At an item's start or in a quote, a write that would take another person's mark into the
+  // author's old text asks to be made without tracking instead, which keeps the mark theirs (#2405,
+  // #2413). Their marks are looked for from the block above to the end of the outermost container.
+  if (item || nodes.some((node) => node.name === 'Blockquote')) {
+    const from = prev ? prev.lines.from : (nodes[0]?.from ?? block.lines.from);
+    const to = Math.max(nodes[0]?.to ?? 0, block.lines.to);
+    if (foldsTheirs(state, edit, from, to)) {
+      return theirsOutside(state, edit, from, block) ?? { ...nothing(state), refusal: TAKES_IN };
+    }
   }
   // A container inside another (a quote in a quote, a list in a quote) on the first line of the file:
   // the format has no place for the mark in front of its marker; the words say what to do (#248).

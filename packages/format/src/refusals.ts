@@ -700,6 +700,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "#2202: Backspace at an item's start under a code fence, whose fine write SYNTAX_ONLY refused (its marker on the closing fence's line), with a mark in what the item's replacement would take in, which it would fold into its old text: the same ask as before, in words that say why, and the editor asks to make it without tracking, which keeps every mark; with no mark there the item is replaced",
   ],
   [
+    'packages/editor/src/blocks/joins.ts',
+    'TAKES_IN',
+    'alert',
+    "#2405, #2413: Backspace at an item's start or in a quote whose tracked write would take another person's mark or comment into the author's old text, and no replacement that leaves it outside reads alike: the editor asks to make it without tracking, which keeps every mark; it wrote the fold before",
+  ],
+  [
     'packages/format/src/table-widen.ts',
     'TAKES_IN',
     'alert',
