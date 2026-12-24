@@ -267,6 +267,12 @@ export interface ImageSpot {
   insert(paths: readonly string[]): boolean;
   /** Lets the spot go, when no image will be added. A spot that was used is let go already. */
   release(): void;
+  /**
+   * Present where the links can go in only without tracking, beside another person's change: asks
+   * the person first, and says whether to go on. Called before the images are saved, so that on
+   * Cancel nothing is saved; the spot is then let go.
+   */
+  ready?(): Promise<boolean>;
 }
 
 export interface EditorOptions {
