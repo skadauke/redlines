@@ -1319,9 +1319,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['plugins/formatting/src/index.ts', 'ALREADY_CODE', 'disable', 'already a code block'],
   [
     'plugins/formatting/src/index.ts',
-    'ITEMS_LEFT',
+    'ITEMS_LEFT(...whoseMarks(theirs))',
     'info',
-    'a list type written around another person’s marks: the items that hold them keep their type (#2378)',
+    'a list type written around another person’s marks: the items that hold them keep their type, and the notice says whose mark and what it is (#2378)',
   ],
   [
     'plugins/formatting/src/index.ts',
@@ -1337,9 +1337,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
-    'says[mine]',
+    'saysMine',
     'alert',
-    'the format’s own words for the caret’s item, said beside the level written around another person’s change (#2378)',
+    'the format’s own words for the caret’s item, said where it can’t be written or asked about beside another person’s mark (#2378)',
   ],
   [
     'plugins/formatting/src/index.ts',
