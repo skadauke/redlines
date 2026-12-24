@@ -758,7 +758,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       frame({
         title: 'Try it in a real document',
         detail:
-          'A short document is ready, with changes and a comment in it, and a few cards show you around. It stays in Help › Welcome to Redlines.',
+          'A short document is ready, with changes and a comment in it. Four small things to try, about a minute. It stays in Help › Welcome to Redlines.',
         body: [paper],
         buttons: [tryIt],
         left: empty,

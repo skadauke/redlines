@@ -2391,7 +2391,8 @@ question's default button.
    way. What each install said stays in view until Continue. Each install is the app's own command:
    the onboarding writes nothing itself. Esc goes on and installs nothing.
 4. **Try it in a real document.** No count, and the line "A short document is ready, with changes
-   and a comment in it, and a few cards show you around. It stays in Help › Welcome to Redlines.",
+   and a comment in it. Four small things to try, about a minute. It stays in Help › Welcome to
+   Redlines.", the four being the tour's cards,
    which is the way back to it after any ending. A small picture of it shows its first lines with
    their changes. **Try It** ends the first run and the tour follows;
    **New Empty Document**, at the left in Skip Setup's place, ends it with no tour, and so does Esc.
