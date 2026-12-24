@@ -7,7 +7,6 @@
 // Neither owns storage or a command: everything goes through `WelcomeDeps` and `TourDeps`, so the
 // windows and the tests give them theirs.
 
-import { SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { deriveHandle, toHandle } from './handle.ts';
 import { createColorPicker } from './ui/color-picker.ts';
 import './ui/onboarding.css';
@@ -63,29 +62,33 @@ export interface WelcomeDeps {
   restoreFocus(): void;
 }
 
-/** The stops of the tour, in order. */
-type TourKey = 'pen' | 'views' | 'palette' | 'sidebar' | 'report';
+/** The cards of the tour, in order (#2351): three that wait for something done, and the last. */
+type TourKey = 'pen' | 'views' | 'change' | 'done';
+
+/** The views, as the tour counts them: the simple look is Redlines' own. */
+export type TourView = 'clean' | 'simple' | 'redlines' | 'raw';
 
 export interface TourDeps {
   /** The window's element the cards are attached to. */
   container: HTMLElement;
-  /** Opens the Welcome to Redlines document in this window. */
+  /** Opens Welcome to Redlines in this window, where it holds nothing yet. */
   openWelcome(): Promise<void>;
   /**
-   * What the tour rings, when it is drawn. A card with no anchor stands in the middle of the
-   * window, with no arrow: the palette has no button, and opens there. `sidebarTabs` is what the
-   * sidebar's card points at, beside the sidebar, so that it covers neither Files nor Chat; the
-   * sidebar's button is ringed.
+   * What the first three cards point at, when it is drawn: the Redlines pen, the views button, and
+   * the change the third card asks about. A card with nothing to point at stands in the middle of
+   * the window, with no arrow, as the last does.
    */
-  anchors: Record<TourKey | 'sidebarTabs', () => HTMLElement | null>;
-  /**
-   * The sidebar, which the sidebar's and the report button's stops open (#1873): `show` opens it at
-   * a view, and `restore` puts it back as it was before the tour opened it.
-   */
-  sidebar?: {
-    show(view: 'files' | 'chat'): void;
-    restore(): void;
-  };
+  anchors: Record<Exclude<TourKey, 'done'>, () => HTMLElement | null>;
+  /** Calls `changed` after each edit and each change of what the window shows; returns its stop. */
+  watch(changed: () => void): () => void;
+  /** How many changes in the document are the person's own. */
+  ownChanges(): number;
+  /** The view the window shows. */
+  view(): TourView;
+  /** Whether the change the third card points at is still to be accepted or rejected. */
+  undecided(): boolean;
+  /** The person's name, which their changes are signed with. */
+  name(): string;
   /** Gives the keyboard back to the editor. */
   restoreFocus(): void;
 }
@@ -114,47 +117,35 @@ function button(label: string, primary = false): HTMLButtonElement {
 }
 
 /**
- * The cards of the tour, in order. A word between `**` is drawn bold. The sidebar's card shows
- * Files, then after `SIDEBAR_FILES_MS` Chat; the report button is in the sidebar's foot, so the
- * sidebar stays open for its card and is put back after it.
+ * The cards of the tour, in order (#2351). A word between `**` is drawn bold. The first three each
+ * wait for the person to do what they say, and go on by themselves once it is done; Next goes on
+ * without it.
  */
-const TOUR: readonly {
-  key: TourKey;
-  title: string;
-  text: string;
-  /** What the arrow points at, beside it, when it isn't what is ringed. */
-  beside?: 'sidebarTabs';
-}[] = [
+const TOUR: readonly { key: TourKey; title: string; text: string }[] = [
   {
     key: 'pen',
-    title: 'The Redlines pen',
-    text: 'Turns Track Changes on and off. While it is on, every edit you make is a change somebody can accept or reject.',
+    title: 'Make a change',
+    text: 'Track Changes is on. Type a few words anywhere in the document.',
   },
   {
     key: 'views',
-    title: 'Views',
-    text: '**Clean** shows the text as it will read, **Redlines** shows every change, and **Plain** shows the Markdown itself.',
+    title: 'Switch views',
+    text: 'Click here and try **Clean**, the text as it will read, and **Plain**, the Markdown itself. Then come back to **Redlines**.',
   },
   {
-    key: 'palette',
-    title: 'The command palette',
-    text: 'Press **⇧⌘P** and type to find any command or setting by name.',
+    key: 'change',
+    title: 'Accept or reject',
+    text: 'Bo suggested a change here. Hover over it and choose **Accept** or **Reject**.',
   },
   {
-    key: 'sidebar',
-    beside: 'sidebarTabs',
-    title: 'The sidebar',
-    text: 'Shows the **Files** of the document’s folder, and **Chat**, where your questions to agents are kept.',
-  },
-  {
-    key: 'report',
-    title: 'Report a problem',
-    text: 'Writes a GitHub issue for you to send, with the app’s build, your system and what went wrong, and your document’s text only if you choose to add it.',
+    key: 'done',
+    title: 'You’re all set',
+    text: 'Mention **@Claude** in a comment (⌥⌘M) and it answers in the thread. Press **⇧⌘P** to find any command. This document stays in **Help › Welcome to Redlines**.',
   },
 ];
 
-/** How long the sidebar's card shows Files before it shows Chat. */
-const SIDEBAR_FILES_MS = 1500;
+/** How long a card shows that its step is done before the next card comes. */
+export const TOUR_GO_ON_MS = 1200;
 
 /** A line of text, with each word between `**` in a `<strong>`. */
 function rich(text: string): (string | HTMLElement)[] {
@@ -547,9 +538,11 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
 }
 
 /**
- * Runs the tour: opens the Welcome document, then one card at a time points at the pen, the views
- * button, the command palette, the sidebar and the report button. Resolves when the last card is
- * done or the tour is skipped.
+ * Runs the tour (#2351): opens Welcome to Redlines, then one card at a time asks the person to make
+ * a change, to switch views and back, and to accept or reject Bo's change, each going on by itself
+ * once it is done, and ends with a card of what else there is. Next goes on at any time; Skip Tour
+ * and Esc end it. The keyboard stays in the document while a card waits, so that the person can
+ * type and choose; the last card takes it, for Done. Resolves when the tour ends.
  */
 export async function runTour(deps: TourDeps): Promise<void> {
   await deps.openWelcome().catch(() => {});
@@ -557,52 +550,42 @@ export async function runTour(deps: TourDeps): Promise<void> {
     let card: HTMLElement | null = null;
     let target: HTMLElement | null = null;
     let at = 0;
-    /** Whether the tour opened the sidebar, which it puts back when it leaves its two stops. */
-    let sidebarShown = false;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const later = (ms: number, run: () => void) => timers.push(setTimeout(run, ms));
+    let stopWatching: () => void = () => {};
+    let goOn: ReturnType<typeof setTimeout> | undefined;
     const leave = () => {
-      for (const timer of timers.splice(0)) clearTimeout(timer);
+      clearTimeout(goOn);
+      stopWatching();
+      stopWatching = () => {};
       target?.classList.remove('rl-tour-target');
       card?.remove();
       window.removeEventListener('resize', place);
     };
-    const restoreSidebar = () => {
-      if (!sidebarShown) return;
-      sidebarShown = false;
-      deps.sidebar?.restore();
-    };
     const end = () => {
       leave();
-      restoreSidebar();
+      document.removeEventListener('keydown', onEscape);
       deps.restoreFocus();
       resolve();
     };
-    /** What the arrow points at, beside it: the sidebar's tabs, as the sidebar's card has it. */
-    let besideOf: HTMLElement | null = null;
+    // Esc ends the tour wherever the keyboard is, unless something took it first (a menu, a card).
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      end();
+    };
+    document.addEventListener('keydown', onEscape);
+
     /**
-     * Under the anchor, the card's arrow over its middle; above it where there is no room under it
-     * (the report button is at the window's foot), the arrow on the card's lower edge; to the right
-     * of what it points at beside it, the arrow on its left edge. With no anchor, in the middle of
-     * the window, with no arrow.
+     * Under what it points at, the card's arrow over its middle; above it where there is no room
+     * under it, the arrow on the card's lower edge. With nothing to point at, in the middle of the
+     * window, with no arrow.
      */
     function place(): void {
       if (!card) return;
       const width = card.offsetWidth || 300;
       const height = card.offsetHeight;
-      const side = besideOf?.getBoundingClientRect();
-      card.classList.toggle('rl-tour-card-right', !!side);
-      if (side) {
-        const middle = side.top + side.height / 2;
-        const top = Math.max(12, Math.min(middle - 24, window.innerHeight - height - 12));
-        card.style.left = `${Math.min(side.right + 12, window.innerWidth - width - 12)}px`;
-        card.style.top = `${top}px`;
-        card.style.setProperty('--rl-tour-arrow', `${Math.round(middle - top)}px`);
-        return;
-      }
       const rect = target?.getBoundingClientRect();
+      card.classList.toggle('rl-tour-card-free', !rect);
       if (!rect) {
-        card.classList.add('rl-tour-card-free');
         card.style.left = `${Math.max(12, (window.innerWidth - width) / 2)}px`;
         card.style.top = `${Math.max(12, (window.innerHeight - height) / 2)}px`;
         return;
@@ -615,62 +598,112 @@ export async function runTour(deps: TourDeps): Promise<void> {
       card.style.top = `${above ? rect.top - 12 - height : rect.bottom + 12}px`;
       card.style.setProperty('--rl-tour-arrow', `${Math.round(middle - left)}px`);
     }
-    /** Points at the anchor of the stop, which may be drawn only now (the sidebar's foot). */
-    const aim = (item: (typeof TOUR)[number]) => {
-      target?.classList.remove('rl-tour-target');
-      target = deps.anchors[item.key]();
-      target?.classList.add('rl-tour-target');
-      besideOf = item.beside ? deps.anchors[item.beside]() : null;
-      place();
+
+    const next = () => {
+      if (at >= TOUR.length - 1) end();
+      else {
+        at += 1;
+        show();
+      }
     };
+    /** The step is done: the card says so a moment, then the next comes. */
+    const done = () => {
+      clearTimeout(goOn);
+      const shown = at;
+      goOn = setTimeout(() => {
+        if (at === shown) next();
+      }, TOUR_GO_ON_MS);
+    };
+
     const show = () => {
       leave();
       const item = TOUR[at]!;
-      const inSidebar = item.key === 'sidebar' || item.key === 'report';
-      if (!inSidebar) restoreSidebar();
-      else if (deps.sidebar && (item.key === 'sidebar' || !sidebarShown)) {
-        sidebarShown = true;
-        deps.sidebar.show('files');
-      }
-      const cardEl = el('div', 'rl-tour-card');
+      const last = item.key === 'done';
+      const cardEl = el('div', `rl-tour-card${last ? ' rl-tour-card-last' : ''}`);
       cardEl.setAttribute('role', 'dialog');
       cardEl.setAttribute('aria-label', item.title);
+      cardEl.dataset['tourCard'] = item.key;
       // The tour counts its own cards: it is no step of the setup (#1871).
       const count = el('div', 'rl-onb-step', `${at + 1} of ${TOUR.length}`);
       const title = el('div', 'rl-sheet-title', item.title);
       const text = el('div', 'rl-sheet-detail');
       text.append(...rich(item.text));
+      // What the person has done of the step, said as it is done.
+      const progress = el('div', 'rl-tour-progress');
+      progress.setAttribute('role', 'status');
       const buttons = el('div', 'rl-sheet-buttons');
-      const last = at === TOUR.length - 1;
       const skip = button('Skip Tour');
-      const next = button(last ? 'Done' : 'Next', true);
+      const forward = button(last ? 'Done' : 'Next', true);
       skip.addEventListener('click', end);
-      next.addEventListener('click', () => {
-        if (last) end();
-        else {
-          at += 1;
-          show();
-        }
-      });
-      buttons.append(...(last ? [next] : [skip, next]));
-      cardEl.append(count, title, text, buttons);
+      forward.addEventListener('click', next);
+      buttons.append(...(last ? [forward] : [skip, forward]));
+      cardEl.append(count, title, text, progress, buttons);
       deps.container.append(cardEl);
       card = cardEl;
-      aim(item);
+      target = last ? null : deps.anchors[item.key as Exclude<TourKey, 'done'>]();
+      target?.classList.add('rl-tour-target');
+      place();
       window.addEventListener('resize', place);
-      // The sidebar slides in: point again once it is in, and show Chat after Files for a moment.
-      if (inSidebar) later(SIDEBAR_SLIDE_MS, () => aim(item));
-      if (item.key === 'sidebar' && deps.sidebar) {
-        later(SIDEBAR_FILES_MS, () => {
-          deps.sidebar?.show('chat');
-          // The chat takes the keyboard when it shows: the card keeps it.
-          next.focus();
+
+      if (item.key === 'pen') {
+        const before = deps.ownChanges();
+        stopWatching = deps.watch(() => {
+          if (deps.ownChanges() <= before || progress.childElementCount) return;
+          const line = el('div', 'rl-tour-done');
+          line.append(
+            '✓ ',
+            el('strong', undefined, 'That’s your change'),
+            `, in your color, signed ${deps.name()}.`,
+          );
+          progress.append(line);
+          place();
+          done();
         });
+      } else if (item.key === 'views') {
+        // A tick for each view, as it is seen; Redlines only once the other two have been.
+        const seen = new Set<'clean' | 'raw' | 'redlines'>();
+        const ticks = (['clean', 'raw', 'redlines'] as const).map((view) => {
+          const tick = el(
+            'span',
+            'rl-tour-tick',
+            { clean: 'Clean', raw: 'Plain', redlines: 'Redlines' }[view],
+          );
+          tick.dataset['view'] = view;
+          return tick;
+        });
+        progress.append(...ticks);
+        const look = () => {
+          const view = deps.view();
+          const as = view === 'simple' ? 'redlines' : view;
+          if (as === 'redlines' && !(seen.has('clean') && seen.has('raw'))) return;
+          if (seen.has(as)) return;
+          seen.add(as);
+          for (const tick of ticks) {
+            tick.classList.toggle('is-seen', seen.has(tick.dataset['view'] as 'clean'));
+          }
+          if (seen.size === 3) done();
+        };
+        stopWatching = deps.watch(look);
+      } else if (item.key === 'change') {
+        const decided = () => {
+          if (deps.undecided() || progress.childElementCount) return;
+          const line = el('div', 'rl-tour-done');
+          line.append(
+            '✓ ',
+            el('strong', undefined, 'Decided'),
+            '. The document keeps what you chose.',
+          );
+          progress.append(line);
+          place();
+          done();
+        };
+        stopWatching = deps.watch(decided);
+        // Decided already, before the card came: it says so, and goes on.
+        decided();
       }
-      next.focus();
-      cardEl.onkeydown = (event) => {
-        if (event.key === 'Escape') end();
-      };
+      // The keyboard stays in the document while a card waits for what is done there.
+      if (last) forward.focus();
+      else deps.restoreFocus();
     };
     show();
   });

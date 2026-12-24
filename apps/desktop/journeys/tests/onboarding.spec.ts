@@ -333,68 +333,69 @@ test('at a window zoom of 200% on a small screen, every screen’s buttons stay 
   }
 });
 
-test('the tour: the pen, the views button, the palette, the sidebar and the report button', async ({
+test('the tour, by the keyboard alone: a change, the views and back, Bo’s change, and done (#2351)', async ({
   page,
 }) => {
   const look = test.info().project.name;
-  // The pointer is moved out of the way, as a click on Next leaves it over the next stop's page.
   const shot = async (name: string) => {
     await page.mouse.move(700, 795);
     await expect.soft(page).toHaveScreenshot(`onboarding-${name}-${look}.png`, { timeout: 10_000 });
   };
   await open(page, '/?onboarding');
   const card = page.locator('.rl-tour-card');
-  const app = page.locator('[data-sidebar]');
-  await expect(card).toContainText('The Redlines pen');
-  // The tour counts its own cards (#1871).
-  await expect(card.locator('.rl-onb-step')).toHaveText('1 of 5');
+  // The tour is in Welcome to Redlines, with Track Changes on.
+  await expect(page.locator('.rl-title')).toHaveText('Welcome to Redlines');
+
+  // 1. Make a change: the card points at the pen, and the keys are in the document.
+  await expect(card).toHaveAttribute('aria-label', 'Make a change');
+  await expect(card.locator('.rl-onb-step')).toHaveText('1 of 4');
   await expect(page.locator('[data-tour="pen"]')).toHaveClass(/rl-tour-target/);
-  await shot('4a-pen');
-  await card.getByRole('button', { name: 'Next' }).click();
-  await expect(card).toContainText('Views');
-  await expect(card.locator('strong')).toHaveText(['Clean', 'Redlines', 'Plain']);
+  await expect(page.locator('.cm-content')).toBeFocused();
+  await shot('4a-change');
+  await page.keyboard.press('Meta+ArrowDown');
+  await page.keyboard.type(' Hi.');
+  await expect(card.locator('.rl-tour-done')).toContainText('That’s your change');
+  await shot('4a-change-done');
+
+  // 2. Switch views, by their keys, and back to Redlines: a tick for each.
+  await expect(card).toHaveAttribute('aria-label', 'Switch views');
+  await expect(page.locator('[data-tour="views"]')).toHaveClass(/rl-tour-target/);
   await shot('4b-views');
-  await card.getByRole('button', { name: 'Next' }).click();
-  await expect(card.locator('strong')).toHaveText(['⇧⌘P']);
-  // In the middle of the window, where the palette opens, with no arrow.
+  for (const key of ['Alt+Meta+1', 'Alt+Meta+3', 'Alt+Meta+2']) await page.keyboard.press(key);
+  await expect(card.locator('.rl-tour-tick.is-seen')).toHaveText(['Clean', 'Plain', 'Redlines']);
+  await shot('4b-views-done');
+
+  // 3. Bo's change, pointed at: the next change from the top, accepted from its card.
+  await expect(card).toHaveAttribute('aria-label', 'Accept or reject');
+  await expect(page.locator('.rl-tour-target')).toHaveCount(1);
+  await shot('4c-decide');
+  await page.keyboard.press('Meta+ArrowUp');
+  await page.keyboard.press('Alt+Meta+BracketRight');
+  await page.keyboard.press('Meta+Shift+P');
+  await page.keyboard.press('Enter');
+  await expect(card.locator('.rl-tour-done')).toBeVisible();
+
+  // 4. Done, in the middle of the window, takes the keys.
+  await expect(card).toHaveAttribute('aria-label', 'You’re all set');
+  await expect(card.getByRole('button', { name: 'Done' })).toBeFocused();
   const box = (await card.boundingBox())!;
   const size = page.viewportSize()!;
   expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThan(2);
-  expect(Math.abs(box.y + box.height / 2 - size.height / 2)).toBeLessThan(2);
-  await shot('4c-palette');
-
-  // The sidebar (#1873): it opens at Files, shows Chat a moment later, and the card keeps the keys.
-  await expect(app).toHaveAttribute('data-sidebar', 'closed');
-  await card.getByRole('button', { name: 'Next' }).press('Enter');
-  await expect(card).toContainText('The sidebar');
-  await expect(page.locator('[data-tour="sidebar"]')).toHaveClass(/rl-tour-target/);
-  await expect(app).toHaveAttribute('data-sidebar', 'open');
-  await expect(page.locator('#rl-sidebar-tab-files')).toHaveAttribute('aria-selected', 'true');
-  // Beside the sidebar, so that Files and Chat show.
-  await expect(card).toHaveClass(/rl-tour-card-right/);
-  await page.waitForTimeout(400);
-  const tabs = (await page.locator('.rl-sidebar-tabs').boundingBox())!;
-  expect((await card.boundingBox())!.x).toBeGreaterThanOrEqual(tabs.x + tabs.width);
-  await shot('4d-sidebar-files');
-  await expect(page.locator('#rl-sidebar-tab-chat')).toHaveAttribute('aria-selected', 'true', {
-    timeout: 3000,
-  });
-  await expect(card.getByRole('button', { name: 'Next' })).toBeFocused();
-  await shot('4d-sidebar-chat');
-
-  // The report button, in the sidebar's foot: the card stands above it.
-  await card.getByRole('button', { name: 'Next' }).press('Enter');
-  await expect(card).toContainText('Report a problem');
-  await expect(page.locator('[data-tour="report"]')).toHaveClass(/rl-tour-target/);
-  await expect(card).toHaveClass(/rl-tour-card-above/);
-  const report = (await page.locator('[data-tour="report"]').boundingBox())!;
-  const above = (await card.boundingBox())!;
-  expect(above.y + above.height).toBeLessThanOrEqual(report.y);
-  await shot('4e-report');
-  await card.getByRole('button', { name: 'Done' }).click();
+  await shot('4d-done');
+  await page.keyboard.press('Enter');
   await expect(page.locator('.rl-tour-card')).toHaveCount(0);
   await expect(page.locator('.rl-tour-target')).toHaveCount(0);
-  // Closed again, as it was, and at Files.
-  await expect(app).toHaveAttribute('data-sidebar', 'closed');
-  await expect(page.locator('#rl-sidebar-tab-files')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the tour ends with Esc from the document, and Next goes on without waiting (#2351)', async ({
+  page,
+}) => {
+  await open(page, '/?onboarding');
+  const card = page.locator('.rl-tour-card');
+  await expect(card).toHaveAttribute('aria-label', 'Make a change');
+  await card.getByRole('button', { name: 'Next' }).click();
+  await expect(card).toHaveAttribute('aria-label', 'Switch views');
+  await page.locator('.cm-content').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.rl-tour-card')).toHaveCount(0);
 });

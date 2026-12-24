@@ -2362,18 +2362,25 @@ person's. A file the app is given never takes its window's place. **Help › Wel
 in every build, opens it in the window it is chosen in when that window holds nothing, and
 otherwise in a window of its own, of which there is only ever one (`open_welcome_document`).
 
-**The tour,** in the document window, which comes forward. It opens Welcome to Redlines in the
-first window, if nothing else is open in it, and shows five cards, one at a time
-with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
-look for in bold: the Redlines pen (Track Changes); the views button (**Clean**, **Redlines**,
-**Plain**); the command palette (**⇧⌘P**: it has no button, so its card stands in the middle of the
-window, where the palette opens, with no arrow); the sidebar's button (#1873), which the card opens
-at Files and shows Chat a moment later, the card standing beside the sidebar with its arrow on the
-two tabs; and the report button at the sidebar's foot, the card above it: what a report sends (the
-build, the system, what went wrong), and that the document's text goes in only if the person
-chooses to add it (the lines around a refusal, #1562). After the
-report button's card the sidebar is put back as it was, closed if it was closed. The last card
-says **Done**.
+**The tour,** in the document window, which comes forward (#2351). It opens Welcome to Redlines
+in the first window, if nothing else is open in it, and shows four cards, one at a time, each
+counting its place ("1 of 4"), the words to look for in bold. The first three each ask for one
+thing, point at where it is done, and wait for it: when it is done the card says so a moment and
+the next comes by itself. **Next** goes on at any time and is never disabled; **Skip Tour** and Esc,
+wherever the keyboard is, end the tour. While a card waits the keyboard stays in the document, so
+that the person can type and use the keys of the views and the review.
+
+1. **Make a change**, at the Redlines pen: "Track Changes is on. Type a few words anywhere in the
+   document." Once a change of the person's own appears, the card adds "✓ **That's your change**,
+   in your color, signed" with their name.
+2. **Switch views**, at the views button: try **Clean**, the text as it will read, and **Plain**,
+   the Markdown itself, then come back to **Redlines**. A tick for each view as it is seen;
+   Redlines' only after the other two, and the simple look counts as Redlines.
+3. **Accept or reject**, at Bo's change in the document: "Bo suggested a change here. Hover over it
+   and choose **Accept** or **Reject**." Once it is decided, either way, the card says so.
+4. **You're all set**, in the middle of the window, with no arrow: mention **@Claude** in a comment
+   (⌥⌘M) and it answers in the thread; **⇧⌘P** finds any command; the document stays in **Help ›
+   Welcome to Redlines**. Its one button, **Done**, has the keyboard.
 
 **Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
 the row, apart from Skip and Continue, ends the setup from any screen, and the tour with it (the

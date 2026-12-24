@@ -270,6 +270,13 @@ const gitAuthor: Author = await host.identity().catch(() => ({ handle: 'me', nam
 // Who makes the changes: the name from Preferences, or git's until it is set. One object, changed
 // in place when Preferences change it, because the review plugin keeps hold of it.
 const author: Author = { ...authorFrom(settings, gitAuthor) };
+
+/** What the tour's cards wait on: called after each edit and each change of the window's state. */
+const tourWatchers = new Set<() => void>();
+const tellTour = () => {
+  for (const watcher of tourWatchers) watcher();
+};
+
 const setAuthor = (next: Author) => {
   for (const key of Object.keys(author)) delete (author as unknown as Record<string, unknown>)[key];
   Object.assign(author, next);
@@ -890,6 +897,7 @@ const editor = createEditor(element('#editor'), {
     askImageSizesSoon();
     // A run whose comment is gone, taken back with Undo or however, stops.
     runsSawChange();
+    tellTour();
   },
   // An edit the editor refuses, such as a tracked change inside code, says why; so does one it
   // widened, which refuses nothing (#1188).
@@ -932,6 +940,7 @@ const editor = createEditor(element('#editor'), {
     // The markup view chosen last is kept for every window, for what each opens next.
     if (state.markupView !== settings.markupView) changeSettings({ markupView: state.markupView });
     render();
+    tellTour();
   },
 });
 ui = editor.getUiState();
@@ -2766,9 +2775,13 @@ async function runOnboarding(): Promise<void> {
   }
 }
 
+/** Bo's change in Welcome to Redlines, which the tour's third card asks to accept or reject. */
+const TRY_CHANGE = 'b4qd';
+
 /**
- * The tour: the Welcome document in this untouched window, and a card for each of the pen, the views
- * button, the palette, the sidebar and the report button.
+ * The tour (#2351): Welcome to Redlines in this window, and a card for each of making a change,
+ * switching views and back, and accepting or rejecting Bo's change, each waiting for it, then the
+ * last card.
  */
 async function runWelcomeTour(): Promise<void> {
   // The first run's window was in front: the tour is in this one.
@@ -2778,45 +2791,29 @@ async function runWelcomeTour(): Promise<void> {
       .catch(() => {});
   await runTour({
     container: app,
-    // An untouched first window takes the document; a window that has one keeps it.
+    // An untouched first window takes the document; a window that has one keeps it. The plain
+    // page's sample gives way to it, for a look at the cards.
     openWelcome: async () => {
-      if (isTauri && controller.untouched) await showWelcomeDocument();
+      if (controller.untouched || !isTauri) await showWelcomeDocument();
     },
     anchors: {
       pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
       views: () => document.querySelector<HTMLElement>('[data-tour="views"]'),
-      // The palette has no button: its card stands in the middle of the window, where it opens.
-      palette: () => null,
-      sidebar: () => document.querySelector<HTMLElement>('[data-tour="sidebar"]'),
-      sidebarTabs: () => document.querySelector<HTMLElement>('.rl-sidebar-tabs'),
-      report: () => document.querySelector<HTMLElement>('[data-tour="report"]'),
+      change: () => document.querySelector<HTMLElement>(`.cm-content [data-mark="${TRY_CHANGE}"]`),
     },
-    sidebar: tourSidebar(),
+    watch: (changed) => {
+      tourWatchers.add(changed);
+      return () => tourWatchers.delete(changed);
+    },
+    ownChanges: () =>
+      editor
+        .getParsed()
+        .marks.filter((mark) => mark.entry.by === author.handle && mark.kind !== 'cmt').length,
+    view: () => ui.view,
+    undecided: () => editor.getParsed().marks.some((mark) => mark.id === TRY_CHANGE),
+    name: () => author.name,
     restoreFocus: () => editor.focus(),
   });
-}
-
-/**
- * The sidebar as the tour opens it (#1873): at a view, and then as it was before the tour, closed
- * again if it was closed.
- */
-function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } {
-  let before: { open: boolean; view: 'files' | 'chat' } | null = null;
-  return {
-    show(view) {
-      before ??= { open: settings.sidebarOpen, view: sidebar.view };
-      sidebar.setView(view);
-      if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
-      render();
-    },
-    restore() {
-      if (!before) return;
-      sidebar.setView(before.view);
-      if (settings.sidebarOpen !== before.open) changeSettings({ sidebarOpen: before.open });
-      render();
-      before = null;
-    },
-  };
 }
 
 // Help › Start as a New Install… and Restore My Setup (#1874): dev builds of the app only. In a
