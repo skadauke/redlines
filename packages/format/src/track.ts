@@ -7152,8 +7152,11 @@ function editsWideningIn(
       // last line, with their change outside it (#2320, #2329).
       const after = between ? insertedAfterBlockAbove(text, edits[0]!, ctx, again) : undefined;
       if (after) return after;
-      theirsInTheWay.add(error);
-      throw error;
+      // Asked in words that name why: the fine write's own refusal names something else (a
+      // marker in front of a bullet), which isn't what stops the edit here (#2319's last look).
+      const question = new EditError(TAKES_IN, 'no-legal-placement');
+      theirsInTheWay.add(question);
+      throw question;
     }
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
