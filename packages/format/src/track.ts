@@ -6309,8 +6309,11 @@ function foldsAround(
   if (edits.some((edit) => edit.insert !== '' || edit.from === edit.to)) return;
   const from = Math.min(...edits.map((edit) => edit.from));
   const to = Math.max(...edits.map((edit) => edit.to));
+  // Cheap first: at a line's text start, and a write that reaches back past the edit (a fine
+  // deletion's markers stand at it): no other key reads the marks again.
+  if (!atTextStart(text, from) || !written.changes.some((change) => change.from < from)) return;
   const parsed = parse(text);
-  // Cheap first: their change holds the edits, and the write changes its opener.
+  // Their change holds the edits, and the write changes its opener.
   const around = parsed.marks.filter(
     (mark) =>
       mark.entry.by !== ctx.author.handle &&
