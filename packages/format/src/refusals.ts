@@ -1331,6 +1331,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
+    'ITEMS_MANY(...whoseMarks(theirs))',
+    'info',
+    'a list type of more than six items beside another person’s comment or highlight: the caret’s item changes alone, and the notice says it is the number of items (#2378)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
     'IN_PARAGRAPH',
     'info',
     'the fine writer’s words, compared to ask about the caret’s item untracked (#2378); not said here',

@@ -1293,17 +1293,12 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * offers it, so that an item is disabled with the reason, and no click is refused. It changes
    * nothing and tells no one: no notice, and ids from a source of its own, so that the ids the editor
    * draws are not spent. */
-  const whyNot = (
-    range: Range | readonly Range[],
-    op: FormatOp,
-    keepTheirs = false,
-  ): string | undefined => {
+  const whyNot = (range: Range, op: FormatOp): string | undefined => {
     try {
       writeFormat(view.state.doc.toString(), {
         tracking: view.state.field(trackingField),
-        ranges: Array.isArray(range) ? range : [range as Range],
+        ranges: [range],
         op,
-        ...(keepTheirs ? { keepTheirs } : {}),
         author: personOf(options.author),
         time: ledgerTime(new Date()),
         dialect: view.state.facet(dialectFacet),
@@ -1596,11 +1591,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       let levelSays: string | undefined;
       if (level && theirs.length > 0 && !level.every((_, i) => fits(i))) levelSays = '';
       else if (level && mixed(runsOf(level))) levelSays = '';
-      else if (
-        level &&
-        editable() &&
-        !(view.state.field(trackingField) && view.state.field(viewModeField) === 'raw')
-      ) {
+      else if (level) {
         try {
           const { changes, intent } = writeRanges(runsOf(level), { kind: 'block', to }, true);
           return put(changes, 'format.block', true, intent);
@@ -1608,8 +1599,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
           if (!(error instanceof EditError)) throw error;
           levelSays = error.message;
         }
-      } else if (level) {
-        levelSays = whyNot(level, { kind: 'block', to }, true);
       }
       // Another person's mark in the level or the item that holds it, with Track Changes on: the
       // items whose lines hold no mark of theirs change with the caret's item, as one group, where
@@ -1642,9 +1631,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const many =
           level.length > 6 && theirs.every((mark) => mark.kind === 'cmt' || mark.kind === 'hl');
         const told = (done: boolean, count: number) => {
-          if (done && count < level.length) {
-            notice((many ? ITEMS_MANY : ITEMS_LEFT)(...whoseMarks(theirs)));
-          }
+          if (done && count < level.length && many) notice(ITEMS_MANY(...whoseMarks(theirs)));
+          else if (done && count < level.length) notice(ITEMS_LEFT(...whoseMarks(theirs)));
           return done;
         };
         // The caret's item with every clean one, then the caret's item alone: one write each.
