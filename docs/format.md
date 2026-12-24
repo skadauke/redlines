@@ -2451,9 +2451,30 @@ starts an HTML block (§3.3). With Track Changes on it is written as a replaceme
 break and the line after it (`One<!--ins k3x9--><!--split m2bd-->\⏎  \⏎  x<!--/k3x9-->`). Where the
 paragraph, or the item next to it, holds another person's pending change, which the replacement
 would take into its old text, the editor asks first whether to accept that change and make the
-break; beside another person's comment, whether to make the break with Track Changes off. Return
-right after such a run of breaks takes them all, as it takes one: no backslash is left at the
-paragraph's end.
+break; beside another person's comment, whether to make the break with Track Changes off. Where
+the next line starts with a letter that is in no mark of theirs, and their mark stands after it,
+the editor asks nothing: the old break, or the run of breaks a third press is beside, and that
+letter are replaced, with the new break in the replacement's new text, and their mark stays
+outside it (`One<!--sub k3x9 \\\nt-->\⏎\⏎t<!--/k3x9--><!--ins m2bd-->w<!--/m2bd-->o.`, #2478); a
+break of two spaces stays in that new text as it was, and the new one after it is a backslash.
+Where the next line starts with emphasis, a code span, a link, an escape or a marker, or its
+letter is in the text of any mark of theirs, their comment or highlight too (rejecting their
+insertion would take the author's break with it; a replacement there would take the text their
+comment or highlight holds into its old text), the editor still asks. The new break goes where it
+goes with Track Changes off, after the break the caret is at, also inside a run. A line break typed right after a hard break's backslash, or
+in front of a break of two spaces, where another person has a mark on the break's line or the
+next, is written the same way, by any writer: the break and the next line's first letter (an
+entity whole) are replaced, and the typed text goes before the break in the new text (#2535).
+Both only where the old break is inside one paragraph (not an ATX heading's line, whose backslash
+is no break, nor a setext heading's text or a table's header row), the next line its own, with the
+same quote marks, starting no block (a heading, an item, a quote, a fence, a table, HTML, a rule),
+where no line the typed text makes starts a block either, and, in a quote or an item, where every
+line the typed text makes carries the container's marks and more than them: a change
+across a block's end, or a line out of the container, would leave one of its marks, decided alone,
+with a line that neither view has. Elsewhere the edit is written as before. Hard breaks typed before
+text in one change, where a split there would depend on another split, are written as text of
+the change (as #1964's lines are). Return right after such a run of breaks takes them all, as it
+takes one: no backslash is left at the paragraph's end.
 
 ```markdown
 The first half.<!--split s3vb-->
