@@ -469,3 +469,53 @@ describe('a step of yours below the Return, Undo after the other author typed (#
     }
   });
 });
+
+describe('a step of yours the other author emptied later (the review of #2490, round 2)', () => {
+  it('is dropped once the steps above it are taken back: no press is a no-op', () => {
+    // Ada types `z` after `apples`, then Return before `apples` and `x`, `y`; Bo, untracked, types
+    // `Q` between `x` and `y` and deletes Ada's `z`. Nothing is left of her `z` step to take back.
+    for (const [doc, bTracked] of [
+      ['> apples\n', false],
+      ['> apples\n', true],
+      ['apples\n\nNext para.\n', false],
+      ['- apples\n- pears\n', false],
+    ] as const) {
+      const sentA: ChangeSet[] = [];
+      const sentB: ChangeSet[] = [];
+      const A = window(doc, 'ada', true, sentA);
+      const B = window(doc, 'bo', bTracked, sentB);
+      typeIn(A, A.view.state.doc.toString().indexOf('apples') + 6, 'z');
+      forward(sentA, B, 'ada');
+      A.view.dispatch({ selection: { anchor: A.view.state.doc.toString().indexOf('apples') } });
+      runScopeHandlers(A.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+      parsed(A);
+      typeIn(A, A.view.state.selection.main.head, 'x');
+      typeIn(A, A.view.state.selection.main.head, 'y');
+      forward(sentA, B, 'ada');
+      const tb = B.view.state.doc.toString();
+      typeIn(B, tb.indexOf('xy') + 1, 'Q');
+      const z = B.view.state.doc.toString().lastIndexOf('z');
+      B.view.dispatch({ changes: { from: z, to: z + 1 }, userEvent: 'delete.backward' });
+      parsed(B);
+      forward(sentB, A, 'bo');
+      const states = [A.view.state.doc.toString()];
+      while (undoDepth(A.view.state) > 0) {
+        expect(() => undoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        const now = A.view.state.doc.toString();
+        expect(now, `Undo ${states.length} changes nothing`).not.toBe(states.at(-1));
+        expect(parse(now).warnings).toEqual([]);
+        states.push(now);
+      }
+      expect(newestView(states.at(-1)!).text).not.toContain('z');
+      // As many Redos as Undos, each giving its bytes back.
+      for (let i = states.length - 2; i >= 0; i--) {
+        expect(() => redoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        expect(A.view.state.doc.toString()).toBe(states[i]);
+      }
+    }
+  });
+});
