@@ -373,6 +373,17 @@ describe('the question for an edit that no mark and no unit holds', () => {
 // Another person's pending change in the edit's way is for the person to accept: they are asked
 // whether to accept it and make the edit, which is then tracked (#1601, step 2), and never asked
 // whether to make it without tracking.
+/** Make Edit's bytes for each place of Bo's change, the split's id written `ID`: his insertion
+ * accepted, and Ada's break tracked (#2291, the review of #2484). */
+const EXPECTED: Record<string, string> = {
+  'the paragraph under the item': '- a\n\n  - b t<!--split ID-->\n\nwo\n\n    c d e\n',
+  'the second paragraph under it': '- a\n\n  - b t<!--split ID-->\n\nwo\n\n    c\n\n    x d e\n',
+  'the third paragraph under it':
+    '- a\n\n  - b t<!--split ID-->\n\nwo\n\n    c\n\n    x\n\n    y d e\n',
+  'the item’s second sub-item': '- a\n\n  - b t<!--split ID-->\n\nwo\n\n    - d\n\n    - f d e\n',
+  'a line break alone before the item’s text': '- a\n\n  - <!--split ID-->\nb two\n\n    c d e\n',
+};
+
 const BO = (ids: string[]) =>
   `\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n${ids.map((id) => `  ${id}: {by: bo, at: 2026-11-29T09:02Z}\n`).join('')}-->\n`;
 
@@ -462,28 +473,73 @@ describe("another person's pending change in the edit's way", () => {
     expect(editor.getDoc()).not.toContain('<!--ins k3x9-->');
   });
 
-  it("asks when a break pasted in a nested item would make code of Bo's change under it (#2291)", async () => {
-    // Text after the break, at the first column, ends the list: the item's indented paragraph is
-    // code in the newest view, and Bo's insertion in it would be text there. No tracked write keeps
-    // it his, so the question names whose change and where.
-    const doc = `- a\n\n  - b two\n\n    c <!--ins k3x9-->d<!--/k3x9--> e${BO(['k3x9'])}`;
-    const { editor, asked } = loadWords(doc, ['make']);
-    const at = doc.indexOf('b two') + 3;
-    editor.view.dispatch({
-      changes: { from: at, to: at, insert: '\n\n' },
-      selection: { anchor: at + 2 },
-      userEvent: 'input.paste',
+  // Text after the break, at the first column, ends the list: the item's indented paragraphs are
+  // code in the newest view, and Bo's insertion in them would be text there. No tracked write keeps
+  // it his, so the question names whose change and where, and Make Edit accepts it first (#2291;
+  // further down, the review of #2484: the format names the marks, which no rung of the ladder
+  // reached).
+  const UNDER: [string, string, string][] = [
+    [
+      'the paragraph under the item',
+      '- a\n\n  - b two\n\n    c <!--ins k3x9-->d<!--/k3x9--> e',
+      '\n\n',
+    ],
+    [
+      'the second paragraph under it',
+      '- a\n\n  - b two\n\n    c\n\n    x <!--ins k3x9-->d<!--/k3x9--> e',
+      '\n\n',
+    ],
+    [
+      'the third paragraph under it',
+      '- a\n\n  - b two\n\n    c\n\n    x\n\n    y <!--ins k3x9-->d<!--/k3x9--> e',
+      '\n\n',
+    ],
+    [
+      'the item’s second sub-item',
+      '- a\n\n  - b two\n\n    - d\n\n    - f <!--ins k3x9-->d<!--/k3x9--> e',
+      '\n\n',
+    ],
+    [
+      'a line break alone before the item’s text',
+      '- a\n\n  - b two\n\n    c <!--ins k3x9-->d<!--/k3x9--> e',
+      '\n',
+    ],
+  ];
+  for (const [where, body, insert] of UNDER) {
+    const doc = `${body}${BO(['k3x9'])}`;
+    const at = doc.indexOf('b two') + (insert === '\n' ? 0 : 3);
+    const paste = (editor: Editor) =>
+      editor.view.dispatch({
+        changes: { from: at, to: at, insert },
+        selection: { anchor: at + insert.length },
+        userEvent: 'input.paste',
+      });
+    it(`asks when a break pasted in a nested item would make code of Bo's change in ${where}`, async () => {
+      const { editor, asked } = loadWords(doc, ['make']);
+      paste(editor);
+      await tick();
+      expect(asked).toEqual([
+        {
+          reason: 'accept-pending',
+          title:
+            "This edit would hide Bo's pending change inside code. Accept it and make the edit?",
+        },
+      ]);
+      // His insertion accepted, and the break Ada's own, tracked.
+      const out = editor.getDoc();
+      expect(
+        out.split('\n<!-- redlines')[0]!.replace(/<!--split [a-z0-9]{4}-->/, '<!--split ID-->'),
+      ).toBe(EXPECTED[where]);
+      expect(editor.getParsed().marks.every((mark) => mark.entry.by === 'ada')).toBe(true);
     });
-    await tick();
-    expect(asked).toEqual([
-      {
-        reason: 'accept-pending',
-        title: "This edit would hide Bo's pending change inside code. Accept it and make the edit?",
-      },
-    ]);
-    expect(editor.getDoc()).not.toContain('<!--ins k3x9-->');
-    expect(editor.getParsed().marks.every((mark) => mark.entry.by === 'ada')).toBe(true);
-  });
+    it(`on Cancel, changes nothing: Bo's change in ${where}`, async () => {
+      const { editor, asked } = loadWords(doc, ['cancel']);
+      paste(editor);
+      await tick();
+      expect(asked).toHaveLength(1);
+      expect(editor.getDoc()).toBe(doc);
+    });
+  }
 
   // Where the unit that holds them is written as a replacement, which keeps Bo's changes in its old
   // text (format §3.12), nothing is refused or asked.

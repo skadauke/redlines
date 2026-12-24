@@ -7169,13 +7169,10 @@ function editsWideningIn(
     // in the newest view, and another person's mark in it would be read there as text. The unit's
     // replacement reads otherwise too, and no write keeps their mark live: the edit would hide their
     // change in code, and the editor asks whether to accept it first (#1601).
-    if (
-      edits.some((edit) => /[\r\n]/.test(edit.insert)) &&
-      othersInIndentedRest(text, edits, ctx.author.handle) &&
-      // (the whole file: the paragraphs that become code are past the replacement's own)
-      readsOtherMicromark(text, whole.changes, true)
-    ) {
-      throw hiddenError(false);
+    if (edits.some((edit) => /[\r\n]/.test(edit.insert))) {
+      const hidden = hiddenInIndentedRest(text, edits, whole.changes, ctx.author.handle);
+      // (with the ids of their marks there, which the question can accept, #2484)
+      if (hidden) throw hiddenError(false, false, hidden);
     }
     // Items below a list never fold another person's change into a replacement (#2319): where the
     // replacement around them would, the edit is refused, as at the Epic.
@@ -7259,20 +7256,47 @@ function endDeletionReadsOtherwise(
 }
 
 /**
- * Whether another person's mark is in the indented lines under the edits' line, down to the first
- * line of text at the first column (#2291): the rest of the container the edits are in. A line
- * break whose text after it ends the list makes those lines code in the newest view, where their
- * marker would be text. A mark further down, past the list, is not theirs to ask about.
+ * The ids of other people's marks in the indented lines under the edits' line, down to the first
+ * line of text at the first column (#2291), where `changes`, the unit's replacement, read otherwise
+ * than their newest view: the rest of the container the edits are in. A line break whose text after
+ * it ends the list makes those lines code in the newest view, where their markers would be text. A
+ * mark further down, past the list, is not theirs to ask about. Undefined where there is none, or
+ * the replacement reads as its newest view there.
+ *
+ * Read on that stretch alone, from the start of the block at the first column that holds the edits
+ * to the end of the indented rest, with the ledger, so that the key costs the size of its list and
+ * not of the file; and the answer is kept for the writer's retries of the same edits (#2484).
  */
-function othersInIndentedRest(text: string, edits: readonly TextChange[], author: string): boolean {
-  const from = lineStart(
-    text,
-    edits.reduce((least, edit) => Math.min(least, edit.from), Infinity),
-  );
-  let to = lineEnd(
-    text,
-    edits.reduce((most, edit) => Math.max(most, edit.to), 0),
-  );
+function hiddenInIndentedRest(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  author: string,
+): readonly string[] | undefined {
+  const key = `${author} ${JSON.stringify(edits)} ${JSON.stringify(changes)}`;
+  if (hiddenKept?.text === text && hiddenKept.key === key) return hiddenKept.answer;
+  const answer = hiddenRead(text, edits, changes, author);
+  hiddenKept = { text, key, answer };
+  return answer;
+}
+
+/** The last answer of `hiddenInIndentedRest`, for the retries of one edit. */
+let hiddenKept: { text: string; key: string; answer: readonly string[] | undefined } | undefined;
+
+function hiddenRead(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  author: string,
+): readonly string[] | undefined {
+  let least = Infinity;
+  let most = 0;
+  for (const edit of edits) {
+    least = Math.min(least, edit.from);
+    most = Math.max(most, edit.to);
+  }
+  const from = lineStart(text, least);
+  let to = lineEnd(text, most);
   while (to < text.length) {
     // (the next line starts after the break, which is two characters in a CRLF file)
     const start = text.indexOf('\n', to) + 1;
@@ -7281,11 +7305,47 @@ function othersInIndentedRest(text: string, edits: readonly TextChange[], author
     if (/\S/.test(text.slice(start, next)) && !/^[ \t]/.test(text.slice(start, next))) break;
     to = next;
   }
-  return parse(text).marks.some(
-    (mark) =>
-      mark.entry.by !== author &&
-      mark.segments.some((segment) => segment.open.from >= from && segment.open.from < to),
-  );
+  const ids = parse(text)
+    .marks.filter(
+      (mark) =>
+        mark.entry.by !== author &&
+        mark.segments.some((segment) => segment.open.from >= from && segment.open.from < to),
+    )
+    .map((mark) => mark.id);
+  if (ids.length === 0) return undefined;
+  // The stretch: from the block at the first column that holds the edits (a list's first item, or
+  // the replacement's start where that is earlier) to the end of the rest, then the ledger.
+  const ledger = text.lastIndexOf('<!-- redlines');
+  const body = ledger === -1 ? text.length : ledger;
+  let start = from;
+  for (const change of changes) if (change.from < body) start = Math.min(start, change.from);
+  start = lineStart(text, start);
+  while (start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    // (a line of text at the first column after a blank line starts the block)
+    const here = text.slice(start, lineEnd(text, start));
+    if (/^\S/.test(here) && !/\S/.test(line)) break;
+    start = above;
+  }
+  const end = changes.reduce((most, c) => (c.from < body ? Math.max(most, c.to) : most), to);
+  // (anything else of the file: read whole, as before)
+  // (their mark held in the replacement's old text, which reads as its newest view, is no less
+  // hidden: the text it stands for is code once the replacement is accepted, review of #2484)
+  const holds = (file: string, written: readonly TextChange[]) =>
+    payloadMarksOf(parse(applyChanges(file, written))).some(({ mark }) => ids.includes(mark.id)) ||
+    readsOtherMicromark(file, written, true);
+  if (end > body) return holds(text, changes) ? ids : undefined;
+  const eol = eolOf(text);
+  const gap = ledger === -1 ? '' : `${eol}${eol}`;
+  const part = `${text.slice(start, end)}${gap}${ledger === -1 ? '' : text.slice(ledger)}`;
+  const shift = (at: number) => (at < body ? at - start : at - ledger + (end - start) + gap.length);
+  const moved = changes.map((change) => ({
+    from: shift(change.from),
+    to: change.from < body ? change.to - start : shift(change.to),
+    insert: change.insert,
+  }));
+  return holds(part, moved) ? ids : undefined;
 }
 
 function othersInLines(text: string, edits: readonly TextChange[], author: string): boolean {
