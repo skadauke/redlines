@@ -216,6 +216,27 @@ describe('the same deletion over Bo’s substitution or deletion in the heading 
   }
 });
 
+describe('a range that ends inside a setext underline', () => {
+  // The underline's dashes are no item's marker (`inPrefix`): `--` in front of the end is no prefix.
+  for (const eol of ['\n', '\r\n']) {
+    it(`is not read as ending in a prefix${eol === '\n' ? '' : ', CRLF'}`, () => {
+      const text = file('## Head <!--ins k3x9-->new<!--/k3x9--> words\n\nNext line\n---', {
+        k3x9: 'bo',
+      }).replaceAll('\n', eol);
+      const to = text.indexOf(`${eol}---`) + eol.length + 2;
+      const changes = trackedEdit(
+        text,
+        { from: text.indexOf('Head'), to, insert: '' },
+        context(ada, IDS),
+      );
+      const after = applyChanges(text, changes);
+      expect(readsOtherMicromark(text, changes)).toBe(false);
+      expect(parse(after).marks.find((mark) => mark.id === 'k3x9')?.entry.by).toBe('bo');
+      expectEachDecidedAlone('underline', text, after);
+    });
+  }
+});
+
 describe('the words of the refusal', () => {
   it('name whose change it is', () => {
     const text = file('## Head <!--sub k3x9 old-->new<!--/k3x9--> words\n\n> Quote new line.', {
