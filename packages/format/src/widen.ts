@@ -558,20 +558,40 @@ function widenIn(
       );
     }
     gaveUp = undefined;
-    const done = tryRung(
-      text,
-      parsed,
-      view,
-      intended,
-      sorted,
-      closed,
-      ctx,
-      id,
-      index,
-      blocks,
-      region,
-      whole !== undefined,
-    );
+    // A task's text, after its box, where the edits are all after it: the box stays in front of the
+    // opener, where a reader with GFM's task lists draws it (format §3.3, #2043). Else the item
+    // from its box on, as before.
+    const box = afterBox(text, parsed, closed, sorted, view, ctx.author.handle);
+    const done =
+      (box &&
+        tryRung(
+          text,
+          parsed,
+          view,
+          intended,
+          sorted,
+          box,
+          ctx,
+          id,
+          index,
+          blocks,
+          region,
+          whole !== undefined,
+        )) ||
+      tryRung(
+        text,
+        parsed,
+        view,
+        intended,
+        sorted,
+        closed,
+        ctx,
+        id,
+        index,
+        blocks,
+        region,
+        whole !== undefined,
+      );
     if (!done && gaveUp === 'heading-run') ownLine.add(span);
     // The unit with the block after it is kept only where micromark reads its file as the newest
     // view (the check of the oracle's reader), else the ladder ends in an alert.
@@ -648,6 +668,47 @@ function widenIn(
     undefined,
     others({ from: sourceFrom, to: sourceTo }),
   );
+}
+
+/**
+ * The rung of a task item's text, or of its first block, after its box and the white space after it,
+ * where no edit is in front of that: the replacement's opener then stands after the box, as GFM's task lists need it
+ * (format §3.3, #2043). Undefined for any other rung.
+ */
+function afterBox(
+  text: string,
+  parsed: Parsed,
+  rung: Rung,
+  edits: readonly TextChange[],
+  view: ReturnType<typeof newestView>,
+  author: string,
+): Rung | undefined {
+  // (An item, or the first block of one, whose prefix ends in the bullet.)
+  if (!/(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(rung.prefix)) return undefined;
+  const box = /^\[[ xX]\](?:[ \t]+|(?=\r?\n|$))/.exec(text.slice(rung.from, rung.from + 64));
+  if (!box) return undefined;
+  const from = rung.from + box[0].length;
+  const viewFrom = view.map.fromSource(from);
+  // (White space typed right after the box is the text's start, which the opener on its own line
+  // would leave out: that edit takes the box in, as before.)
+  if (
+    edits.some(
+      (edit) => edit.from < viewFrom || (edit.from === viewFrom && /^\s/.test(edit.insert)),
+    )
+  ) {
+    return undefined;
+  }
+  // Not over another person's mark, or a comment, in the text after the box: the rung after it
+  // would take that in, where the rung with the box refuses or asks (the review of #2522).
+  const range = { from, to: rung.to };
+  if (
+    parsed.marks.some(
+      (mark) => (mark.kind === 'cmt' || mark.entry.by !== author) && touches(mark, range),
+    )
+  ) {
+    return undefined;
+  }
+  return { ...rung, from, prefix: rung.prefix + box[0] };
 }
 
 /**
