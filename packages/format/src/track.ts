@@ -6292,7 +6292,10 @@ function foldsAround(
   written: TrackedEdits,
   ctx: EditContext,
 ): void {
+  // Deletions only: text typed or pasted there is #2472's next step (a paste of items falls back
+  // to other writes when a step is refused).
   if (!askAround || edits.length === 0 || written.changes.length === 0) return;
+  if (edits.some((edit) => edit.insert !== '' || edit.from === edit.to)) return;
   const from = Math.min(...edits.map((edit) => edit.from));
   const to = Math.max(...edits.map((edit) => edit.to));
   const parsed = parse(text);

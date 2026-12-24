@@ -5115,14 +5115,15 @@ that the edit would hide in code), is asked about in the same way, never made wi
 edit would take in Bo Chen's pending line break. Accept it and make the edit?" Make Edit accepts the
 changes around it, as above, and tracks the edit on the text that results, as one step.
 
-So is an edit at a line's text start inside another person's pending insertion or replacement whose
+So is a deletion at a line's text start inside another person's pending insertion or replacement whose
 only tracked write would take their change into the author's old text (#2472): their first word on
 the line deleted in front of their closer (`- a <!--ins n8fx-->is`⏎`- bee<!--/n8fx--> cat`). The
 rest of the line would start with their closer, which makes the line an HTML block, and a deletion's
 carrier must follow its opener, so no narrower write holds it; with Track Changes off the closer
 would start the line too. "This edit would take Cy Diaz's pending change into yours. Accept it and
 make the edit?" A move's copy is taken whole with its other half, as before (#1517), and so is an
-edit that takes all of their text.
+edit that takes all of their text. Text typed or pasted at that place is written as before, which
+takes their change in too (#2472, its next step).
 
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret

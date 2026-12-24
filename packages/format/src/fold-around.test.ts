@@ -108,7 +108,10 @@ describe('edits inside another person’s change, against before #2472', () => {
           failures.push(`sound before, ${now} now: ${where}`);
         if (now === 'asked' && before !== 'fold' && before !== 'asked')
           failures.push(`asked now: ${where}`);
-        if (now === 'fold') failures.push(`fold now: ${where}`);
+        // A deletion never folds now; text typed there is written as before (#2472's next step).
+        if (now === 'fold' && insert === '') failures.push(`fold now: ${where}`);
+        if (insert !== '' && now !== before)
+          failures.push(`typed text written otherwise: ${where}`);
       }
       console.log(`#2472 differential: ${JSON.stringify(counts)}`);
       expect(failures).toEqual([]);
