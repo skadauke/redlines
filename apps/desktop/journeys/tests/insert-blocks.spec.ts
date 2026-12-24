@@ -1,7 +1,8 @@
 // Where an inserted block goes, and Callout and Code Block with text selected (#555), through the
 // toolbar's Insert menu: in an empty paragraph the block takes its place, with the caret at the
-// start of a block it goes above, anywhere else below the block; selected blocks are wrapped. The
-// menu's Quote is the one Quote command, which puts the blocks in a quote (#1882, quote.spec.ts).
+// start of a block it goes above, anywhere else below the block; selected blocks are wrapped. Quote,
+// the one Quote command, which puts the blocks in a quote (#1882, quote.spec.ts), is the Paragraph
+// menu's since #2358.
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -9,12 +10,12 @@ const DOC = 'First paragraph of text.\n\nSecond paragraph of text.\n\nThird.\n';
 
 const toolbar = (j: Journey) => j.page.locator('.rl-toolbar');
 
-/** Opens the Insert menu from the docked toolbar and chooses an item by its command. */
-async function insert(j: Journey, command: string) {
+/** Opens a menu (Insert unless named) from the docked toolbar and chooses an item by its command. */
+async function insert(j: Journey, command: string, menu = 'Insert') {
   // An edit fades the docked toolbar; the pointer's move brings it back.
   await j.page.mouse.move(300, 300);
   await j.page.mouse.move(310, 305);
-  await toolbar(j).locator('.rl-toolbar-top', { hasText: 'Insert' }).click();
+  await toolbar(j).locator('.rl-toolbar-top', { hasText: menu }).click();
   await toolbar(j).locator(`.rl-toolbar-item[data-command="${command}"]`).click();
 }
 
@@ -52,7 +53,7 @@ test.describe('inserting blocks @blocks', () => {
     await j.dockToolbar();
     await j.selectText('paragraph of text.\n\nSecond paragraph');
     await j.shot('selected');
-    await insert(j, 'block.quote');
+    await insert(j, 'block.quote', 'Paragraph');
     expect(await j.text()).toBe(
       '> First paragraph of text.\n>\n> Second paragraph of text.\n\nThird.\n',
     );

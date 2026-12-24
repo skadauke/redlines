@@ -718,8 +718,6 @@ describe('Shift-Return', () => {
 
 // A second line break right next to one is a line holding only a backslash, which reads as a hard
 // break in a paragraph's middle (#2338).
-const BREAK_BESIDE_THEIRS =
-  'Another line break here would take the pending changes in this paragraph into yours. Accept or reject them first, or make it with Track Changes off.';
 describe('Shift-Return next to a hard break: another one (#2338)', () => {
   scriptRows(
     both([
@@ -770,7 +768,7 @@ describe('Shift-Return next to a hard break: another one (#2338)', () => {
         doc: '> - One‸ two.⏎> - Next',
         keys: ['Shift-Enter', 'Shift-Enter'],
         off: { caret: '> - One\\⏎>    \\⏎>    ‸two.⏎> - Next' },
-        on: { caret: '> - <sub One two.>⏎>   One\\⏎>    \\⏎>    ‸two.</sub>⏎> - Next' },
+        on: { caret: '> - One<sub  two.><split>\\⏎>    \\⏎>    ‸two.</sub>⏎> - Next' },
       },
       {
         name: 'in a nested item',
@@ -826,13 +824,11 @@ describe('Shift-Return next to a hard break: another one (#2338)', () => {
         doc: '- One\\⏎  ‸two <ins>bo</ins>.',
         others: 'bo',
         keys: ['Shift-Enter'],
-        // With Track Changes on the paragraph's replacement would take Bo's insertion into its old
-        // text: the person is asked first (`shift-return-again-ask.test.ts`).
+        // With Track Changes on the break and the next line's first letter are replaced, and Bo's
+        // insertion stays outside (#2478); where that can't be written, the person is asked first
+        // (`shift-return-again-ask.test.ts`).
         off: { caret: '- One\\⏎  \\⏎  ‸two <ins>bo</ins>.' },
-        on: {
-          caret: '- One\\⏎  ‸two <ins>bo</ins>.',
-          refusal: BREAK_BESIDE_THEIRS,
-        },
+        on: { caret: '- One<sub \\⏎  t>\\⏎  \\⏎  ‸t</sub>wo <ins>bo</ins>.' },
       },
     ]),
   );

@@ -28,6 +28,7 @@
 // What cannot be put anywhere is refused with the code `no-legal-placement`; a change that would put
 // its markers inside code or an HTML comment, where nothing would read them, with `inside-code`.
 
+import { keptOut } from './kept-out.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import { offFenceColumn, withoutFenceStarts } from './div-ends.ts';
 import { isAlignPayload } from './format-ops.ts';
@@ -82,6 +83,7 @@ import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
+import { codeIndented, leadColumns } from './indented-code.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
@@ -94,6 +96,7 @@ import {
   eolOf,
   escapedMarkerAt,
   escapedMarkers,
+  hiddenError,
   inEol,
   markerRanges,
   nameOf,
@@ -132,8 +135,10 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { TAKES_IN } from './takes-in.ts';
+import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
+import { reject, rejectAll } from './decide.ts';
+import { trackedFormat } from './formatting.ts';
 import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
 import { scan } from './scan.ts';
@@ -150,6 +155,8 @@ import {
   theirChange,
 } from './code-edit.ts';
 import { recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
+export { withoutBeforeTheirs } from './widen.ts';
+import { withoutBeforeTheirs } from './widen.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -157,6 +164,7 @@ import {
   breakAfterIndent,
   breakAfterLineIndent,
   delimiterBesideBreak,
+  forgetWidenings,
   heardAsTables,
   indentAfterQuote,
   ordersDifferNear,
@@ -169,13 +177,17 @@ import {
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
+  itemStartBeforeTheirs,
   readAlike,
   readsOtherAsIs,
+  theirItemFront,
+  widenedSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
 import { readHtmlPlain } from './micromark-read.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -194,6 +206,7 @@ import type {
   TextChange,
 } from './types.ts';
 import { crossesIntoBlockAbove } from './fine-crossing.ts';
+import { blankAfter } from './blank-lines.ts';
 import { writtenNear } from './read-near.ts';
 
 /** Pending text that can hold other text: an insertion or a substitution, in one segment. */
@@ -553,6 +566,12 @@ function pastMarkers(plan: Plan, position: number): number {
   return at;
 }
 
+/** A new item's break: a line break, the containers' prefix and an item's marker (and box). */
+const NEW_ITEM_BREAK = /\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/** A line's start that is an item's prefix alone, up to its text. */
+const ITEM_PREFIX_ALONE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
 /**
  * Where a new item's line break goes in front of a comment's or a highlight's opener that ends its
  * line, whose range starts with the line break (format §4, #1570): in front of it, so that the new
@@ -560,7 +579,7 @@ function pastMarkers(plan: Plan, position: number): number {
  * line. Undefined for any other break, which goes past the markers.
  */
 function beforeRangeOpener(plan: Plan, position: number, trail: string): number | undefined {
-  if (!/\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(trail)) return undefined;
+  if (!NEW_ITEM_BREAK.test(trail)) return undefined;
   let at = position;
   for (let step = 0; step < plan.markers.length; step++) {
     const marker = plan.markers.find((m) => m.from === at && m.role !== 'ledger');
@@ -593,12 +612,63 @@ function beforeRangeOpener(plan: Plan, position: number, trail: string): number 
   return undefined;
 }
 
+/**
+ * Where a new item's line break goes at the start of an item's text that begins with another
+ * person's insertion, deletion or substitution (#2406): in front of its opener, which then follows
+ * the new item's bullet, where it starts no line, and their change stays whole and theirs. Past the
+ * opener, the split would stand inside their change, and rejecting the author's changes could no
+ * longer give the file back. The caret on either side of the hidden opener is the same place to the
+ * eye. Undefined anywhere else.
+ */
+function beforeTheirsAtItemStart(plan: Plan, position: number, trail: string): number | undefined {
+  if (!itemStartBeforeTheirs()) return undefined;
+  if (!NEW_ITEM_BREAK.test(trail)) return undefined;
+  // Their opener at the text's start: on the item's line with its text (an insertion or a
+  // substitution closing on that line, or a deletion, whose text is in it), or alone on the line
+  // with a carrier, the text on the next line, as the format writes a change typed there.
+  const segmentOf = (m: MarkerRange) =>
+    m.role === 'open' &&
+    (m.mark?.kind === 'ins' || m.mark?.kind === 'del' || m.mark?.kind === 'sub') &&
+    m.mark.entry.by !== plan.ctx.author.handle
+      ? m.mark.segments.find(
+          (segment) =>
+            segment.open.from === m.from &&
+            // (A marker's range takes its carrier in: a line break only there.)
+            (segment.carrier
+              ? segment.carrier.to === m.to
+              : !plan.text.slice(m.from, m.to).includes('\n') &&
+                (m.mark?.kind === 'del' || segment.close !== undefined)),
+        )
+      : undefined;
+  // Back over their openers that end at the caret (with the carrier, where they have one), then
+  // forward over those that start there.
+  let start = position;
+  for (let step = 0; step < plan.markers.length; step++) {
+    const marker = plan.markers.find((m) => m.to === start && segmentOf(m) !== undefined);
+    if (!marker) break;
+    start = marker.from;
+  }
+  const first = plan.markers.find((m) => m.from === start && segmentOf(m) !== undefined);
+  if (!first) return undefined;
+  const line = plan.text.slice(lineStart(plan.text, start), start);
+  if (!ITEM_PREFIX_ALONE.test(line)) return undefined;
+  // Only where text follows, which goes down with their change: on the next line after a carrier,
+  // or on this line after the caret. Where their change is all of the item's text (a deletion
+  // with nothing after it but white space or markers), the split goes after it, and their change
+  // stays in its item (#2539).
+  if (segmentOf(first)?.carrier) return start;
+  const end = plan.text.indexOf('\n', position);
+  const rest = plan.text.slice(position, end < 0 ? plan.text.length : end);
+  return /\S/.test(rest.replace(/<!--[^]*?-->/g, '')) ? start : undefined;
+}
+
 /** The place for breaks that are typed with no text: after the markers that stand there, so that
  * none of them starts the new line, where a renderer would read the rest of it as raw HTML
  * (format §3.2). A marker after spaces would start it as well: it gets a line of its own when the
  * break has a blank line (a new block), and otherwise the break is refused. */
 function breakPosition(plan: Plan, position: number, trail: string, insertion = false): number {
-  const at = beforeRangeOpener(plan, position, trail) ?? pastMarkers(plan, position);
+  const front = beforeTheirsAtItemStart(plan, position, trail);
+  const at = front ?? beforeRangeOpener(plan, position, trail) ?? pastMarkers(plan, position);
   // At the start of a line that goes on a paragraph's text, the split would stand alone there, an
   // HTML block that ends the paragraph, or the list it is in, which the file reads and the newest
   // view doesn't (#598: Return at the start of a lazy line that a pending change put there).
@@ -953,11 +1023,50 @@ function soleReplace(plan: Plan, from: number, to: number, typing: Typing): bool
   );
 }
 
+/**
+ * The write of a replacement whose range starts the text of a line and holds another person's
+ * insertion or substitution, in pieces (#2401): the first piece becomes a substitution with the new
+ * text, and the others deletions. With the new text after the old, every piece would start the line
+ * in some order of decisions, and each opener would take a line of its own (§3.3), which parts the
+ * block where the pieces are decided apart. Undefined for any other range.
+ */
+function leadReplace(
+  plan: Plan,
+  pieces: readonly Piece[],
+  from: number,
+  to: number,
+  typing: Typing,
+): { sub: TextChange; rest: Piece[] } | undefined {
+  const [first, ...rest] = pieces;
+  if (!first || rest.length === 0 || typing.inner === '' || first.how || first.container?.own) {
+    return undefined;
+  }
+  if (rest.some((piece) => piece.how === 'join')) return undefined;
+  if (!othersTextWithin(plan, from, to)) return undefined;
+  const { text, markers } = plan;
+  // Next to an emphasis delimiter the write is the emphasis rules' to choose (format §3.1, rule 5).
+  if (DELIMITERS.test(typing.inner) || DELIMITERS.test(text.slice(from, to))) return undefined;
+  if (/[\r\n]/.test(text.slice(first.from, first.to))) return undefined;
+  const line = visualLineStart(plan, first.from);
+  if (!BLOCK_LEAD.test(visibleText(text, markers, line, first.from))) return undefined;
+  if (markers.some((m) => m.from >= line && m.to <= first.from)) return undefined;
+  return { sub: replaceOne(plan, first, typing), rest };
+}
+
 function replaceRange(plan: Plan, from: number, to: number, typing: Typing): void {
   const pieces = piecesIn(plan, from, to);
   const [only] = pieces;
   if (soleReplace(plan, from, to, typing) && only) {
     plan.changes.push(replaceOne(plan, only, typing));
+    return;
+  }
+  // Where the range starts a line and holds another person's text, the new text takes the place of
+  // the first piece, which leaves no line starting with the markers of the old text (#2401).
+  const lead = leadReplace(plan, pieces, from, to, typing);
+  if (lead) {
+    plan.changes.push(lead.sub);
+    for (const change of deletionChanges(plan, lead.rest, { merge: false }))
+      plan.changes.push(change);
     return;
   }
   // The new text comes after the old, where the range ends.
@@ -1017,7 +1126,9 @@ export function pendingInTheWay(error: EditError): boolean {
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
-    error.message === GRID_THEIRS
+    error.message === GRID_THEIRS ||
+    error.message === THEIRS_FIRST ||
+    error.message.startsWith(TAKES_THEIRS)
   );
 }
 
@@ -1148,7 +1259,8 @@ function indentedCode(line: string, prefix: string): boolean {
   const rest = line.startsWith(prefix)
     ? line.slice(prefix.length)
     : line.slice(/^(?:[ \t]*>[ \t]?)*/.exec(line)?.[0].length ?? 0);
-  return /^(?: {4}| {0,3}\t)/.test(rest);
+  const at = line.length - rest.length;
+  return codeIndented(line.slice(0, at), rest);
 }
 
 /** The first line with text after the line of `typed` that ends at `end`: a line of the typed
@@ -1212,6 +1324,7 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
   const { tokens } = read;
   if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
   if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
+  if (where) breaksAsFileReads(tokens);
   return tokens;
 }
 
@@ -1240,6 +1353,9 @@ function itemTypedAlone(where: TypedAt | undefined): boolean {
     )
   );
 }
+
+/** A line's text after one to three spaces, with no tab: a paragraph's, never code nor a marker's. */
+const LEADING_SPACES = /^ {1,3}(?![ \t>]|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))\S/;
 
 /** A list or quote marker that starts a line after less than four columns, with no tab before it. */
 const TYPED_MARKER = /^ {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/;
@@ -1311,6 +1427,11 @@ function readTokens(
     ) {
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
+    } else if (at === 0 && lineStarts && LEADING_SPACES.test(typed.slice(0, start))) {
+      // A first line indented by one to three spaces is a paragraph's, and the file reads its line
+      // with them (`linePrefixAt`): so does its break, which takes them on the next line (#2415).
+      const line = linePrefix + typed.slice(0, start);
+      prefix = linePrefixAt(line, line.length);
     }
     const length = breakLength(prefix, typed.slice(start), true, itemIndent);
     // Whether the line after the break opens a div once the break takes the item's indentation (a
@@ -1371,13 +1492,46 @@ function wholeDivInItem(tokens: Token[], linePrefix: string, where: TypedAt): bo
   return true;
 }
 
+/**
+ * A break after a typed line led by white space that is no code (a later line of a paragraph,
+ * lazily in a quote): the file reads the break with that line's whole prefix, its white space too
+ * (`breakEnd`), and so takes as much of the next line's indentation. The tokens give the break
+ * that much, so that the writer and the reader agree on its length (a third line of four spaces
+ * in a quote with no space after `>`, the review of #2444).
+ */
+function breaksAsFileReads(tokens: Token[]): void {
+  for (let i = 2; i + 1 < tokens.length; i++) {
+    const brk = tokens[i];
+    const line = tokens[i - 1];
+    const next = tokens[i + 1];
+    const before = tokens[i - 2];
+    if (!brk || !('brk' in brk) || !line || !('text' in line) || line.fence) continue;
+    if (!next || !('text' in next) || next.fence || !before || !('brk' in before)) continue;
+    const taken = before.brk.slice(before.brk.lastIndexOf('\n') + 1);
+    // (The pass over the break before may have moved this line's lead into that break.)
+    if (!/^[ \t]/.test(line.text) && !/[ \t]$/.test(taken)) continue;
+    const whole = taken + line.text;
+    const prefix = linePrefixAt(whole, whole.length);
+    const length = breakLength(prefix, brk.brk + next.text, true);
+    if (length <= brk.brk.length) continue;
+    const more = next.text.slice(0, length - brk.brk.length);
+    if (!/^[ \t]+$/.test(more)) continue;
+    tokens[i] = { brk: brk.brk + more, prefix };
+    tokens[i + 1] = { ...next, text: next.text.slice(more.length) };
+  }
+}
+
 /** Whether a line break holds a blank line. */
 const BLANK_IN_BREAK = /\n[ \t>]*\r?\n/;
 
-/** Whether a token is a line of indented code: text indented four spaces past where the text of
- * its container starts, after the prefix the break before it takes. */
-const isCodeLine = (token: Token | undefined): boolean =>
-  token !== undefined && 'text' in token && token.fence !== true && /^ {4}/.test(token.text);
+/** Whether a token is a line of indented code: text indented four columns past where the text of
+ * its container starts, after `container`, the prefix the break before it takes (a tab to the next
+ * stop of four from the line's start, as the reader counts it, #2444). */
+const isCodeLine = (token: Token | undefined, container: string): boolean =>
+  token !== undefined &&
+  'text' in token &&
+  token.fence !== true &&
+  codeIndented(container, token.text);
 
 /**
  * When the typed text ends with an indented code block, as CommonMark reads it there, or a blank
@@ -1391,8 +1545,36 @@ const isCodeLine = (token: Token | undefined): boolean =>
  * other code is refused (`inside-code`).
  */
 function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, eol: string): void {
+  /** The prefix the line of token `i` has: what the break before it takes, else the line's. */
+  const containerOf = (i: number): string => {
+    const brk = tokens[i - 1];
+    return brk && 'brk' in brk ? brk.brk.slice(brk.brk.lastIndexOf('\n') + 1) : linePrefix;
+  };
+  // An item's text goes on at its indentation: a line the break takes less of, indented as far as
+  // the text of the item the typed text starts in, is the item's, whatever its prefix says, and is
+  // no code of the prefix's (a tab after a blank line in an item, the review of #2444).
+  const goesOn = continuationPrefix(linePrefix);
+  const inItem = (i: number): boolean => {
+    const taken = containerOf(i);
+    const token = tokens[i];
+    if (!token || !('text' in token) || taken.length >= goesOn.length) return false;
+    if (!goesOn.startsWith(taken) || !/^ *$/.test(goesOn.slice(taken.length))) return false;
+    return leadColumns(taken + token.text) >= goesOn.length;
+  };
+  // In a list item or a quote, a line with a tab within its first tab stop is left to the narrower
+  // write, as before #2415: the code block written whole there, with its closer on the line after
+  // it, reads otherwise in a quoted item (the review of #2444; spaces are written whole as before).
+  const tabInContainer = (i: number): boolean => {
+    const token = tokens[i];
+    // (A tab within the first tab stop only: four spaces in front of it are code by themselves,
+    // written whole as four spaces are, #2444's review, round 2.)
+    if (!token || !('text' in token) || !/^ {0,3}\t/.test(token.text)) return false;
+    return containerOf(i) !== '' || goesOn !== '';
+  };
+  const codeAt = (i: number): boolean =>
+    !inItem(i) && !tabInContainer(i) && isCodeLine(tokens[i], containerOf(i));
   for (let last = tokens.length - 1; last >= 0; last--) {
-    if (!isCodeLine(tokens[last])) continue;
+    if (!codeAt(last)) continue;
     // The first line of the block, and the container of its lines: what the break before its last
     // line takes of the line, or the prefix of the line the typed text starts on.
     let first = last;
@@ -1409,7 +1591,7 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
       container ??= brk.brk.slice(brk.brk.lastIndexOf('\n') + 1);
       // A blank line goes on with the code when a line of it comes before; a line of text that the
       // code would go on reads it as no code.
-      const code = isCodeLine(tokens[i - 1]);
+      const code = codeAt(i - 1);
       if (BLANK_IN_BREAK.test(brk.brk) && !code) break;
       if (!code) return;
       first = i - 1;
@@ -1642,6 +1824,27 @@ function innerBreaks(tokens: Token[]): boolean {
   return changed;
 }
 
+/**
+ * The hard breaks of typed text (a backslash, or two spaces or more, before the line break), from
+ * the change's start up to its first line break that is no hard break, where the change ends in
+ * text: written as text of the change, not as splits (#2478). Text typed between them is passed
+ * over, so a hard break after typed text is made text too. A hard break leaves the line in its paragraph, so the
+ * change holds it as it holds the line's text. True when a break was changed.
+ */
+function hardBreaksAsText(tokens: Token[]): boolean {
+  const last = tokens.at(-1);
+  if (!last || !('text' in last) || last.text === '') return false;
+  let changed = false;
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (!('brk' in token)) continue;
+    if (!/^(?:\\| {2,})\r?\n[ \t>]*$/.test(token.brk)) return changed;
+    tokens[i] = { text: token.brk };
+    changed = true;
+  }
+  return changed;
+}
+
 /** A line of a table: pipes, after the prefix of its container. */
 const TABLE_LINE = /^[ \t]*(?:>[ \t]*)*\|/;
 
@@ -1770,6 +1973,25 @@ function coverBreaks(
       // a heading does, is written as before), and what is above is words, not another block's
       // line (a comment, a fence, a definition, a rule, front matter).
       const underEnd = from <= found.start ? underlineOfBreak(plan.text, found.start) : undefined;
+      // (A replacement from the line above, clamped at the end of the body in front of the spaces
+      // that end the underline, is the same range: the spaces are the text's end, #2427. Only where
+      // the typed text ends on the retyped underline's line: past it, its breaks would be splits
+      // inside the replacement, and the one after the underline would end the heading. Where the
+      // write then reads otherwise, it is written wide, as before: `trackedEdits`.)
+      if (
+        !underlineClampOff &&
+        typed !== '' &&
+        !/(?:^|\n)[ \t>]*(?:=+|-+)[ \t]*\r?\n/.test(typed) &&
+        underEnd !== undefined &&
+        to < underEnd &&
+        to === bodyEnd(plan) &&
+        /^[ \t]*$/.test(plan.text.slice(to, underEnd)) &&
+        from > lineStart(plan.text, from) &&
+        textLike(plan.text.slice(lineStart(plan.text, found.start), found.start))
+      ) {
+        to = underEnd;
+        underlineClampUsed = true;
+      }
       if (
         underEnd !== undefined &&
         to === underEnd &&
@@ -1789,6 +2011,19 @@ function coverBreaks(
         // Inside the prefix: the line break stays, and so do the rest of the prefix on either side.
         lead = visibleText(plan.text, plan.markers, found.start, from);
         kept = visibleText(plan.text, plan.markers, to, found.end);
+        from = found.start;
+        to = found.end;
+        continue;
+      }
+      // Inside the prefix after the author's own split, an item's marker that Enter typed: it is
+      // her own new text, so the split is cancelled with its break, and the break is typed again
+      // with what replaces the marker, its line breaks as new splits (#2367). Moved past the
+      // prefix, the change would leave the marker it replaces in place.
+      // Not white space alone, which turns the item into code or a blank line, refused as before.
+      if (insidePrefix && to <= found.end && from > found.start && from < to && /\S/.test(typed)) {
+        lead = visibleText(plan.text, plan.markers, found.start, from);
+        tail = visibleText(plan.text, plan.markers, to, found.end);
+        retype = true;
         from = found.start;
         to = found.end;
         continue;
@@ -1946,6 +2181,10 @@ let ownNextForm = { allowed: true, used: false };
  * a break that reads otherwise in some order of decisions (#1964, format §3.4).
  */
 let breaksAsText = false;
+/** Whether a write with `breaksAsText` made the breaks between typed lines text (`innerBreaks`),
+ * which the whole file is read again for; hard breaks alone in one paragraph (`hardBreaksAsText`)
+ * are read in their paragraph. */
+let breaksAsTextLines = false;
 
 /** The refusals of `checkBreaks` where both splits of the pair are new, made by the edit itself. */
 const ownBreaksDepend = new WeakSet<EditError>();
@@ -2017,6 +2256,102 @@ function endsInPrefix(text: string): boolean {
 interface Cover extends Range {
   at?: number;
 }
+
+/**
+ * Whether another person's insertion or replacement, on one line, has text inside `from`..`to`,
+ * past its first character (#2401). Its markers stay where they are, in the text of the block, so the deletion
+ * around them is written in pieces on the block's lines and not as deleted blocks, whose openers
+ * each take a line of their own and part the block in some order of deciding.
+ */
+function othersTextWithin(plan: Plan, from: number, to: number): boolean {
+  const me = plan.ctx.author.handle;
+  return plan.markers.some(
+    (m) =>
+      m.role === 'open' &&
+      m.from > from &&
+      m.to < to &&
+      (m.mark?.kind === 'ins' || m.mark?.kind === 'sub') &&
+      m.mark.entry.by !== me &&
+      // Within a line: a mark that holds a line break (a split's, a block's) is written as before.
+      m.mark.segments.every(
+        (segment) =>
+          !/[\r\n]/.test(plan.text.slice(segment.open.from, (segment.close ?? segment.open).to)),
+      ),
+  );
+}
+
+/** Whether the text at `from` is in no container: nothing but a heading's `#`s in front of it. */
+function atTopLevel(plan: Plan, from: number): boolean {
+  const start = prefixEnd(plan, from) ?? from;
+  const line = visualLineStart(plan, start);
+  return /^(?:#{1,6}[ \t]+)?$/.test(visibleText(plan.text, plan.markers, line, start));
+}
+
+/**
+ * The deletion of all the text of blocks that hold another person's text (`othersTextWithin`), with
+ * the break in front of them and the first one's prefix, not the break after: `Before.<!--del ab12
+ * ⏎⏎The --><!--ins k3x9-->…`. The markers stay on the line of the text in front, as at the end of
+ * the text, and no opener takes a line of its own. All the text of the body is deleted as blocks
+ * (`coverBlocks`). Undefined where the range is not that, or no block is in front, or the break in
+ * front holds a setext underline: the deletion is then written on the block's lines, or widened
+ * (format §3.12), at the top level, and as deleted blocks in a container.
+ */
+function frontCover(plan: Plan, from: number, to: number): Cover | undefined {
+  const { text } = plan;
+  const cover = coverBlocks(plan, from, to);
+  if (!cover) return undefined;
+  const blocks = breaksOfBody(plan, 0, text.length).filter((found) => found.block);
+  const start = prefixEnd(plan, from) ?? from;
+  const before = blocks.findLast((found) => found.end <= start);
+  // All the text of the body: nothing is left for an opener to part.
+  if (!before && visibleText(text, plan.markers, cover.to, bodyEnd(plan)).trim() === '') {
+    return cover;
+  }
+  if (!before || underlineOfBreak(text, before.start) !== undefined) return undefined;
+  // Only the prefix of the first block's line comes between the break and its text.
+  if (
+    visibleText(text, plan.markers, before.end, start).trim() !== '' &&
+    !/^[ \t>\-*+\d.)]*$/.test(text.slice(before.end, start))
+  ) {
+    return undefined;
+  }
+  // The markers go behind the last line in front, which must end in text that a marker may follow:
+  // not a fence, a rule, a link reference definition, or an item or heading with no text (#2471).
+  const line = text.slice(lineStart(text, before.start), before.start).replace(/\r$/, '');
+  const bare = line.replace(/^(?:[ \t]*(?:>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))*[ \t]*/, '');
+  if (
+    bare === '' ||
+    /^#{1,6}[ \t]*$/.test(bare) ||
+    THEMATIC_BREAK.test(line) ||
+    THEMATIC_BREAK.test(bare) ||
+    FENCE_LIKE.test(bare) ||
+    /^\[[^\]]+\]:/.test(bare)
+  ) {
+    return undefined;
+  }
+  // The break after the last block stays, where the range takes it, but not one that holds a setext
+  // heading's underline: the deleted heading goes with it, or the block in front would take it.
+  const trailing = blocks.find((found) => found.start < to && to <= found.end);
+  const next = blocks.find((found) => found.start >= to - 1 && found.start <= to + 1);
+  if (next && underlineOfBreak(text, next.start) !== undefined) return undefined;
+  if (trailing && underlineOfBreak(text, trailing.start) !== undefined) return undefined;
+  const end = trailing ? trailing.start : to;
+  // The line in front, up to the end of the deletion: what `frontChecked` reads.
+  const line0 = lineStart(text, before.start);
+  frontWritten.from = frontWritten.used ? Math.min(frontWritten.from, line0) : line0;
+  frontWritten.to = frontWritten.used ? Math.max(frontWritten.to, end) : end;
+  frontWritten.used = true;
+  return { from: before.start, to: end };
+}
+
+/** Whether a write took the front form (`frontCover`), and whether it may: a write that took it and
+ * reads otherwise, or is refused, is made again without it (#2471). */
+const frontWritten: { used: boolean; on: boolean; from: number; to: number } = {
+  used: false,
+  on: true,
+  from: 0,
+  to: 0,
+};
 
 /**
  * There are no empty blocks (format §3.4): a deletion of all the text of one or more blocks deletes
@@ -4983,8 +5318,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
     const inside = (p: number) => breaks.some((b) => b.start < p && p < b.end);
     let head = 0;
     while (head < old.length && head < typed.length && same(old[head], typed[head])) head++;
-    // Only a break that is typed again, not any white space.
-    if (!old.slice(0, head).includes('\n')) head = 0;
+    // Only a break that is typed again, not any white space; and not where what is typed after it
+    // starts with a line of only a hard break's backslash, which no change can start (#2478).
+    if (!old.slice(0, head).includes('\n') || /^\\\r?\n/.test(typed.slice(head))) head = 0;
     let start = from;
     for (let i = 0; i < head; i++) start = stepRight(text, markers, start);
     if (inside(start)) {
@@ -5140,7 +5476,12 @@ function planEdit(plan: Plan, edit: TextChange): void {
     typed === '' &&
     !inOwnBreak(plan, from, to) &&
     !ownTextOnly(plan, from, to)
-      ? (coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to))
+      ? ((othersTextWithin(plan, from, to) && frontWritten.on
+          ? frontCover(plan, from, to)
+          : undefined) ??
+        (othersTextWithin(plan, from, to) && atTopLevel(plan, from)
+          ? undefined
+          : (coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to))))
       : undefined;
   // The text of a prefix that a change inside it is widened by, in front of what is typed, and the
   // text of a break that a change inside a blank line of it is widened by, behind it.
@@ -5268,7 +5609,14 @@ function planEdit(plan: Plan, edit: TextChange): void {
     if (tableRowBreaks(tokens)) plain = true;
     // Where the splits of the breaks would read otherwise in some order, each depending on the
     // other's decision, the breaks between the typed lines are text of the change (#1964).
-    if (breaksAsText && innerBreaks(tokens)) plain = true;
+    if (breaksAsText && innerBreaks(tokens)) {
+      plain = true;
+      breaksAsTextLines = true;
+    }
+    // Hard breaks typed next to a hard break, with text after them in the same paragraph: the
+    // breaks are text of the change, so that no split's marker starts the line of only a backslash
+    // (format §3.12, #2478).
+    if (breaksAsText && hardBreaksAsText(tokens)) plain = true;
     // The line break in front of a prefix is typed again as text, not as a break: it is not new. A
     // split that the range took in is cancelled with its break, and the break is not typed again.
     if (lead !== '' && from === covers.from && to === covers.to) tokens.unshift({ text: lead });
@@ -5528,13 +5876,15 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
     `This edit would leave ${words.pair}, so it can't be tracked.`,
     'no-legal-placement',
   );
-  // Two splits of the author's, one of them made by the edit, the one depending on the other:
-  // written again with the breaks between the typed lines as text (`breaksAsText`).
+  // Two splits of the author's, one of them made by the edit, the one depending on the other; or a
+  // split the edit made that depends on another person's change (lines pasted into their item,
+  // #2024): written again with the breaks between the typed lines as text (`breaksAsText`).
   const own = (id: string) => plan.ledger.marks[id]?.by === plan.ctx.author.handle;
   if (
-    own(depends.split) &&
-    own(depends.other) &&
-    (plan.created.includes(depends.split) || plan.created.includes(depends.other))
+    (own(depends.split) &&
+      own(depends.other) &&
+      (plan.created.includes(depends.split) || plan.created.includes(depends.other))) ||
+    (own(depends.split) && plan.created.includes(depends.split) && !own(depends.other))
   ) {
     ownBreaksDepend.add(error);
   }
@@ -6241,29 +6591,435 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const write = () =>
-    edits.some((edit) => offFenceColumn(text, edit))
-      ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
-      : editsWidening(text, edits, ctx, true);
+  const writeOnce = (on: string, asked: readonly TextChange[], made: EditContext) =>
+    asked.some((edit) => offFenceColumn(on, edit))
+      ? withoutFenceStarts(() => editsWidening(on, asked, made, true))
+      : editsWidening(on, asked, made, true);
+  // The ids the write draws, for the same insertion at another place to draw again (#2448).
+  const recorded = recordIds(ctx);
+  // A replacement that `coverBreaks` took to the end of a setext underline at the body's end
+  // (#2427) is checked, in every write tried here: where the file then reads otherwise, it is
+  // written as before, wide, with the same ids.
+  const writeOf = (on: string, asked: readonly TextChange[], made: EditContext): TrackedEdits => {
+    let written: TrackedEdits;
+    let used: boolean;
+    underlineClampUsed = false;
+    try {
+      written = writeOnce(on, asked, made);
+      used = underlineClampUsed;
+    } finally {
+      underlineClampUsed = false;
+    }
+    if (!used || !readsOtherOnce(on, written.changes)) return written;
+    const off = underlineClampOff;
+    underlineClampOff = true;
+    try {
+      return writeOnce(on, asked, recorded.replay());
+    } finally {
+      underlineClampOff = off;
+      underlineClampUsed = false;
+    }
+  };
   return withDialect(ctx.dialect, () => {
+    const narrow = breakAfterHardBreak(text, edits, ctx);
+    if (narrow) return narrow;
     let written: TrackedEdits;
     try {
-      written = write();
+      written = frontChecked(
+        text,
+        () => writeOf(text, edits, recorded.ctx),
+        () => writeOf(text, edits, recorded.replay()),
+      );
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
       if (bare) return bare;
       throw error;
     }
+    const lead = leadWrittenAsNothing(text, edits, ctx, written);
+    const kept = () => keptOut(text, edits, ctx, written, writeOf, () => recorded.replay());
+    let outside: TrackedEdits | undefined;
+    if (!lead) {
+      try {
+        outside = foldsAround(text, edits, written, ctx);
+      } catch (error) {
+        // Asked only where no other write keeps their marks out either.
+        outside = error instanceof EditError ? kept() : undefined;
+        if (!outside) throw error;
+      }
+    }
     return besideGrid(
       text,
       ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      lead ?? outside ?? kept() ?? written,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
   });
+}
+
+/** The first words of the refusal of a write that would take another person's change around the
+ * edit into the author's (#2472): the editor asks to accept their change first. */
+export const TAKES_THEIRS = 'Tracking this change would take';
+
+/** Whether a write may fold another person's change that holds the edit (#2472); off only in the
+ * test that compares with the writes before it. */
+let askAround = true;
+
+/** `run` as the writer wrote before #2472. */
+export function withoutAskAround<T>(run: () => T): T {
+  const was = askAround;
+  askAround = false;
+  try {
+    return run();
+  } finally {
+    askAround = was;
+  }
+}
+
+/** Whether only a line's containers (quote markers, a list's marker, a task's box) and markers of
+ * changes stand in front of `at` on its line. */
+function atTextStart(text: string, at: number): boolean {
+  const line = text.slice(text.lastIndexOf('\n', at - 1) + 1, at).replace(/<!--[^]*?-->/g, '');
+  return /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?$/.test(line);
+}
+
+/**
+ * A write that takes into its old text another person's pending insertion or replacement whose
+ * new text holds every edit (#2472): the text from a line's start to their closer deleted, where
+ * the fine form would start the rest of the line with their closer, an HTML block. Accepting the
+ * author's change would accept theirs. It is written instead as a deletion of the line break and
+ * the word inside their text, and the author's own line break after their closer
+ * (`is<!--del p2bd \n- bee--><!--/n8fx--><!--split k3x9-->⏎-  cat`), where that reads as the
+ * newest view in every order and keeps their marks; where it doesn't, it is refused with words
+ * that name whose changes it would take, and the ids of those marks, which the editor asks to
+ * accept first. Nothing where the write keeps their marks.
+ */
+function foldsAround(
+  text: string,
+  edits: readonly TextChange[],
+  written: TrackedEdits,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  // Deletions only: text typed or pasted there is #2472's next step (a paste of items falls back
+  // to other writes when a step is refused).
+  if (!askAround || edits.length === 0 || written.changes.length === 0) return;
+  if (edits.some((edit) => edit.insert !== '' || edit.from === edit.to)) return;
+  const from = edits.reduce((least, edit) => Math.min(least, edit.from), Infinity);
+  const to = edits.reduce((most, edit) => Math.max(most, edit.to), -Infinity);
+  // Cheap first: at a line's text start, and a write that reaches back past the edit (a fine
+  // deletion's markers stand at it): no other key reads the marks again.
+  if (!atTextStart(text, from) || !written.changes.some((change) => change.from < from)) return;
+  const parsed = parse(text);
+  // Their change holds the edits, and the write changes its opener.
+  const around = parsed.marks.filter(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      (mark.kind === 'ins' || mark.kind === 'sub') &&
+      // A move's copy is taken whole, with its other half, by design (#1517).
+      mark.entry.move === undefined &&
+      mark.segments.some(
+        (segment) =>
+          segment.close !== undefined &&
+          segment.open.to <= from &&
+          to <= segment.close.from &&
+          // (All of their text taken is no edit inside it: a move's copy deleted whole, say.)
+          !(from <= segment.content.from && to >= segment.close.from) &&
+          atTextStart(text, from) &&
+          written.changes.some(
+            (change) => change.from < segment.open.to && segment.open.from < change.to + 1,
+          ),
+      ),
+  );
+  if (around.length === 0) return;
+  const after = parse(applyChanges(text, written.changes));
+  const folded = around.filter(
+    (mark) => !after.marks.some((m) => m.id === mark.id && m.kind === mark.kind),
+  );
+  if (folded.length === 0) return;
+  const outside = breakOutside(text, edits, folded, ctx);
+  if (outside) return outside;
+  const names = [...new Set(folded.map((mark) => mark.entry.by))].map(
+    (by) => `${parsed.ledger?.people.find((person) => person.handle === by)?.name ?? by}’s`,
+  );
+  const whose =
+    names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const changes = folded.length === 1 ? 'pending change' : 'pending changes';
+  throw new EditError(
+    `${TAKES_THEIRS} ${whose} ${changes} into yours.`,
+    'no-legal-placement',
+    folded.map((mark) => mark.id),
+  );
+}
+
+/**
+ * The narrower write of a deletion at a line's text start whose fine form folds `folded`, other
+ * people's changes around it (#2472): the line break before the line and the deleted text, inside
+ * their text, deleted, and the same break typed after their closer, which is then the author's own.
+ * The two are one suggestion (a group), decided together. Only for one deletion followed on its line
+ * by closers of the folded marks, with nothing but white space between, the split after the last of
+ * them; and only where the write keeps their marks, adds no warning, and reads as the newest view,
+ * in the file and in every order of decisions near it.
+ */
+function breakOutside(
+  text: string,
+  edits: readonly TextChange[],
+  folded: readonly MarkRange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (!edit || edits.length !== 1) return undefined;
+  // Their segments that hold the edit, and the closers of folded marks after it, with only white
+  // space between (Dee's insertion inside Cy's, both closing after the word): the split goes after
+  // the last of them.
+  const holding = folded
+    .flatMap((mark) => mark.segments)
+    .filter((s) => s.close !== undefined && s.open.to <= edit.from && edit.to <= s.close.from);
+  const closers = new Map(holding.map((s) => [s.close!.from, s.close!.to]));
+  let splitAt: number | undefined;
+  for (let at = edit.to; ;) {
+    while (text[at] === ' ' || text[at] === '\t') at++;
+    const end = closers.get(at);
+    if (end === undefined) break;
+    splitAt = at = end;
+  }
+  if (splitAt === undefined) return undefined;
+  // Back over the line's containers and the blank lines above it, to the end of the text before.
+  let brk = text.lastIndexOf('\n', edit.from - 1);
+  while (brk > 0) {
+    const above = text.lastIndexOf('\n', brk - 1);
+    if (!/^[ \t>]*\r?$/.test(text.slice(above + 1, brk))) break;
+    brk = above;
+  }
+  if (brk <= 0) return undefined;
+  if (text[brk - 1] === '\r') brk--;
+  const prefix = text.slice(brk, edit.from);
+  if (holding.some((s) => brk < s.content.from) || prefix.includes('<!--')) return undefined;
+  const plan: TextChange[] = [
+    { from: brk, to: edit.to, insert: '' },
+    { from: splitAt, to: splitAt, insert: prefix },
+  ];
+  // One suggestion: alone, the deletion leaves the word's item without its text, and the split
+  // a line that reads as neither the old nor the new.
+  const group = ctx.group ?? newId(idsIn(text), ctx.random);
+  let written: TrackedEdits;
+  try {
+    written = trackedEdits(text, plan, { ...ctx, group });
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  const result = applyChanges(text, written.changes);
+  const after = parse(result);
+  if (after.warnings.length > parse(text).warnings.length) return undefined;
+  const kept = (mark: MarkRange) =>
+    after.marks.some(
+      (m) => m.id === mark.id && m.kind === mark.kind && m.entry.by === mark.entry.by,
+    );
+  const escapes = (file: string) => file.split('<!-\\-').length;
+  if (!folded.every(kept) || escapes(result) > escapes(text)) return undefined;
+  if (readsOtherMicromark(text, written.changes)) return undefined;
+  const first = written.changes.reduce((least, change) => Math.min(least, change.from), Infinity);
+  const last = written.changes.reduce(
+    (most, change) => Math.max(most, change.from + change.insert.length),
+    -Infinity,
+  );
+  if (ordersReadOtherwiseNear(result, first, last)) return undefined;
+  return written;
+}
+
+/**
+ * A line break typed right after a hard break's backslash (text typed before it too), where
+ * another person has a mark on the break's line or the next (#2478): the backslash, the break and that line's
+ * first letter (or entity) are replaced, with the typed text after the backslash, so that the
+ * change stops in front of their mark, which stays as it is. The fine write of the edit as typed can't place the opener after the backslash, which
+ * would escape it, and the widening would take the whole next line, the mark with it. Undefined
+ * where that write is refused, or the edit is any other.
+ */
+function breakAfterHardBreak(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (edits.length !== 1 || !edit || edit.from !== edit.to || !/[\r\n]/.test(edit.insert)) {
+    return undefined;
+  }
+  const at = edit.from;
+  // Typed after a backslash break, or in front of a break of two spaces or more (#2535).
+  const spaces = / {2,}(?=\r?\n)/y;
+  spaces.lastIndex = at;
+  const twoSpaces = text[at - 1] !== ' ' && spaces.test(text);
+  const backslash = text[at - 1] === '\\' && /^[\r\n]/.test(text.slice(at, at + 1));
+  if (!backslash && !twoSpaces) return undefined;
+  // A backslash escaped by another is no hard break.
+  if (backslash && /(?<!\\)(?:\\\\)*\\$/.test(text.slice(Math.max(0, at - 64), at - 1))) {
+    return undefined;
+  }
+  const from = backslash ? at - 1 : at;
+  const breakAt = backslash ? at : spaces.lastIndex;
+  const next = breakAt + (text.startsWith('\r\n', breakAt) ? 2 : 1);
+  // Only a hard break inside one paragraph: the next line goes on with the same quote marks and
+  // starts no block (C1 of #2510's second review); a write across a block's end would leave a
+  // decision of one of its marks alone with a line that neither view has.
+  const lineFrom = lineStart(text, from);
+  const nextLine = text.slice(next, lineEnd(text, next));
+  const nextLead = /^[ \t>]*/.exec(nextLine)?.[0] ?? '';
+  const quotes = (lead: string) => lead.replace(/[^>]/g, '').length;
+  // The break's line's container marks: quote marks, indents and an item's marker.
+  const ownLead =
+    /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*/.exec(text.slice(lineFrom, from))?.[0] ?? '';
+  if (quotes(nextLead) !== quotes(ownLead)) return undefined;
+  const startsBlock = (line: string) =>
+    /^(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~|<|\||=+[ \t]*$|(?:[-*_][ \t]*){3,}$)/.test(
+      line,
+    );
+  if (startsBlock(nextLine.slice(nextLead.length))) return undefined;
+  // The break's own block is a paragraph (C1′ of #2510's third review): not an ATX heading's line,
+  // nor the text of a setext heading, nor a table's header row, whose underline or delimiter row
+  // comes after it before the paragraph's next blank line.
+  if (/^#{1,6}(?:[ \t]|$)/.test(text.slice(lineFrom + ownLead.length, from))) return undefined;
+  for (let at = next; at < text.length;) {
+    const end = lineEnd(text, at);
+    const line = text.slice(at, end).replace(/^[ \t>]*/, '');
+    if (line.trim() === '') break;
+    if (
+      /^(?:=+|-+)[ \t]*$/.test(line) ||
+      (/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line) && line.includes('|'))
+    ) {
+      return undefined;
+    }
+    at = end + (text.startsWith('\r\n', end) ? 2 : 1);
+  }
+  // No line the typed text makes starts a block (m1′ of the same review): a heading, an item, a
+  // quote, a fence or a rule typed after the break would end the paragraph there.
+  if (
+    edit.insert
+      .split(/\r?\n/)
+      .slice(1)
+      .some((line) => {
+        // Past the container's own marks: a quote mark beyond them starts a quote.
+        const own = line.startsWith(nextLead) ? line.slice(nextLead.length) : line.trimStart();
+        return startsBlock(own) || own.startsWith('>');
+      })
+  ) {
+    return undefined;
+  }
+  // Every line the typed text makes inside a quote or an item carries its marks (I2 of the same
+  // review): a blank line typed there, or one of only its marks (I2′ of the third), would leave a
+  // line out of the container where one split is rejected alone.
+  const inner = edit.insert.split(/\r?\n/).slice(1, -1);
+  if (
+    ownLead.length > 0 &&
+    inner.some((line) => !line.startsWith(nextLead) || /^[ \t>]*$/.test(line))
+  ) {
+    return undefined;
+  }
+  const start = next + nextLead.length;
+  const letter = text.codePointAt(start);
+  if (letter === undefined || /[\s*_~`\\[!<]/.test(String.fromCodePoint(letter))) return undefined;
+  // The first letter, or an entity whole (`&amp;`).
+  const entity = /^&(?:#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z][a-zA-Z\d]{0,31});/.exec(
+    text.slice(start, start + 40),
+  );
+  if (letter === 0x26 && !entity) return undefined;
+  const end = start + (entity ? entity[0].length : letter > 0xffff ? 2 : 1);
+  // Only where another person has a mark on the break's line or the next, and no mark covers
+  // any of what is replaced.
+  const parsed = parse(text);
+  const lineTo = lineEnd(text, next);
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some((segment) => segment.open.from >= lineFrom && segment.open.from <= lineTo),
+  );
+  if (!theirs) return undefined;
+  const covered = parsed.marks.some((mark) =>
+    mark.segments.some(
+      (segment) => segment.open.from < end && (segment.close?.to ?? segment.open.to) > from,
+    ),
+  );
+  if (covered) return undefined;
+  try {
+    return editsWidening(
+      text,
+      [{ from, to: end, insert: `${text.slice(from, at)}${edit.insert}${text.slice(at, end)}` }],
+      ctx,
+      false,
+    );
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return undefined;
+  }
+}
+
+/**
+ * Whether the front form's write reads otherwise (`readsOtherMicromark`), read on an excerpt only:
+ * from the start of the line in front of the deleted blocks to the end of the block after them,
+ * with the ledger, the changes shifted into it. The whole file where a change falls outside it.
+ */
+function frontReadsOther(text: string, changes: readonly TextChange[]): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const from = frontWritten.from;
+  const blank = /\r?\n[ \t]*\r?\n/g;
+  let to = ledger;
+  blank.lastIndex = frontWritten.to;
+  // The break after the deletion, then the block after it, up to the next break.
+  const first = blank.exec(text);
+  if (first && first.index < ledger) {
+    blank.lastIndex = first.index + first[0].length;
+    const second = blank.exec(text);
+    if (second && second.index < ledger) to = second.index;
+  }
+  const body = changes.filter((change) => change.from < ledger);
+  if (body.some((change) => change.from < from || change.to > to)) {
+    return readsOtherMicromark(text, changes);
+  }
+  const excerpt = text.slice(from, to) + text.slice(ledger);
+  const shift = ledger - to;
+  const moved = changes.map((change) =>
+    change.from < ledger
+      ? { ...change, from: change.from - from, to: change.to - from }
+      : { ...change, from: change.from - from - shift, to: change.to - from - shift },
+  );
+  return readsOtherMicromark(excerpt, moved, true);
+}
+
+/**
+ * `write`, made again without the front form of a deletion of blocks that hold another person's text
+ * (`frontCover`) where it took that form and the file then reads otherwise, or the write was refused
+ * (#2471). The ids are drawn again, so the marks are the same.
+ */
+function frontChecked(
+  text: string,
+  write: () => TrackedEdits,
+  rewrite: () => TrackedEdits,
+): TrackedEdits {
+  const was = frontWritten.used;
+  frontWritten.used = false;
+  const again = () => {
+    const on = frontWritten.on;
+    frontWritten.on = false;
+    try {
+      return rewrite();
+    } finally {
+      frontWritten.on = on;
+    }
+  };
+  try {
+    let written: TrackedEdits;
+    try {
+      written = write();
+    } catch (error) {
+      if (!(error instanceof EditError) || !frontWritten.used) throw error;
+      return again();
+    }
+    if (frontWritten.used && frontReadsOther(text, written.changes)) return again();
+    return written;
+  } finally {
+    frontWritten.used = was;
+  }
 }
 
 /**
@@ -6404,7 +7160,9 @@ function asTextWhereBreaksDepend(
   } catch (error) {
     if (!(error instanceof EditError) || !ownBreaksDepend.has(error) || breaksAsText) throw error;
     breaksAsText = true;
+    breaksAsTextLines = false;
     let again: TrackedEdits;
+    let lines: boolean;
     try {
       again = write(true);
     } catch (thrown) {
@@ -6412,8 +7170,12 @@ function asTextWhereBreaksDepend(
       throw error;
     } finally {
       breaksAsText = false;
+      lines = breaksAsTextLines;
+      breaksAsTextLines = false;
     }
-    if (readsOtherMicromark(text, again.changes, true)) throw error;
+    // (The whole file where typed lines became text, which a setext underline or a rule after them
+    // reads otherwise; the paragraph alone where only hard breaks in it did, #2478.)
+    if (readsOtherMicromark(text, again.changes, lines)) throw error;
     return again;
   }
 }
@@ -6438,16 +7200,21 @@ export function widenedFirstEdits(
     // Nor is white space at the start of a heading's text, after the marker (#1608).
     const spaced = headingStartSpacesAll(text, itemStartSpacesAll(text, cellEdits(text, edits)));
     if (spaced.length === 0) return { ...NO_EDITS };
-    return againInOwnSub(
-      text,
-      spaced,
-      ctx,
-      (made) => widenedAtOnce(text, spaced, made) ?? editsWideningOnce(text, spaced, made, true),
-      (again, more, made) =>
-        widenedAtOnce(again, more, made) ?? editsWideningOnce(again, more, made, true),
-      readsOtherOnce,
-    );
+    return atTheirItemFront(text, spaced, ctx, (list, made) => widenedFirst(text, list, made));
   });
+}
+
+/** `widenedFirstEdits` of edits fitted to their cells and items. */
+function widenedFirst(text: string, spaced: readonly TextChange[], ctx: EditContext): TrackedEdits {
+  return againInOwnSub(
+    text,
+    spaced,
+    ctx,
+    (made) => widenedAtOnce(text, spaced, made) ?? editsWideningOnce(text, spaced, made, true),
+    (again, more, made) =>
+      widenedAtOnce(again, more, made) ?? editsWideningOnce(again, more, made, true),
+    readsOtherOnce,
+  );
 }
 
 /** `trackedEdits` as marks at the grain of the edit only: what reads alike in every order, or the
@@ -6515,7 +7282,75 @@ function lineBreakBehind(
   ];
 }
 
+/**
+ * `write` of `edits`, where Return typed after the carrier of another person's opener alone on an
+ * item's line is made in front of the opener, the same place to the eye, as from the caret on its
+ * other side (#2406). Kept only where that write takes no other person's mark in; otherwise the
+ * edit is written as before #2406, its refusal kept: never a replacement over their mark.
+ */
+function atTheirItemFront(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  write: (list: readonly TextChange[], made: EditContext) => TrackedEdits,
+): TrackedEdits {
+  const [edit] = edits;
+  const front =
+    edit && edits.length === 1
+      ? theirItemFront(text, edit, (id) =>
+          parse(text).marks.some(
+            (mark) =>
+              mark.id === id &&
+              mark.entry.by !== ctx.author.handle &&
+              (mark.kind === 'ins' || mark.kind === 'del' || mark.kind === 'sub'),
+          ),
+        )
+      : undefined;
+  if (!edit || front === undefined) return write(edits, ctx);
+  // (The write as before draws the ids the first try did.)
+  const { random } = ctx;
+  const drawn: Uint8Array[] = [];
+  const first: EditContext = random
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = random(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  try {
+    const moved = write([{ ...edit, from: front, to: front }], first);
+    if (!takesOthers(text, moved.changes, ctx.author.handle)) return moved;
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+  }
+  let next = 0;
+  const again: EditContext = random
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : random(n);
+        },
+      }
+    : ctx;
+  return withoutBeforeTheirs(() => write(edits, again));
+}
+
 function editsWidening(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
+  return atTheirItemFront(text, edits, ctx, (list, made) =>
+    editsWideningAt(text, list, made, widening),
+  );
+}
+
+function editsWideningAt(
   text: string,
   edits: readonly TextChange[],
   ctx: EditContext,
@@ -6845,8 +7680,9 @@ function takesOthers(text: string, changes: readonly TextChange[], author: strin
  * no reader shows). Undefined unless that write takes in or moves no other person's change, the file
  * reads as its newest view, that view reads as the edit asked for, and every order of deciding the
  * marks around it reads alike (#2320, #2329). Where the blocks end in a line break, the same without
- * it is tried too, and last the blocks without it where they are put, as the fine write writes them
- * (#2320's review).
+ * it is tried too, then the blocks without it where they are put, as the fine write writes them
+ * (#2320's review), and last replacements of the blank stretch they are put in, or of the next
+ * block by them and it, with no other person's change in their old text (#2435's review).
  */
 function insertedAfterBlockAbove(
   text: string,
@@ -6857,6 +7693,9 @@ function insertedAfterBlockAbove(
   const start = lineStart(text, edit.from);
   const trimmed = edit.insert.replace(/\r?\n$/, '');
   const tries: TextChange[] = [];
+  const body = parse(text).ledgerRange?.from ?? text.length;
+  // The end of the block above (its last line's, before a `\r`), where there is one.
+  let above: number | undefined;
   // The line above, past blank lines (quote markers aside), with text: the block's last line.
   let line = start;
   while (line > 0) {
@@ -6866,6 +7705,7 @@ function insertedAfterBlockAbove(
     const end = lineEnd(text, line) - (text[lineEnd(text, line) - 1] === '\r' ? 1 : 0);
     const gap = text.slice(end, edit.from);
     if (end !== start) {
+      above = end;
       tries.push({ from: end, to: end, insert: gap + edit.insert });
       if (trimmed !== edit.insert) tries.push({ from: end, to: end, insert: gap + trimmed });
     }
@@ -6874,35 +7714,189 @@ function insertedAfterBlockAbove(
   // The blocks without their last line break, where they are put: an insertion after a definition
   // or a table row can't be written (a marker there ends it), and this can (#2320's review).
   if (trimmed !== edit.insert) tries.push({ ...edit, insert: trimmed });
+  const insertions = tries.length;
+  // Last, replacements of the blank stretch the paste is put in, and nothing more, each with the
+  // text Track Changes off writes there (#2435's review): from the end of the block above to the
+  // paste (a quote's own `⏎>⏎> `), or past it to the next block (the blank lines after a table's
+  // last row); and the paste written in front of the next block, as a replacement of that block by
+  // the paste and it. Each holds no other person's change in its old text.
+  const plain = applyChanges(text, [edit]);
+  const grown = edit.insert.length - (edit.to - edit.from);
+  // The start of the next line with text after the edit's line (quote markers aside), in the body.
+  let next: number | undefined;
+  for (let at = lineEnd(text, edit.to); at < body; at = lineEnd(text, at)) {
+    at += text[at] === '\r' ? 2 : 1;
+    if (at >= body) break;
+    if (!/^[ \t>]*\r?$/.test(text.slice(at, lineEnd(text, at)))) {
+      next = at;
+      break;
+    }
+  }
+  const stretch = (from: number, to: number) => {
+    if (from <= to && from <= edit.from && to >= edit.to && to <= body) {
+      tries.push({ from, to, insert: plain.slice(from, to + grown) });
+    }
+  };
+  if (above !== undefined) {
+    stretch(above, edit.to);
+    stretch(above, Math.min(body, lineEnd(text, edit.to) + 1));
+    if (next !== undefined) stretch(above, next);
+  }
+  if (next !== undefined && edit.from === edit.to && trimmed.trim() !== '') {
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const prefix = /^[ \t>]*/.exec(text.slice(lineStart(text, edit.from), edit.from))![0];
+    const blank = prefix.replace(/[ \t]+$/, '');
+    const nextEnd = blankAfter(text, next)?.from ?? body;
+    if (/^>?$/.test(blank) && nextEnd <= body) {
+      tries.push({
+        from: next,
+        to: nextEnd,
+        insert: `${trimmed.replace(/\r?\n/g, `${eol}${prefix}`)}${eol}${blank}${eol}${prefix}${text.slice(next + prefix.length, nextEnd)}`,
+      });
+    }
+  }
   const asked = readAlikeTarget(text, edit);
   const theirs = othersOf(text, ctx.author.handle);
-  for (const change of tries) {
+  for (const [index, change] of tries.entries()) {
     if (change.insert.trim() === '') continue;
-    let done: TrackedEdits;
-    try {
-      done = editsWideningIn(text, [change], again(), false);
-    } catch (error) {
-      if (error instanceof EditError) continue;
-      throw error;
+    const replaces = index >= insertions;
+    if (replaces && (change.from === change.to || takesOthers(text, [change], ctx.author.handle))) {
+      continue;
     }
+    // A replacement of the stretch as the writer writes it, then, where it refuses that or its
+    // write doesn't stand, as a replacement of the stretch's own text alone (`stretchReplaced`).
+    const ways: (() => TrackedEdits | undefined)[] = replaces
+      ? [
+          () =>
+            stretchWritten(text, change, plain, grown, body, again) ??
+            editsWideningIn(text, [change], again(), false),
+          () => stretchReplaced(text, change, again()),
+        ]
+      : [() => editsWideningIn(text, [change], again(), false)];
+    for (const way of ways) {
+      let done: TrackedEdits | undefined;
+      try {
+        done = way();
+      } catch (error) {
+        if (error instanceof EditError) continue;
+        throw error;
+      }
+      if (done && stands(done, change, replaces)) return done;
+    }
+  }
+  return undefined;
+
+  /** Whether a write of a try stands: the gates below. */
+  function stands(done: TrackedEdits, change: TextChange, replaces: boolean): boolean {
     // An insertion: nothing of the body is taken out or replaced (the ledger aside). Where the
     // blocks are put, the fine write's own unit may be (the line break after a table row), with no
     // other person's change in it (`othersOf` below).
-    const body = parse(text).ledgerRange?.from ?? text.length;
-    const put = change.from === edit.from;
-    if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) continue;
+    // A replacement of the stretch: nothing of the body outside it, or, where the writer takes in
+    // more of the blank lines (`stretchWritten`), nothing but white space and `>`.
+    const put = change.from === edit.from && !replaces;
+    if (replaces) {
+      const outside = (c: TextChange) =>
+        text.slice(c.from, Math.max(c.from, Math.min(c.to, change.from))) +
+        text.slice(Math.max(c.from, change.to), Math.max(c.to, change.to));
+      if (done.changes.some((c) => c.from < body && /[^\s>]/.test(outside(c)))) return false;
+    } else if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) return false;
     const file = applyChanges(text, done.changes);
-    if (othersOf(file, ctx.author.handle) !== theirs) continue;
-    if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) continue;
+    if (othersOf(file, ctx.author.handle) !== theirs) return false;
+    if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) return false;
     const own = parse(file).marks.filter((mark) => done.markIds.includes(mark.id));
     const ends = own.flatMap((mark) =>
       mark.segments.map((s) => ({ from: s.open.from, to: (s.close ?? s.open).to })),
     );
-    if (ends.length === 0) continue;
+    if (ends.length === 0) return false;
     const first = minOf(ends.map((e) => e.from));
     const last = maxOf(ends.map((e) => e.to));
-    if (ordersReadNear(file, first, last) !== 'alike') continue;
-    return done;
+    if (ordersReadNear(file, first, last) !== 'alike') return false;
+    // A mark on the body's last blank lines, before the ledger: rejecting every mark of the file
+    // there can lose a line break of the original (a paste in front of a quote's `>` on the line
+    // under the list, where the original's last line is `> `). Read there only, as the file's
+    // decisions read, since it costs the file (#2435's review, round 3).
+    // (the ledger's range starts with the blank lines in front of its comment)
+    const ledger = text.indexOf('<!-- redlines', body);
+    const atEnd = (c: TextChange) =>
+      c.from <= (ledger < 0 ? text.length : ledger) &&
+      /^\s*$/.test(text.slice(Math.min(c.from, body), body)) &&
+      c.insert.includes('<!--') &&
+      !c.insert.includes('<!-- redlines');
+    if (done.changes.some(atEnd)) {
+      try {
+        if (newestView(applyChanges(file, rejectAll(file))).text !== originalView(file).text) {
+          return false;
+        }
+      } catch (error) {
+        if (error instanceof EditError) return false;
+        throw error;
+      }
+    }
+    return true;
+  }
+}
+
+/**
+ * A replacement of `change.from`..`change.to` by `change.insert` and nothing more: for a replacement of
+ * the blank stretch around blocks put below a block, which the fine writer reads as its line breaks
+ * and refuses where no marker can hold the last of them (a closer in front of a quote's `>`), though
+ * the replacement as a whole holds it (#2435's review, round 3). The caller's gates decide.
+ */
+function stretchReplaced(text: string, change: TextChange, ctx: EditContext): TrackedEdits {
+  // The end that the old and the new text share (line breaks, white space, a quote's `>`) stays
+  // after the closer, which would otherwise start a line.
+  let { to, insert } = change;
+  while (
+    to > change.from &&
+    insert.length > 0 &&
+    /[\s>]/.test(text[to - 1]!) &&
+    text[to - 1] === insert[insert.length - 1]
+  ) {
+    to--;
+    insert = insert.slice(0, -1);
+  }
+  const plan = createPlan(text, ctx);
+  const id = newMark(plan);
+  const old = encodePayload(text.slice(change.from, to), plan.eol);
+  const changes = commitTracked(
+    text,
+    [{ from: change.from, to, insert: `<!--sub ${id} ${old}-->${insert}<!--/${id}-->` }],
+    plan.ledger,
+    { parsed: plan.parsed, created: [id] },
+  );
+  return { changes, markIds: [id], extendedIds: [] };
+}
+
+/**
+ * A replacement of the blank stretch around blocks put below a block (`insertedAfterBlockAbove`),
+ * written over the range the writer takes: where it can't end the replacement where the stretch
+ * does (a closer can't stand in front of a quote's `>`), it takes in more of the blank lines, and the
+ * text Track Changes off writes there (`plain`) is written in that wider range. Only white space and
+ * `>` are taken in, and none of another person's change. Undefined where the writer takes no more
+ * than the stretch, or takes in anything else (#2435's review, round 3).
+ */
+function stretchWritten(
+  text: string,
+  change: TextChange,
+  plain: string,
+  grown: number,
+  body: number,
+  again: () => EditContext,
+): TrackedEdits | undefined {
+  let range = change;
+  for (let pass = 0; pass < 3; pass++) {
+    const done = editsWideningIn(text, [range], again(), false);
+    const parts = done.changes.filter((c) => c.from < body);
+    if (parts.length === 0) return undefined;
+    const from = minOf(parts.map((c) => c.from));
+    const to = maxOf(parts.map((c) => c.to));
+    if (from >= range.from && to <= range.to) return pass === 0 ? undefined : done;
+    const wider =
+      text.slice(Math.min(from, range.from), range.from) +
+      text.slice(range.to, Math.max(to, range.to));
+    if (/[^\s>]/.test(wider) || to > body) return undefined;
+    const next = { from: Math.min(from, range.from), to: Math.max(to, range.to) };
+    range = { ...next, insert: plain.slice(next.from, next.to + grown) };
   }
   return undefined;
 }
@@ -7179,6 +8173,8 @@ function editsWideningIn(
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
           // can't be.
           let whole: ReturnType<typeof widenedAtOnce>;
+          // What these tries widen is told only of the one taken (#2460).
+          const heard = widenedSoFar();
           try {
             // A deletion out of a moved copy past its end is no fine write at all, as for a
             // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
@@ -7249,6 +8245,8 @@ function editsWideningIn(
             }
             return whole;
           }
+          // The fine write stays: no replacement was written, and the notice says none was.
+          forgetWidenings(heard);
           // The escaped pipe is never written wrong: the base refused it.
           if (escapedOther) throw new ReadsOtherwise();
           // The whole text of an item's first block, beside another person's change of the block
@@ -7362,7 +8360,48 @@ function editsWideningIn(
   // but where that replacement was already found to take in another person's change (#2291).
   if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
+    // A list marker typed in an item's text (#2410) is tried first as the item alone, their marks
+    // kept out, which is what the guard below writes where the unit's replacement holds their
+    // change, and with no mark of theirs in the way the same unit as that replacement: the common
+    // case doesn't pay for the wide write first (#2439's third review). Not a task's box, which the
+    // guard writes as the item's change of type.
+    if (listInItem(text, edits) && error instanceof EditError && !boxTyped(text, edits)) {
+      const first = widenedAtOnce(text, edits, again(), false, false, true);
+      if (first && !readsOtherMicromark(text, first.changes)) return first;
+    }
     const whole = widenedEdits(text, edits, again(), error);
+    // A list marker typed in an item's text, which makes a list in the item (`  - 1. ‸sw`, #2410):
+    // the replacement around it never takes another person's change in. The item alone is
+    // replaced, their mark outside it, where that reads alike in every order (#2439's review);
+    // where it doesn't (a task's box), it is in the edit's way, and the editor asks.
+    if (
+      listInItem(text, edits) &&
+      error instanceof EditError &&
+      holdsTheirs(text, whole.changes, ctx.author.handle)
+    ) {
+      // A task's box typed at the item's text start, in the author's own insertion: the item's
+      // type changed, as the Task command writes it, a format change with their mark outside
+      // (#2439's second review).
+      const box = boxAsTask(text, edits, again());
+      if (box) return box;
+      const apart = widenedAtOnce(text, edits, again(), false, false, true);
+      if (apart && !readsOtherMicromark(text, apart.changes)) return apart;
+      const asked = new EditError(
+        apartWords(text, whole.changes, ctx.author.handle),
+        'no-legal-placement',
+      );
+      theirsInTheWay.add(asked);
+      throw asked;
+    }
+    // A line break whose text after it ends a list (#2291): an indented paragraph under it is code
+    // in the newest view, and another person's mark in it would be read there as text. The unit's
+    // replacement reads otherwise too, and no write keeps their mark live: the edit would hide their
+    // change in code, and the editor asks whether to accept it first (#1601).
+    if (edits.some((edit) => /[\r\n]/.test(edit.insert))) {
+      const hidden = hiddenInIndentedRest(text, edits, whole.changes, ctx.author.handle);
+      // (with the ids of their marks there, which the question can accept, #2484)
+      if (hidden) throw hiddenError(false, false, hidden);
+    }
     // Items below a list never fold another person's change into a replacement (#2319): where the
     // container's own replacement would (a quote whose next block holds their change, #2329), their
     // change is in the edit's way, and the editor asks.
@@ -7458,6 +8497,122 @@ function endDeletionReadsOtherwise(
     0,
   );
   return ordersReadOtherwiseNear(after, from, to + shift) ? { from, to } : undefined;
+}
+
+/**
+ * The ids of other people's marks in the indented lines under the edits' line, down to the first
+ * line of text at the first column (#2291), where `changes`, the unit's replacement, read otherwise
+ * than their newest view: the rest of the container the edits are in. A line break whose text after
+ * it ends the list makes those lines code in the newest view, where their markers would be text. A
+ * mark further down, past the list, is not theirs to ask about. Undefined where there is none, or
+ * the replacement reads as its newest view there.
+ *
+ * Read on that stretch alone, from the start of the block at the first column that holds the edits
+ * to the end of the indented rest, with the ledger, so that the key costs the size of its list and
+ * not of the file; and the answer is kept for the writer's retries of the same edits (#2484).
+ */
+function hiddenInIndentedRest(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  author: string,
+): readonly string[] | undefined {
+  const key = `${author} ${JSON.stringify(edits)} ${JSON.stringify(changes)}`;
+  if (hiddenKept?.text === text && hiddenKept.key === key) return hiddenKept.answer;
+  const answer = hiddenRead(text, edits, changes, author);
+  hiddenKept = { text, key, answer };
+  return answer;
+}
+
+/** The last answer of `hiddenInIndentedRest`, for the retries of one edit. */
+let hiddenKept: { text: string; key: string; answer: readonly string[] | undefined } | undefined;
+
+function hiddenRead(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  author: string,
+): readonly string[] | undefined {
+  let least = Infinity;
+  let most = 0;
+  for (const edit of edits) {
+    least = Math.min(least, edit.from);
+    most = Math.max(most, edit.to);
+  }
+  const from = lineStart(text, least);
+  let to = lineEnd(text, most);
+  while (to < text.length) {
+    // (the next line starts after the break, which is two characters in a CRLF file)
+    const start = text.indexOf('\n', to) + 1;
+    if (start === 0) break;
+    const next = lineEnd(text, start);
+    if (/\S/.test(text.slice(start, next)) && !/^[ \t]/.test(text.slice(start, next))) break;
+    to = next;
+  }
+  const parsed = parse(text);
+  const ids = parsed.marks
+    .filter(
+      (mark) =>
+        mark.entry.by !== author &&
+        mark.segments.some((segment) => segment.open.from >= from && segment.open.from < to),
+    )
+    .map((mark) => mark.id);
+  if (ids.length === 0) return undefined;
+  // The stretch: from the block at the first column that holds the edits (a list's first item, or
+  // the replacement's start where that is earlier) to the end of the rest, then the ledger.
+  const ledger = text.lastIndexOf('<!-- redlines');
+  const body = ledger === -1 ? text.length : ledger;
+  let start = from;
+  for (const change of changes) if (change.from < body) start = Math.min(start, change.from);
+  start = lineStart(text, start);
+  while (start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    // (a line of text at the first column after a blank line starts the block)
+    const here = text.slice(start, lineEnd(text, start));
+    if (/^\S/.test(here) && !/\S/.test(line)) break;
+    start = above;
+  }
+  const end = changes.reduce((most, c) => (c.from < body ? Math.max(most, c.to) : most), to);
+  // (anything else of the file: read whole, as before)
+  // (their mark held in the replacement's old text, which reads as its newest view, is no less
+  // hidden: the text it stands for is code once the replacement is accepted, review of #2484)
+  // (held: only their marks in the lines under the edits' own, which become code; a mark of theirs
+  // on the edit's line, held by a replacement that reads alike in every order, is #2325's form)
+  const below = lineEnd(text, most);
+  const under = new Set(
+    parsed.marks
+      .filter(
+        (mark) =>
+          ids.includes(mark.id) &&
+          mark.segments.some((segment) => segment.open.from > below && segment.open.from < to),
+      )
+      .map((mark) => mark.id),
+  );
+  // (and held only where the newest text has code it hadn't: a held mark in a list's replacement
+  // that stays a list is #2325's form, loose-item-opener's nested rows)
+  const coded = (file: string) => indentedCodeBlocks(newestView(file).text).length;
+  const holds = (file: string, written: readonly TextChange[]) => {
+    const after = applyChanges(file, written);
+    if (
+      payloadMarksOf(parse(after)).some(({ mark }) => under.has(mark.id)) &&
+      coded(after) > coded(file)
+    ) {
+      return true;
+    }
+    return readsOtherMicromark(file, written, true);
+  };
+  if (end > body) return holds(text, changes) ? ids : undefined;
+  const eol = eolOf(text);
+  const gap = ledger === -1 ? '' : `${eol}${eol}`;
+  const part = `${text.slice(start, end)}${gap}${ledger === -1 ? '' : text.slice(ledger)}`;
+  const shift = (at: number) => (at < body ? at - start : at - ledger + (end - start) + gap.length);
+  const moved = changes.map((change) => ({
+    from: shift(change.from),
+    to: change.from < body ? change.to - start : shift(change.to),
+    insert: change.insert,
+  }));
+  return holds(part, moved) ? ids : undefined;
 }
 
 function othersInLines(text: string, edits: readonly TextChange[], author: string): boolean {
@@ -7917,9 +9072,15 @@ function runsOutOfCopy(text: string, edits: readonly TextChange[]): boolean {
  */
 export function readsOtherAtBoundary(
   text: string,
-  edits: readonly TextChange[],
+  asked: readonly TextChange[],
   changes: readonly TextChange[],
 ): boolean {
+  // Return after the carrier of another person's opener, which the write put in front of it, is
+  // judged there, as the writer judged it (#2406).
+  const edits = asked.map((edit) => {
+    const front = theirItemFront(text, edit, changes);
+    return front === undefined ? edit : { ...edit, from: front, to: front };
+  });
   // A write right after a deletion that rejecting would leave a bare marker before reads alike as it
   // stands and otherwise once the deletion is rejected: the unit is replaced (#1104).
   if (edits.some((edit) => afterBareDeletion(text, edit.from))) return true;
@@ -8009,6 +9170,28 @@ function definitionReadsOtherwise(
 
 /** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
  * deciding the author's change would decide theirs. */
+/**
+ * The words of the question before a list typed in an item beside another person's change
+ * (#2439's second review): whose change the tracked write would take in, and that made without
+ * tracking it stays theirs, pending.
+ */
+function apartWords(text: string, changes: readonly TextChange[], author: string): string {
+  const parsed = parse(text);
+  const inside = new Set(
+    payloadMarksOf(parse(applyChanges(text, changes))).map(({ mark }) => mark.id),
+  );
+  const taken = parsed.marks.filter((mark) => mark.entry.by !== author && inside.has(mark.id));
+  const people = [...new Set(taken.map((mark) => mark.entry.by))];
+  const name =
+    people.length === 1
+      ? parsed.ledger.people.find((person) => person.handle === people[0])?.name
+      : undefined;
+  const whose =
+    people.length > 1 ? "other people's" : name === undefined ? "another person's" : `${name}'s`;
+  const many = taken.length > 1;
+  return `This change can't be tracked apart from ${whose} pending ${many ? 'changes' : 'change'} next to it. Made without tracking, ${many ? 'they stay' : 'it stays'} pending, as ${many ? 'they are' : 'it is'}.`;
+}
+
 function holdsTheirs(text: string, changes: readonly TextChange[], author: string): boolean {
   const theirs = new Set(
     parse(text)
@@ -8375,6 +9558,12 @@ function splitsIndent(after: string): number {
 /** A change next to another mark, written as typed, reads otherwise in some order of decisions. */
 class ReadsOtherwise extends Error {}
 
+/** Whether `coverBreaks` took a replacement to the end of a setext underline at the body's end
+ * (#2427) in the write being made, and whether it may: `trackedEdits` writes again without it where
+ * that write reads otherwise. */
+let underlineClampUsed = false;
+let underlineClampOff = false;
+
 function editsOnce(
   text: string,
   edits: readonly TextChange[],
@@ -8729,4 +9918,128 @@ function withPipes(
  */
 export function trackedEdit(text: string, edit: TextChange, ctx: EditContext): TextChange[] {
   return trackedEdits(text, [edit], ctx).changes;
+}
+
+/** Whether `edits` are one insertion on an item's line after which the line's text starts with a
+ * list marker of its own: a list in the item (#2410). */
+/**
+ * A task's box (`[ ]`, `[x]`) completed by the space typed after it at the start of a list item's
+ * text, the box all in the author's own pending insertion (`- <!--ins a-->[ ]<!--/a-->‸sw`): written
+ * as the Task command writes the item, a format change of its type (`fmt was=ul`, its box checked
+ * for `[x]`), the insertion taken back, where that reads alike in every order. Undefined otherwise
+ * (#2439's second review).
+ */
+function boxAsTask(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const edit = edits[0];
+  if (!edit || edits.length !== 1 || edit.from !== edit.to || !/^[ \t]$/.test(edit.insert)) {
+    return undefined;
+  }
+  // The author's insertion that holds the box, which starts the item's text.
+  const start = text.lastIndexOf('<!--ins ', edit.from);
+  if (start < 0) return undefined;
+  const from = text.lastIndexOf('\n', start - 1) + 1;
+  const lead = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+$/.exec(text.slice(from, start));
+  if (!lead) return undefined;
+  // (The opener on a line of its own, the box on the next, as an item's text that a marker starts
+  // is written.)
+  const own = /^<!--ins ([a-z0-9]+)-->(?:\r?\n[ \t>]*)?(\[[ xX]\])$/.exec(
+    text.slice(start, edit.from),
+  );
+  if (!own) return undefined;
+  const id = own[1]!;
+  const closer = `<!--/${id}-->`;
+  if (!text.startsWith(closer, edit.from)) return undefined;
+  const parsed = parse(text);
+  const mark = parsed.marks.find((m) => m.id === id);
+  if (!mark || mark.kind !== 'ins' || mark.entry.by !== ctx.author.handle) return undefined;
+  const marker = lead[0].trimEnd().replace(/^[ \t>]*/, '');
+  if (!/^[-*+]$/.test(marker)) return undefined;
+  try {
+    const base = applyChanges(text, reject(text, id));
+    const at = start;
+    const end = base.indexOf('\n', at);
+    const range = { from: at, to: end < 0 ? base.length : end };
+    const made = trackedFormat(base, range, { kind: 'block', to: 'task' }, ctx);
+    let out = applyChanges(base, made.changes);
+    // A checked box (`[x]`, `[X]`): the task's new syntax checked, in the same format change, whose
+    // rejection writes the bullet back whatever the box.
+    const check = own[2]?.[1] ?? ' ';
+    if (check !== ' ') {
+      const box = out.indexOf('[ ]', at);
+      if (box < 0 || box > out.indexOf('\n', at)) return undefined;
+      out = out.slice(0, box + 1) + check + out.slice(box + 2);
+      // Rejecting it gives the item as it was.
+      const fmt = made.markIds[0];
+      const body = (t: string) => t.slice(0, parse(t).ledgerRange?.from ?? t.length);
+      if (!fmt || body(applyChanges(out, reject(out, fmt))) !== body(base)) return undefined;
+    }
+    // The body's change and the ledger's apart, so that the checks read the item, not the file
+    // from it to the ledger.
+    const ledger = (t: string) => parse(t).ledgerRange?.from ?? t.length;
+    const changes = [
+      ...spanChange(text, out, 0, ledger(text), 0, ledger(out)),
+      ...spanChange(text, out, ledger(text), text.length, ledger(out), out.length),
+    ];
+    // Never a write that takes their mark in.
+    if (readsOtherMicromark(text, changes) || holdsTheirs(text, changes, ctx.author.handle)) {
+      return undefined;
+    }
+    return { changes, markIds: made.markIds, extendedIds: [] };
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+}
+
+/** The one change that turns `a.slice(aFrom, aTo)` into `b.slice(bFrom, bTo)`, its common start and
+ * end left out; none where they are the same. */
+function spanChange(
+  a: string,
+  b: string,
+  aFrom: number,
+  aTo: number,
+  bFrom: number,
+  bTo: number,
+): TextChange[] {
+  let lo = 0;
+  while (aFrom + lo < aTo && bFrom + lo < bTo && a[aFrom + lo] === b[bFrom + lo]) lo++;
+  let hi = 0;
+  while (aTo - hi > aFrom + lo && bTo - hi > bFrom + lo && a[aTo - 1 - hi] === b[bTo - 1 - hi]) {
+    hi++;
+  }
+  if (aFrom + lo === aTo - hi && bFrom + lo === bTo - hi) return [];
+  return [{ from: aFrom + lo, to: aTo - hi, insert: b.slice(bFrom + lo, bTo - hi) }];
+}
+/** Whether the edit types the space after a task's box (`[ ]`, `[x]`) at an item's text start. */
+function boxTyped(text: string, edits: readonly TextChange[]): boolean {
+  const edit = edits[0];
+  if (!edit || edits.length !== 1) return false;
+  const from = text.lastIndexOf('\n', edit.from - 1) + 1;
+  const before = text
+    .slice(from, edit.from)
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/\r$/, '');
+  return /\[[ xX]\]$/.test(before) || /^[ \t>]*\[[ xX]\]$/.test(before);
+}
+function listInItem(text: string, edits: readonly TextChange[]): boolean {
+  if (edits.length !== 1) return false;
+  const edit = edits[0]!;
+  if (edit.from !== edit.to || edit.insert.includes('\n')) return false;
+  const from = text.lastIndexOf('\n', edit.from - 1) + 1;
+  const end = text.indexOf('\n', edit.to);
+  const bare = (s: string) => s.replace(/<!--[^]*?-->/g, '').replace(/\r$/, '');
+  const line = bare(
+    text.slice(from, edit.from) + edit.insert + text.slice(edit.to, end < 0 ? text.length : end),
+  );
+  // The item's marker alone on the line above, a marker's opener after it (`- <!--ins …-->⏎    1. `).
+  const above = from > 0 ? bare(text.slice(text.lastIndexOf('\n', from - 2) + 1, from - 1)) : '';
+  const head = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(above)
+    ? `${above.trimEnd()} ${line.replace(/^[ \t>]*/, '')}`
+    : line;
+  // A list marker, or a task's box, at the start of the item's text (#2410).
+  return /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:[-*+]|\d{1,9}[.)]|\[[ xX]\])(?:[ \t]|$)/.test(head);
 }

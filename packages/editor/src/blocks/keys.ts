@@ -17,6 +17,7 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
+import { CUT_LINE, cutByBound } from '../nesting.ts';
 import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
@@ -83,6 +84,7 @@ import {
 import { blockAt, neighbours, type Block } from './structure.ts';
 import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.ts';
 import { blockDrag } from './drag.ts';
+import { blockHandle } from './handle.ts';
 import { moveBlocks } from './move.ts';
 import { planTab } from './tab.ts';
 import { picturesOn } from '../picture-line.ts';
@@ -90,7 +92,6 @@ import { quartoCalloutBoxes } from '../preview/quarto-callout.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
 import {
   bareMarkerAt,
-  inTaskList,
   parseClock,
   type ParseClock,
   pastedItems,
@@ -100,6 +101,7 @@ import {
 } from './paste.ts';
 import {
   closeOpen,
+  takeAwayForKey,
   locateOf,
   type Locate,
   openBlock,
@@ -109,6 +111,7 @@ import {
   returnAnnotation,
   setOpenEffect,
   takeBack,
+  takeBackChanges,
 } from './open.ts';
 
 /** Where a key's caret goes, once the tracked layer has written its edits (see `KeyEdit`). */
@@ -122,6 +125,11 @@ type KeyCaret =
   | { onLine: { at: number; down: number; col: number } };
 
 const caretAnnotation = Annotation.define<KeyCaret>();
+
+/** For an edit that is no key's: the caret goes after `text`, found from `from`, once the tracked
+ * layer has written the edit. */
+export const caretAfterText = (from: number, text: string) =>
+  caretAnnotation.of({ afterText: { from, text } });
 
 /** The empty paragraph's line breaks at the end of the body, after the tracked edit (`KeyEdit`). */
 const openPlainAnnotation = Annotation.define<{ insert: string; down: number; at?: number }>();
@@ -661,17 +669,6 @@ export function pasteListItems(
     if (refusedHere) return 'refused';
     return heldHere ? 'asked' : 'made';
   };
-  /** In a list of tasks, whether the tracked layer has no fine form for an edit: the paste goes in
-   * as text there, as before #1876 (#2043). */
-  const unfineInTasks = (at: EditorState, edit: KeyEdit) =>
-    at
-      .update({
-        changes: edit.changes,
-        selection: edit.selection,
-        userEvent: edit.userEvent,
-        annotations: probeAnnotation.of(true),
-      })
-      .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
   /** The text before and after the last step that went in, read only where `rest` needs it. */
   let written: { before: EditorState; after: EditorState } | null = null;
   /**
@@ -743,9 +740,8 @@ export function pasteListItems(
   // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
   // that holds it, written with the items as items, or asks, as for any edit: a paste of items
   // never goes in as text, which would leave its first marker in the item (#1876). In a list of
-  // tasks the paste goes in as text there, as before (`inTaskList`). Where the first step would be
-  // refused, the paste goes in as text too.
-  const tasks = inTaskList(state, main.head, clock);
+  // tasks too: the replacement of a task's text starts after its box (#2043). Where the first step
+  // would be refused, the paste goes in as text.
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {
@@ -774,7 +770,7 @@ export function pasteListItems(
     const planned = planListPaste(state, pasted, clock);
     if (!planned) return false;
     const first = probe(state, planned);
-    if (first === 'refused' || (tasks && unfineInTasks(state, planned))) return false;
+    if (first === 'refused') return false;
     // With Track Changes on, the items and what followed them in one insertion where that is made as
     // it is: the rest written as a step after the items' own insertion may have none.
     const trailing = pasted.at(-1)?.trailing;
@@ -817,13 +813,7 @@ export function pasteListItems(
   if (probe(state, deletion) !== 'made') return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
   const planned = planListPaste(without, pasted, clock);
-  if (
-    !planned ||
-    probe(without, planned) === 'refused' ||
-    (tasks && unfineInTasks(without, planned))
-  ) {
-    return false;
-  }
+  if (!planned || probe(without, planned) === 'refused') return false;
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.
   if (view.state.doc.eq(state.doc)) return true;
@@ -1072,9 +1062,23 @@ function lastPastedText(items: readonly PastedItem[]): string {
   return item.text.split('\n').at(-1)!.trim();
 }
 
-/** A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. */
+/**
+ * A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. So it does on a line the
+ * parse's depth bound cut (#2258's review): there the editor's tree holds fewer quotes and lists
+ * than the file, and a write planned from it would be the tree's, not the file's. An edit inside
+ * the line's text goes through and the format tracks it; one that would change its quotes and
+ * lists is told (`cutLineGuard`).
+ */
 function blockKey(run: Command): Command {
-  return (view) => view.state.field(viewModeField, false) !== 'raw' && run(view);
+  return (view) =>
+    view.state.field(viewModeField, false) !== 'raw' && !onCutLine(view.state) && run(view);
+}
+
+/** Whether a line of the selection was cut by the parse's depth bound (`cutByBound`). */
+function onCutLine(state: EditorState): boolean {
+  return state.selection.ranges.some(
+    (range) => cutByBound(state, range.head) || cutByBound(state, range.anchor),
+  );
 }
 
 /**
@@ -1315,8 +1319,8 @@ const TAB_DOES_NOTHING = new Set(['paragraph', 'heading', 'rule', 'definition'])
  * then Tab (CodeMirror's `tabFocusMode`, which keydown handles before any key) or ⇧⌥M to leave.
  * The blocks that give Tab a meaning of their own (code, tables, front matter) decline here.
  */
-const tabKey = (outdent: boolean) =>
-  blockKey((view) => {
+const tabKey = (outdent: boolean): Command => {
+  const key = blockKey((view) => {
     if (view.state.selection.ranges.length > 1) return false;
     // Tab in an item of an HTML list (that has an exact twin) converts the list first (#690), and
     // only when there is an item above to go under (or, for Shift-Tab, a level to leave).
@@ -1329,6 +1333,14 @@ const tabKey = (outdent: boolean) =>
     if (code) return applyKeyEdit(view, code);
     return !!block && TAB_DOES_NOTHING.has(block.kind);
   });
+  // On a line the depth bound cut, Tab and Shift-Tab change its lists: told, and nothing written.
+  return (view) => {
+    if (view.state.field(viewModeField, false) === 'raw' || !onCutLine(view.state))
+      return key(view);
+    view.dispatch({ effects: refusedEditEffect.of(CUT_LINE) });
+    return true;
+  };
+};
 
 /**
  * Indents or outdents the list items at the selection, as Tab and Shift-Tab do (the Paragraph
@@ -1613,7 +1625,10 @@ const richReturnAtEnd = blockKey((view) => {
   const emptyLine = inOpen ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
   // An item's paragraph in a quote: its indent after the quote's marks.
   const itemLine = /^[ \t]+$/.test(emptyLine.replace(/^(?:[ \t]*> ?)+/, ''));
-  if (inOpen && !itemLine && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
+  // Out of a quote too, in the empty paragraph that Return or ⌘↩ opened: the block's end is the
+  // caret, and ⌘↩ is Return there (its next paragraph, the one it opened written as it writes it),
+  // never this paragraph written as blank lines alone, which no reader shows (#2464).
+  if (inOpen && !itemLine) return returnKey(view);
   // In the empty paragraph ⌘↩ opened in a list item, its indent alone on its line, ⌘↩ again
   // leaves the list, as ⌘↩ twice did before (a new item, then out of it): the paragraph is taken
   // back and one is opened after the item, out of the list, in one step to undo (#2230).
@@ -1652,15 +1667,72 @@ const richReturnAtEnd = blockKey((view) => {
         })
       : true;
   }
-  const atEnd = atBlockEnd(view.state);
+  // On the line Shift-Return holds open after a hard break (`- One\\⏎  ‸`), which the file never
+  // gets: the held line is taken back, every one after Shift-Return again (#2338), as Return takes
+  // it back, and ⌘↩ then does from the end of the text what it does there alone (`- One⏎⏎  ‸`), in
+  // one step to undo. Written from the held line, its new paragraph would put the line in the file
+  // (#2446), and the key is never a no-op (#2449's review).
+  const held =
+    open?.line === true && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+  if (held) {
+    // Where the file has the caret: at the end of the text the first hard break followed. The
+    // take-back of a Return puts it back where it was before that Return, which after a hard break
+    // whose text ends in a marker is past the break (#2449's second review).
+    const back = takeBackChanges(view.state);
+    const file = back?.apply(view.state.doc);
+    const at = back?.mapPos(main.head, -1);
+    if (!takeBackEmptyLine(view)) return true;
+    for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
+      if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
+    }
+    // (Planned from the caret there, not moved to it: a step of the caret alone would end the step
+    // to undo.)
+    const from =
+      file && at !== undefined && view.state.doc.eq(file) && view.state.selection.main.head !== at
+        ? view.state.update({ selection: EditorSelection.cursor(at) }).state
+        : view.state;
+    const edit = cmdReturnEdit(from);
+    return edit
+      ? applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true, record: true })
+      : true;
+  }
+  // An empty paragraph or line held open away from the caret (Return or Shift-Return at a block's
+  // start, the caret gone on into the text under it) is taken away first, as leaving it does: the
+  // paragraph ⌘↩ opens is the only one held, and the other is never left in the file as blank lines
+  // (#2464).
+  const away = open !== null && !inOpenHere(view.state) && takeAwayForKey(view);
+  // Over a selection, ⌘↩ acts where the caret is, as at a caret there: it never replaces the
+  // selection, and never falls to CodeMirror's blank line under a paragraph's line, which the file
+  // would keep (#2464). Where nothing is planned at the caret (code, an HTML block, math, front
+  // matter), it is CodeMirror's line under the line, as at a caret there (#2537's review).
+  const { main: at } = view.state.selection;
+  const from = at.empty
+    ? view.state
+    : view.state.update({ selection: EditorSelection.cursor(at.head) }).state;
+  const edit = cmdReturnEdit(from);
+  if (edit) {
+    return applyKeyEdit(view, away ? { ...edit, userEvent: 'delete.selection', join: true } : edit);
+  }
+  return away;
+});
+
+/** Whether the caret is in the open block. */
+function inOpenHere(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
+
+/** ⌘↩ at the caret, out of the lines Return or Shift-Return hold open. */
+function cmdReturnEdit(state: EditorState): KeyEdit | null {
+  const atEnd = atBlockEnd(state);
   // At the end of a list item's paragraph, its last too: a new paragraph in the item, never a new
   // item, which Return makes (#2230). A picture pasted next is the item's.
   const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
   const inItem = atEnd && opensInItem(atEnd, block);
   // With Track Changes on, the list that turns loose is replaced whole, as a new item over a list is.
-  const edit = atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd));
-  return edit ? applyKeyEdit(view, edit) : false;
-});
+  return (atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd))) || null;
+}
 
 const returnAtEndKey: Command = richReturnAtEnd;
 
@@ -1968,6 +2040,7 @@ export function blockKeys(): Extension {
     wrapCaret,
     keyCaret,
     blockDrag(),
+    blockHandle(),
     Prec.lowest(openLineSpaces),
     lastChange,
   ];

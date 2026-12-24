@@ -77,12 +77,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/image-crop.ts',
-    'CROP_RAW',
-    'disable',
-    "Crop… is disabled in Raw, with this reason as the menu item's hint (#624)",
-  ],
-  [
-    'packages/editor/src/image-crop.ts',
     'CROP_MOVED',
     'info',
     'the cropped copy is written, and the image it was made from is gone from the text meanwhile: there is nothing to point, and the notice says so (#624)',
@@ -129,12 +123,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'disable',
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
+  [
+    'packages/editor/src/blocks/text-drag.ts',
+    'cantMoveTheirs(plan.theirs, plan.beside)',
+    'keep',
+    "a text drag that would land another person's change as the mover's is asked about (#2460); this is the floor where no host can ask (an embed), as typing's untrackable edit is refused there",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   [
-    'packages/editor/src/blocks/edits.ts',
-    'BREAK_BESIDE_THEIRS',
+    'packages/editor/src/tracked/format-intent.ts',
+    'TAKES_IN',
     'alert',
-    "the words of the question `planOrAsk` asks before a second hard break whose paragraph's replacement would take another person's change into its old text: accept it first, or make the break with Track Changes off (#2338). It replaces the refusal of any second break next to a hard break",
+    "a list type written for a whole level, where the write would take another person's pending change in the level's other items into a replacement's old text: the question that offers to make it without tracking (#1601), never a refusal said alone (#2339)",
+  ],
+  [
+    'packages/editor/src/blocks/edits.ts',
+    'breakTakesTheirs(state, block.lines.from, block.lines.to)',
+    'alert',
+    "the words of the question `planOrAsk` asks before a line break, or Return, in a paragraph with a hard break, whose replacement would take another person's change into its old text and where no narrower write (through the next line's first letter) keeps it outside: whose change it is, and accept it first or make it with Track Changes off; for a comment or a highlight, that it stays as it is (#2408, #2432's review). It replaces a silent fold",
   ],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
@@ -296,15 +302,21 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
-    'RAW_FORMAT',
-    'disable',
-    'format and block commands are grayed in Plain while edits are tracked (R6a)',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
     'NOT_IN_CELL_HINT',
     'disable',
     'a block command run past its gray in a table cell says the gray reason and writes nothing (#1784)',
+  ],
+  [
+    'packages/editor/src/blocks/keys.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
+  ],
+  [
+    'packages/editor/src/nesting.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
   ],
   [
     'packages/editor/src/images.ts',
@@ -621,6 +633,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'BOX_START', 'widen', 'inventory #149'],
   [
     'packages/format/src/formatting.ts',
+    'codeAcrossAnchor(name, comment)',
+    'keep',
+    "#2493 round 2: Code over part of another person's highlight or comment grows their anchor to the code span's edges (format §5, #1601) and is written; refused, in words that name it, only where §5 places no such anchor (a backtick or `*`, `_`, `~` right outside the span) or the file already has their marker starting a line of text (`line-start-marker`), where no format mark beside it reads right in every order. It replaces THEIRS_FIRST there, which named a decision that doesn't exist",
+  ],
+  [
+    'packages/format/src/formatting.ts',
     "Front matter can't be formatted.",
     'disable',
     'inventory #140',
@@ -643,7 +661,19 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/formatting.ts',
     'TAKES_IN',
     'alert',
-    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+    "#2322's review, and #2488 for every inline format: an inline format change with no fine form and no narrower write that leaves their change out, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'THEIRS_FIRST',
+    'alert',
+    "#2488: the same inline format change where the change made without tracking can't keep their mark either (a selection that reaches into their insertion, Bold off or Clear on their own pending bold): theirs is in its way, and the editor asks whether to accept it, as a key asks (`pendingInTheWay`, #1601), never folds it",
+  ],
+  [
+    'packages/format/src/takes-in.ts',
+    'THEIRS_FIRST',
+    'alert',
+    'the words of the refusal in formatting.ts above, where it is thrown',
   ],
   [
     'packages/format/src/formatting.ts',
@@ -734,6 +764,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'TAKES_IN',
     'alert',
     "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced. Also #2320: blocks typed or pasted on a blank line between two blocks, or on the empty line right under a block, where the replacement of the blocks around them would fold another person's change into its old text and none of the writes that leave it apart holds (below a list that holds it, the last item's replacement; an insertion after the block above; the blocks without their last line break where they were put): the editor asks to make it without tracking, which keeps every mark",
+  ],
+  [
+    'packages/format/src/track.ts',
+    'apartWords(text, whole.changes, ctx.author.handle)',
+    'alert',
+    "#2410, #2439: a list marker typed at the start of a sub-item's text, beside another person's pending change in its parent or a sibling, where neither the sub-item's replacement nor, for a task's box, the item's change of type keeps their change outside and reads alike (`2. `, a box in a quote): the editor asks to make it without tracking, naming whose change, which stays pending",
   ],
   [
     'packages/editor/src/blocks/joins.ts',
@@ -1015,6 +1051,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "a marker between a word and an emoji shortcode: a closer takes the shortcode in, and an edit's opener the word in front (#1601); where a marker, a bracket or an emphasis delimiter is in the way the fine form refuses it, and the writer widens the edit, else asks about it; a format's edge is refused",
   ],
   ['packages/format/src/track.ts', 'BREAK_AT_TEXT_END', 'widen', 'inventory #51'],
+  [
+    'packages/format/src/track.ts',
+    '${TAKES_THEIRS} ${whose} ${changes} into yours.',
+    'alert',
+    "a deletion at a line's text start inside another person's pending insertion or replacement (their first word deleted in front of their closer), whose fine write takes their change into the author's old text and whose narrower write (the break and the word deleted inside their text, a split after their closer) reads otherwise: the editor asks to accept only the changes it names first, in words that name whose they are and what the edit would do to them (#2472). It replaces a silent fold",
+  ],
+  [
+    'packages/format/src/track.ts',
+    'TAKES_THEIRS',
+    'alert',
+    "the first words of the refusal for a deletion at a line's text start inside another person's pending insertion or replacement (their first word deleted in front of their closer), whose fine write takes their change into the author's old text and whose narrower write (the break and the word deleted inside their text, a split after their closer) reads otherwise: the editor asks to accept only the changes it names first, in words that name whose they are and what the edit would do to them (#2472). It replaces a silent fold",
+  ],
   ['packages/format/src/track.ts', "A line break here can't be tracked.", 'widen', 'inventory #50'],
   [
     'packages/format/src/track.ts',
@@ -1300,9 +1348,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/ask/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Ask is grayed in Plain, with this as its hint (#1601)',
+    'Ask is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/ask/index.ts',
@@ -1318,9 +1366,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Edit Image Alt Text is grayed in Plain, with this as its hint (#1601)',
+    'Edit Image Alt Text is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
@@ -1329,6 +1377,42 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a notice that tells, or shows an error that has its own tier',
   ],
   ['plugins/formatting/src/index.ts', 'ALREADY_CODE', 'disable', 'already a code block'],
+  [
+    'plugins/formatting/src/index.ts',
+    'said',
+    'info',
+    "#2493 round 2, not a refusal; the notice after Code that took another person's highlight or comment out to the code span's edges, which says so (`drainAnchorNotices`)",
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'ITEMS_LEFT(...whoseMarks(theirs))',
+    'info',
+    'a list type written around another person’s marks: the items that hold them keep their type, and the notice says whose mark and what it is (#2378)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'ITEMS_MANY(...whoseMarks(theirs))',
+    'info',
+    'a list type of more than six items beside another person’s comment or highlight: the caret’s item changes alone, and the notice says it is the number of items (#2378)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'IN_PARAGRAPH',
+    'info',
+    'the fine writer’s words, compared to ask about the caret’s item untracked (#2378); not said here',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'asked',
+    'alert',
+    'the error the caret’s item is asked about with (#1601, #2378): a question, not a refusal',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'saysMine',
+    'alert',
+    'the format’s own words for the caret’s item, said where it can’t be written or asked about beside another person’s mark (#2378)',
+  ],
   [
     'plugins/formatting/src/index.ts',
     'ITEM_NEEDS_TEXT_HINT',
@@ -1384,12 +1468,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'NO_TRACKED_HEADING_CODE',
     'widen',
     'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
-    'RAW_READ_ONLY',
-    'disable',
-    'a format or block command in Plain is grayed with its reason (R6a); this is what its key says if it runs past that',
   ],
   [
     'plugins/formatting/src/index.ts',
@@ -1456,18 +1534,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'IN_FRONT_MATTER_HINT',
     'disable',
     'Highlight is grayed in front matter, format §3.8 (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'IN_RAW_HINT',
-    'disable',
-    'Highlight is grayed in Plain, where its markers are text (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'REFUSED_IN_RAW',
-    'disable',
-    'a comment is a mark, so it is never made untracked: Add Comment is grayed in Plain with its reason (R6a)',
   ],
   [
     'plugins/review/src/highlight.ts',

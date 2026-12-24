@@ -83,6 +83,7 @@ import {
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
+  TAKES_THEIRS,
   theirsInTheWayOf,
   standsWhole,
   tierOfCode,
@@ -1365,7 +1366,7 @@ function writtenBelowOpenBlock(
   // An edit across the whole paragraph takes it away: the take-back, then the edit in the file.
   if (below.whole) {
     const changes = below.back.compose(made.changes);
-    return { changes, caret: made.caret, intent: plainIntent(state, changes) };
+    return { changes, caret: made.caret, intent: trackedExact(state, changes) };
   }
   // What the edit wrote starts where it was typed, after the open lines: a write that reaches back
   // past them (an insertion of the author's own above, that it goes on, as a split a Return in the
@@ -1400,9 +1401,10 @@ function writtenBelowOpenBlock(
   // The body and the ledger apart: one stretch from the edit to the ledger's change would be taken
   // back as a whole, and another window's letter typed in it would land after the words (#2420).
   // (The blank lines before the ledger go with it: a ledger written new brings one.)
+  // The ledger as the file reads it: a line in the body that starts as one does (a fenced sample of
+  // the format) is no ledger (#2461).
   const ledgerAt = (text: string) => {
-    let at = text.search(/^<!-- redlines/m);
-    if (at < 0) at = text.length;
+    let at = parse(text).ledgerRange?.from ?? text.length;
     while (at > 0 && text[at - 1] === '\n') at--;
     return at;
   };
@@ -1429,7 +1431,17 @@ function writtenBelowOpenBlock(
   });
   if (touched) return null;
   const caret = made.caret === null ? null : again.mapPos(made.caret, 1);
-  return { changes, caret, intent: plainIntent(state, changes) };
+  return { changes, caret, intent: trackedExact(state, changes) };
+}
+
+/**
+ * The intent of a tracked write made of exact changes: replayed as they are (`exact`), and
+ * tracked, so that the history records the marks it wrote and Undo takes them back as the
+ * person's own when another person's edit reaches them (#2461). Recorded as untracked, the step
+ * kept no marks, and Undo mapped its changes over the other person's markers.
+ */
+function trackedExact(state: EditorState, changes: ChangeSet): Omit<TypingIntent, 'id'> {
+  return { ...plainIntent(state, changes), tracking: true };
 }
 
 /**
@@ -2385,6 +2397,15 @@ function acceptWords(
       title: `This edit would hide ${who} ${changes} inside code${holds}. Accept ${them} and make the edit?`,
     };
   }
+  // Their change around the edit, which its only tracked write would take into the author's
+  // (#2472): accepted first, the edit is tracked as it is anywhere else.
+  if (why?.message.startsWith(TAKES_THEIRS) && !group) {
+    const changes = n === 1 ? 'pending change' : `${n} pending changes`;
+    const them = n === 1 ? 'it' : 'them';
+    return {
+      title: `This edit would take ${who} ${changes} into yours. Accept ${them} and make the edit?`,
+    };
+  }
   if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {
     return {
       title: `This edit would take in ${who} pending line break. Accept it and make the edit?`,
@@ -2421,12 +2442,53 @@ function acceptPlan(
   backward: boolean,
   why?: EditError,
   tracking = false,
+  /** The marks the refusal named (`why.marks`), on Make Edit too, where `why` is gone. */
+  named = why?.marks,
 ): { tracked: Tracked; words: UntrackedWords } | null {
-  for (const { marks, where } of acceptLadder(text, parsed, edits)) {
+  // The changes a refusal that they would be taken into the author's names (#2472): those alone
+  // first, the question naming only them. Past them, the ladder, in the words of any other
+  // acceptance.
+  const first = why?.message.startsWith(TAKES_THEIRS) ? (named ?? []) : [];
+  if (first.length > 0) {
+    const marks = parsed.marks.filter((mark) => first.includes(mark.id));
+    const made =
+      marks.length === first.length && acceptedThen(state, text, marks, edits, backward, tracking);
+    // (Where the edit's write after them would take in another mark, the ladder decides it too.)
+    if (made && keepsOthers(text, parsed, first, made)) {
+      return { tracked: made, words: acceptWords(state, parsed, marks, '', why) };
+    }
+  }
+  for (const { marks, where } of acceptLadder(text, parsed, edits, named)) {
     const made = acceptedThen(state, text, marks, edits, backward, tracking);
-    if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+    if (made) {
+      const words = acceptWords(state, parsed, marks, where, first.length > 0 ? undefined : why);
+      return { tracked: made, words };
+    }
   }
   return null;
+}
+
+/** Whether `made`, written on `text`, keeps every mark of `parsed` but those of `decided`, live and
+ * unescaped. */
+function keepsOthers(
+  text: string,
+  parsed: Parsed,
+  decided: readonly string[],
+  made: Tracked,
+): boolean {
+  let after = '';
+  let at = 0;
+  made.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+    after += text.slice(at, from) + inserted.toString();
+    at = to;
+  });
+  after += text.slice(at);
+  const live = new Set(parse(after).marks.map((mark) => mark.id));
+  const escapes = (file: string) => file.split('<!-\\-').length;
+  return (
+    parsed.marks.every((mark) => decided.includes(mark.id) || live.has(mark.id)) &&
+    escapes(after) <= escapes(text)
+  );
 }
 
 /**
@@ -2480,6 +2542,8 @@ function acceptLadder(
   text: string,
   parsed: Parsed,
   edits: readonly { from: number; to: number }[],
+  /** The marks the refusal named, wherever they are (`EditError.marks`): tried last, alone. */
+  named: readonly string[] = [],
 ): { marks: MarkRange[]; where: string }[] {
   const unit = unitAround(text, parsed, edits);
   const { range, before, after } = unit;
@@ -2512,6 +2576,8 @@ function acceptLadder(
     [...own, ...above],
     [...own, ...below],
     [...own, ...above, ...below],
+    // (the marks an edit would hide in code further down than the units next to it, #2484)
+    parsed.marks.filter((mark) => named.includes(mark.id) && mark.kind !== 'cmt'),
   ];
   const tried = new Set<string>();
   const ladder: { marks: MarkRange[]; where: string }[] = [];
@@ -2532,6 +2598,35 @@ function acceptLadder(
   return ladder;
 }
 
+/**
+ * `changes` with each change that takes only markers away, and text after what it keeps, split
+ * into those deletions, so that an edit maps onto the text between them. Accepting insertions
+ * nested with their closers side by side, at the body's end, is one change over all of them and
+ * the ledger (#2472: Dee's inside Cy's at a soft line's end), and an edit inside it would map to
+ * its two ends, the wrong way round.
+ */
+function markersOnly(text: string, changes: readonly TextChange[]): TextChange[] {
+  return changes.flatMap((change) => {
+    const old = text.slice(change.from, change.to);
+    if (!old.includes('<!--') || !old.replace(/<!--[^]*?-->/g, '').startsWith(change.insert)) {
+      return [change];
+    }
+    const parts: TextChange[] = [];
+    const cut = (from: number, to: number) => {
+      const last = parts.at(-1);
+      if (last && last.to === from) last.to = to;
+      else parts.push({ from, to, insert: '' });
+    };
+    let kept = 0;
+    for (const token of old.matchAll(/<!--[^]*?-->|[^]/g)) {
+      const from = change.from + token.index;
+      if (token[0].length > 1 || kept >= change.insert.length) cut(from, from + token[0].length);
+      else kept++;
+    }
+    return parts;
+  });
+}
+
 /** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when
  * they still can't be made, or are inside text that accepting takes away. */
 function acceptedThen(
@@ -2543,9 +2638,12 @@ function acceptedThen(
   tracking: boolean,
 ): Tracked | null {
   try {
-    const decided = acceptMarks(
+    const decided = markersOnly(
       text,
-      marks.map((mark) => mark.id),
+      acceptMarks(
+        text,
+        marks.map((mark) => mark.id),
+      ),
     );
     const accept = ChangeSet.of(decided, text.length);
     const accepted = applyChanges(text, decided);
@@ -2611,6 +2709,14 @@ function untrackedSpec(
  * tracked, after the acceptance. */
 const acceptTrackedAnnotation = Annotation.define<boolean>();
 
+/** Put on it with the marks the refusal named (`EditError.marks`), which Make Edit accepts from
+ * wherever they are (the review of #2484). */
+const acceptNamedAnnotation = Annotation.define<readonly string[]>();
+
+/** Put on it with the refusal itself where it names the changes it would take into the author's
+ * (#2472): Make Edit tries those first, as the question did. */
+const acceptWhyAnnotation = Annotation.define<EditError>();
+
 /**
  * With Track Changes on, an edit that another person's pending change is in the way of (`why`: their
  * line break taken in, or their changes hidden in code), which no unit holds either: the person is
@@ -2624,21 +2730,30 @@ function acceptedTracked(
   why?: EditError,
 ): TransactionSpec | null {
   const start = tr.startState;
+  // (On Make Edit the refusal is gone: what it named and, for #2472's, itself ride on the edit.)
+  const asked = why ?? tr.annotation(acceptWhyAnnotation);
+  const named = asked?.marks ?? tr.annotation(acceptNamedAnnotation);
   const plan = acceptPlan(
     start,
     start.doc.toString(),
     start.field(parsedField),
     edits,
     backward,
-    why,
+    asked,
     true,
+    named,
   );
   if (!plan) return null;
   if (tr.annotation(untrackedAnswerAnnotation) !== true) {
     return holdEdit(
       tr,
       'accept-pending',
-      [...annotationsOfTransaction(tr), acceptTrackedAnnotation.of(true)],
+      [
+        ...annotationsOfTransaction(tr),
+        acceptTrackedAnnotation.of(true),
+        ...(named ? [acceptNamedAnnotation.of(named)] : []),
+        ...(asked?.message.startsWith(TAKES_THEIRS) ? [acceptWhyAnnotation.of(asked)] : []),
+      ],
       plan.words,
     );
   }

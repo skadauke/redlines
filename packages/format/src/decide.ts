@@ -1221,15 +1221,44 @@ function decideById(text: string, parsed: Parsed, id: string, action: Action): T
       return decideInPayload(text, parsed, found, action);
     }
   }
-  return decide(text, parsed, [markToDecide(parsed, id)], action);
+  const mark = markToDecide(parsed, id);
+  return decide(text, parsed, lineBreakPair(text, parsed, mark) ?? [mark], action);
+}
+
+/**
+ * The pair that a deletion at a line's text start in front of another person's closer is written
+ * as (#2472, format §3.4): one author's deletion whose old text starts with a line break, and a
+ * split of the same group right after the closers that follow it. Decided alone, either half
+ * leaves a line that reads as neither its old text nor its new, so deciding either decides both,
+ * as a move's halves are. Undefined for any other mark, and for a pair whose halves have different
+ * authors or whose group holds anything else.
+ */
+function lineBreakPair(text: string, parsed: Parsed, mark: MarkRange): MarkRange[] | undefined {
+  const group = mark.entry.group;
+  if (group === undefined || (mark.kind !== 'del' && mark.kind !== 'split')) return undefined;
+  const marks = parsed.marks.filter((other) => other.entry.group === group);
+  const del = marks.find((other) => other.kind === 'del');
+  const split = marks.find((other) => other.kind === 'split');
+  if (marks.length !== 2 || !del || !split || del.entry.by !== split.entry.by) return undefined;
+  const [deleted] = del.segments;
+  const [broken] = split.segments;
+  if (del.segments.length !== 1 || split.segments.length !== 1 || !deleted || !broken) {
+    return undefined;
+  }
+  if (!/^\r?\n/.test(del.payload ?? '')) return undefined;
+  const between = text.slice(deleted.close?.to ?? deleted.open.to, broken.open.from);
+  if (!/^(?:[ \t]|<!--\/[a-z0-9]{4}-->)*$/.test(between)) return undefined;
+  return [del, split];
 }
 
 /**
  * Accepts a change: the markers go and the new text stays, so a deleted text is gone for good. An
  * insertion that holds other people's changes leaves them pending. A highlight is dismissed.
  *
- * Decides the one mark `id` names. A decision by id that format §5.4 means takes the mark's whole
- * suggestion: pass `suggestionOf(parse(text), id)` to `acceptMarks`, as the command line does.
+ * Decides the one mark `id` names, or both halves of the pair a deletion at a line's text start in
+ * front of another person's closer is written as (#2472). A decision by id that format §5.4 means
+ * takes the mark's whole suggestion: pass `suggestionOf(parse(text), id)` to `acceptMarks`, as the
+ * command line does.
  *
  * @throws EditError when there is no such change, when it is a comment, when its kind is not decided
  *   yet (`not supported in v0.1`), or when the ledger can't be read.

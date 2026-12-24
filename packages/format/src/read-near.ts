@@ -3,6 +3,7 @@
 // block above in full, and a tight list is one block however long: a paste below a list of 5,000
 // items read it in every order. Here they read the text with what no write at the block's end can
 // change the reading of left out, and the changes are placed back in the whole text.
+import { blankBefore } from './blank-lines.ts';
 import { lineEnd, lineStart } from './blocks.ts';
 import { parse } from './parse.ts';
 import type { TextChange } from './types.ts';
@@ -52,8 +53,8 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
   const ledgerRange = parse(text).ledgerRange;
   // What is left out below ends at the ledger, or, where there is none, at the body's last block:
   // a ledger the write adds is written after it, never before text left out.
-  const finalBlock = text.replace(/\s+$/, '').lastIndexOf('\n\n');
-  const ledger = ledgerRange?.from ?? (finalBlock < 0 ? 0 : finalBlock + 2);
+  const body = text.replace(/\s+$/, '');
+  const ledger = ledgerRange?.from ?? blankBefore(body, body.length - 1)?.to ?? 0;
   // The block's last line: the line above the blank lines over the edit.
   let last = lineStart(text, edit.from);
   do {
@@ -82,26 +83,36 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
     }
   }
   // Above: to the last blank line before the kept text.
-  const blank = text.lastIndexOf('\n\n', top - 1);
-  if (blank > 0 && !/^[ \t]/.test(text.slice(blank + 2, top + 1))) {
-    const above = text.slice(0, blank + 2);
-    const lastBlock = above.slice(above.lastIndexOf('\n\n', blank - 1) + 2);
+  const blank = blankBefore(text, top - 1);
+  if (blank && blank.from > 0 && !/^[ \t]/.test(text.slice(blank.to, top + 1))) {
+    const above = text.slice(0, blank.to);
+    const lastBlock = above.slice(blankBefore(above, blank.from - 1)?.to ?? 0);
     if (HOLDS_NOTHING(above) && !/^[ \t>]*([-*+]|\d{1,9}[.)])([ \t]|\r?$)/m.test(lastBlock)) {
-      cuts.unshift({ from: 0, to: blank + 2 });
+      cuts.unshift({ from: 0, to: blank.to });
     }
   }
-  // Below: past the first blank line under a line of text that starts a block of its own.
+  // Below: past the first blank line under a line of text that starts a block of its own, and past
+  // the last of what the tail holds (a marker, a definition, a fence: `HOLDS_NOTHING`), so that a
+  // marker in the paragraph under the edit keeps only the text to the next blank line in.
+  const tail = text.slice(edit.to, ledger);
+  let past = edit.to;
+  for (const held of tail.matchAll(/<|\]:|`|~~~|\$\$|:::|^ {4}|^\t/gm)) {
+    past = edit.to + held.index + held[0].length;
+  }
   const below = /\n([^\s>\-*+\d][^\n]*)\n(?:[ \t]*\r?\n)+/g;
-  below.lastIndex = edit.to;
-  const next = below.exec(text);
-  if (next) {
+  below.lastIndex = Math.max(edit.to, lineStart(text, past) - 1);
+  for (let next = below.exec(text); next; next = below.exec(text)) {
     const from = next.index + next[0].length;
-    // Its first line no item, quote or indent, which could join a list above it.
+    if (from >= ledger) break;
+    // Its first line no item, quote or indent, which could join a list above it; and nothing held
+    // from its line on (only the first try or two, from the line of the last thing held, can fail).
     const first = text.slice(from, lineEnd(text, from));
-    const joins = /^([ \t>]|([-*+]|\d{1,9}[.)])([ \t]|\r?$))/.test(first);
-    if (from < ledger && !joins && HOLDS_NOTHING(text.slice(next.index, ledger))) {
-      cuts.push({ from, to: ledger });
-    }
+    // A try that fails goes on from the line break in front of the next line with text.
+    below.lastIndex = from - 1;
+    if (/^([ \t>]|([-*+]|\d{1,9}[.)])([ \t]|\r?$))/.test(first)) continue;
+    if (!HOLDS_NOTHING(text.slice(next.index, ledger))) continue;
+    cuts.push({ from, to: ledger });
+    break;
   }
   return cuts.filter((cut) => cut.to > cut.from && (cut.to <= edit.from || cut.from >= edit.to));
 }

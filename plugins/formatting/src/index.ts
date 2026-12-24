@@ -61,8 +61,10 @@ import {
   type InlineFormat,
   type MarkRange,
   newId,
+  drainAnchorNotices,
   drainWidenings,
   parse,
+  pendingInTheWay,
   type Person,
   type Range,
   TAKES_IN,
@@ -89,12 +91,6 @@ export interface FormattingOptions {
   refuse?(message: string): void;
 }
 
-const RAW_READ_ONLY =
-  'Plain is read-only while Track Changes is on. Turn Track Changes off to edit the source.';
-/** Why a format or block command is disabled in Plain while edits are tracked (Plain shows the file's
- * own text, where nothing can be marked; typing there is asked about, a command is not). */
-const RAW_FORMAT =
-  "Plain shows the file's own text, where Redlines can't mark changes. Switch to Clean or Redlines, or turn off Track Changes.";
 /** What is said where a command is disabled (design §4.1: the hint says what the thing is, then what to do). */
 const FRONT_MATTER_HINT = 'Front matter is YAML, not text to format. Select text in the body.';
 const IN_CODE_HINT = "Formatting doesn't apply inside code. Select text outside it.";
@@ -115,6 +111,21 @@ const MARKER_ONLY =
 const NOT_IN_ITEM = (what: string) =>
   `A list item can't be made into ${what}. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).`;
 const WRITE_ITEM = 'Write the item first.';
+// The fine writer's words where a paragraph's change can't be written beside pending changes in it.
+const IN_PARAGRAPH = 'Accept or reject the changes in this paragraph first.';
+// What the list commands say of the items of a level they left as they were (#2378's review).
+const ITEMS_LEFT = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  what === 'change'
+    ? `Some items of this list keep their type beside ${whose} pending change: accept or reject it, then change them.`
+    : `Some items of this list keep their type beside ${whose} ${what}: change them with Track Changes off.`;
+// Said with the question about the caret's item alone, where the level can't change, with whose mark
+// is beside it (#2378's review).
+const ONLY_THIS_ITEM = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  `The change is beside ${whose} ${what === 'change' ? 'pending change' : what}. Only this item changes: the other items of this list keep their type.`;
+// What the list commands say where a level of more than six items beside another person's comment or
+// highlight changes the caret's item alone: the number of items keeps the rest (#2378's third review).
+const ITEMS_MANY = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  `Only this item changed: with Track Changes on, a list of more than six items beside ${whose} ${what} changes one item at a time.`;
 // What a task box says when it can't change, for a click and for Check Item alike.
 const CHANGE_IN_WAY = 'A pending change in this item is in the way. Accept or reject it first.';
 const BOX_STUCK = "This box can't be changed here. Turn off Track Changes to change it.";
@@ -318,11 +329,6 @@ function computeActiveBlocks(state: EditorState): Set<string> {
   return on;
 }
 
-/** Whether edits are tracked in Plain, which shows the file's own text and marks nothing. */
-function rawTracked(state: EditorState): boolean {
-  return state.field(trackingField, false) === true && state.field(viewModeField, false) === 'raw';
-}
-
 /** The selection, or with none the word under the caret: what a format command acts on. */
 function formatTarget(state: EditorState): Range | null {
   const { from, to, empty, head } = state.selection.main;
@@ -462,6 +468,71 @@ function emptyItemsType(state: EditorState): BlockType | undefined {
     type = kind;
   }
   return type;
+}
+
+/**
+ * The items of the list level that holds the selection, one caret range at each item's text start,
+ * where the selection is in one item's first paragraph and its list has more than one item: a list
+ * type change applies to all of them, and not to the lists above or the sublists below (#2339).
+ * Null otherwise.
+ */
+export function levelRanges(state: EditorState, from: number, to: number): Range[] | null {
+  return levelOf(state, from, to)?.ranges ?? null;
+}
+
+/** The level a list type changes (`levelRanges`): each item's range, the lines of each item with
+ * its sublists (`spans`), and the item that holds the level, or the list where none does
+ * (`region`). */
+export function levelOf(
+  state: EditorState,
+  from: number,
+  to: number,
+): { ranges: Range[]; spans: Range[]; region: Range } | null {
+  const tree = ensureSyntaxTree(state, Math.min(state.doc.length, to + 1), 100);
+  if (!tree) return null;
+  // The innermost item whose first paragraph holds the selection's start, read on both sides of it
+  // (at a line's end the node to the right is the next line's).
+  const innermost = (side: -1 | 1) => {
+    let node: SyntaxNode | null = tree.resolveInner(from, side);
+    while (node && node.name !== 'ListItem') node = node.parent;
+    return node;
+  };
+  const left = innermost(-1);
+  const right = innermost(1);
+  const item = left && right && right.from > left.from ? right : (left ?? right);
+  if (!item || to > item.to) return null;
+  // The selection in the item's first paragraph, not in a block nested under it.
+  // A task item's text is its Task node (GFM), not a paragraph (#2378's review).
+  // An item whose text a marker of a pending change or comment starts is read as an HTML block
+  // (`- <!--cmt cq29-->sw`): that is its text too, where it has text besides markers (#2409).
+  const textOf = (node: SyntaxNode) => {
+    const text = node.getChild('Paragraph') ?? node.getChild('Task');
+    if (text) return text;
+    const html = node.firstChild?.nextSibling;
+    if (!html || (html.name !== 'HTMLBlock' && html.name !== 'CommentBlock')) return null;
+    return state
+      .sliceDoc(html.from, html.to)
+      .replace(/<!--[^]*?-->/g, '')
+      .trim()
+      ? html
+      : null;
+  };
+  const first = textOf(item);
+  if (!first || from < item.from || to > first.to) return null;
+  const list = item.parent;
+  if (!list || (list.name !== 'BulletList' && list.name !== 'OrderedList')) return null;
+  const ranges: Range[] = [];
+  const spans: Range[] = [];
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.name !== 'ListItem') continue;
+    const text = textOf(child);
+    // An item with no text has no type to change, and a range at it would be refused.
+    if (!text) return null;
+    ranges.push({ from: text.from, to: text.from });
+    spans.push({ from: child.from, to: child.to });
+  }
+  const holder = list.parent?.name === 'ListItem' ? list.parent : list;
+  return ranges.length > 1 ? { ranges, spans, region: { from: holder.from, to: holder.to } } : null;
 }
 
 /** Why the Paragraph menu's block types can't apply where the caret is, or undefined. `formatSays` asks
@@ -911,19 +982,12 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    */
   const notice = (message: string) => {
     noticed++;
+    // A refusal: what a write tried and did not make is not told.
+    drainAnchorNotices();
     if (options.refuse) options.refuse(message);
     else options.notice(message);
   };
   const removeTheme = editor.addExtension(linkTheme);
-
-  /** Whether the selection can be edited at all: Plain is read-only while edits are tracked. */
-  const editable = (): boolean => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      notice(RAW_READ_ONLY);
-      return false;
-    }
-    return true;
-  };
 
   /** The selection, or with none the word under the caret. Null when there is neither. */
   const target = (): Range | null => {
@@ -959,6 +1023,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       userEvent,
       scrollIntoView: true,
     });
+    // Code that took another person's highlight or comment out to its edges says so (#2493).
+    for (const said of drainAnchorNotices(view.state.doc.toString())) options.notice(said);
     // A tracked change made in Clean shows in the markup view, as typing does.
     if (tracked && view.state.doc !== before && view.state.field(viewModeField) === 'clean') {
       view.dispatch({ effects: setViewModeEffect.of(view.state.facet(markupViewFacet)) });
@@ -1037,14 +1103,44 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * without tracking?"), and Make Edit makes it (#1601). False where it isn't asked, and the
    * refusal stands.
    */
+  /** "Bo Chen's", "Bo Chen's and Cy Diaz's": whose `ids` are, by the ledger; empty where none is
+   * known. */
+  const ownersOfMarks = (ids: readonly string[] | undefined): string => {
+    if (!ids?.length) return '';
+    const read = parse(view.state.doc.toString());
+    const names: string[] = [];
+    for (const id of ids) {
+      const by = read.ledger.marks[id]?.by;
+      if (!by) continue;
+      const name =
+        by === 'unknown'
+          ? 'an unknown author'
+          : (read.ledger.people.find((person) => person.handle === by)?.name ?? by);
+      if (!names.includes(name)) names.push(name);
+    }
+    const owners = names.map((name) => `${name}'s`);
+    return owners.length > 2
+      ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
+      : owners.join(' and ');
+  };
+
   const askedUntracked = (
     error: EditError,
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose'>,
     userEvent: string,
+    detail?: string,
   ): boolean => {
     if (!view.state.field(trackingField)) return false;
-    const what = untrackedWhat(error.message);
+    let what = untrackedWhat(error.message);
     if (what === undefined) return false;
+    // A replacement that would hold another person's change: the question names whose, and that
+    // it stays as it is (#2488).
+    const whose = error.message === TAKES_IN ? ownersOfMarks(error.marks) : '';
+    if (whose) {
+      const one = error.marks!.length === 1;
+      what = `This change can't be tracked apart from ${whose} ${one ? 'pending change' : `${error.marks!.length} pending changes`} next to it.`;
+      detail ??= one ? `${whose} change stays as it is.` : `${whose} changes stay as they are.`;
+    }
     let made;
     try {
       made = writeFormat(view.state.doc.toString(), {
@@ -1062,6 +1158,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     if (made.changes.length === 0) return false;
     return askUntrackedEdit(view, {
       title: untrackedTitle(what),
+      ...(detail ? { detail } : {}),
       changes: made.changes,
       userEvent,
       annotations: [
@@ -1097,7 +1194,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // they leave, or, where no tracked write holds there, as Track Changes off makes it. Another
     // person's changes are never accepted for it (#2043).
     const tracking = state.field(trackingField);
-    if (tracking && (refusal?.message !== TAKES_IN || !person)) return false;
+    // Except an inline format whose replacement would take in another person's change that nothing
+    // made without tracking keeps either (#2488): theirs is in its way, and they are asked whether
+    // to accept it, as a key asks (`pendingInTheWay`, #1601).
+    const theirs = tracking && !!refusal && pendingInTheWay(refusal);
+    if (tracking && !theirs && (refusal?.message !== TAKES_IN || !person)) return false;
     const writeOn = (doc: string, ranges: readonly Range[], tracked: boolean) => {
       try {
         const made = writeFormat(doc, {
@@ -1117,7 +1218,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     };
     const written = (doc: string, ranges: readonly Range[]) =>
       (tracking ? writeOn(doc, ranges, true) : undefined) ?? writeOn(doc, ranges, false);
-    const only = tracking ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
+    const only =
+      tracking && !theirs ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
     for (const choice of acceptChoices(state, request.ranges, askOf(request.op), only)) {
       const ranges = request.ranges.map((range) => ({
         from: choice.changes.mapPos(range.from, 1),
@@ -1169,7 +1271,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
   ): boolean => {
-    if (!editable()) return false;
     const text = view.state.doc.toString();
     const person = personOf(options.author);
     try {
@@ -1194,14 +1295,45 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }
   };
 
+  /** The marks of other people in `range`, pending changes, comments and highlights. */
+  const othersIn = (range: Range): MarkRange[] =>
+    view.state
+      .field(parsedField)
+      .marks.filter(
+        (mark) =>
+          mark.entry.by !== options.author.handle &&
+          mark.segments.some(
+            ({ open, close }) => open.from < range.to && (close?.to ?? open.to) > range.from,
+          ),
+      );
+
+  /** Whose `marks` are (a person's name, "another person's" where the ledger names no one, or
+   * "other people's") and what they are, for words. */
+  const whoseMarks = (
+    marks: readonly MarkRange[],
+  ): [string, 'change' | 'comment' | 'highlight' | 'mark'] => {
+    const people = [...new Set(marks.map((mark) => mark.entry.by))];
+    const name =
+      people.length === 1
+        ? view.state.field(parsedField).ledger.people.find(({ handle }) => handle === people[0])
+            ?.name
+        : undefined;
+    const whose =
+      people.length > 1 ? "other people's" : name === undefined ? "another person's" : `${name}'s`;
+    const kinds = new Set(
+      marks.map((mark) =>
+        mark.kind === 'cmt' ? 'comment' : mark.kind === 'hl' ? 'highlight' : 'change',
+      ),
+    );
+    if (kinds.has('change')) return [whose, 'change'];
+    return [whose, kinds.size === 1 ? [...kinds][0]! : 'mark'];
+  };
+
   /** Why a format change can't be written at `range`, or undefined where it can: asked before a menu
    * offers it, so that an item is disabled with the reason, and no click is refused. It changes
    * nothing and tells no one: no notice, and ids from a source of its own, so that the ids the editor
    * draws are not spent. */
   const whyNot = (range: Range, op: FormatOp): string | undefined => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      return RAW_READ_ONLY;
-    }
     try {
       writeFormat(view.state.doc.toString(), {
         tracking: view.state.field(trackingField),
@@ -1281,6 +1413,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } finally {
       // The question writes nothing: the widenings it queued would be told with the next edit.
       drainWidenings();
+      drainAnchorNotices();
     }
     answers.set(question, said);
     if (answers.size > ANSWERS_KEPT) answers.delete(answers.keys().next().value!);
@@ -1314,8 +1447,30 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const givenLast = new Map<string, string | undefined>();
 
   /** Inserts text as typing: an insertion with Track Changes on, plain text with it off. */
-  const insert = (changes: readonly TextChange[]): boolean =>
-    editable() && put(changes, 'input.format', false);
+  const insert = (changes: readonly TextChange[]): boolean => put(changes, 'input.format', false);
+
+  /** The write of a format change over several ranges, as one change (the changes of several ranges
+   * are decided together, format §3.7); throws the format's refusal. */
+  const writeRanges = (ranges: readonly Range[], op: FormatOp, keepTheirs = false) => {
+    const tracked = view.state.field(trackingField);
+    const text = view.state.doc.toString();
+    const group = tracked && ranges.length > 1 ? newId(idsIn(text)) : undefined;
+    // The formats of text are made at once: the format library reads the text once, and checks
+    // each cell of a table against its own marks.
+    return writeFormat(text, {
+      tracking: tracked,
+      ranges,
+      op,
+      compose: true,
+      ...(keepTheirs ? { keepTheirs } : {}),
+      writer: tracked && (op.kind === 'inline' || op.kind === 'clear') ? 'ranges' : 'tracked',
+      ...(group === undefined ? {} : { group }),
+      author: personOf(options.author),
+      time: ledgerTime(new Date()),
+      dialect: view.state.facet(dialectFacet),
+      ...sourceOf(),
+    });
+  };
 
   /**
    * Makes `op` on each of `ranges` (in the document's order) as one change and one step to undo:
@@ -1326,29 +1481,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     op: FormatOp,
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
+    keepTheirs = false,
   ): boolean => {
-    if (!editable()) return false;
     if (ranges.length === 0) return false;
-    const person = personOf(options.author);
-    const tracked = view.state.field(trackingField);
-    const text = view.state.doc.toString();
-    // The changes of several ranges are decided together (format §3.7).
-    const group = tracked && ranges.length > 1 ? newId(idsIn(text)) : undefined;
     try {
-      // The formats of text are made at once: the format library reads the text once, and checks
-      // each cell of a table against its own marks.
-      const { changes, intent } = writeFormat(text, {
-        tracking: tracked,
-        ranges,
-        op,
-        compose: true,
-        writer: tracked && (op.kind === 'inline' || op.kind === 'clear') ? 'ranges' : 'tracked',
-        ...(group === undefined ? {} : { group }),
-        author: person,
-        time: ledgerTime(new Date()),
-        dialect: view.state.facet(dialectFacet),
-        ...sourceOf(),
-      });
+      const { changes, intent } = writeRanges(ranges, op, keepTheirs);
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
@@ -1433,6 +1570,149 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         atSelection(view.state).some(({ name }) => name === 'ListItem');
       // An item with no text can't change type, and the library's words are about another thing.
       const emptyItem = EMPTY_ITEM.test(view.state.doc.lineAt(from).text);
+      // A list type is the type of the list's level: every item of it changes, the lists above it
+      // and the sublists below it stay as they are (#2339).
+      const found =
+        !toggledOff && !emptyItem && (to === 'ul' || to === 'ol' || to === 'task')
+          ? levelOf(view.state, from, end)
+          : null;
+      const level = found?.ranges ?? null;
+      // A level of more than six items: the items that stand next to each other, with no lines of
+      // their own under their text (a sublist, a paragraph), as one range over their texts, which
+      // the format writes once, as one replacement, as it writes a selection over them. Item by
+      // item, it checks every order of the marks it adds in one list, which it does for up to six
+      // items, and each item is a write over the whole file (#2378's second review).
+      // Whether the level's item `i` has no lines of its own under its text (a sublist, a paragraph).
+      const alone = (i: number) => {
+        const span = found!.spans[i]!;
+        return !view.state.sliceDoc(span.from, span.to).trimEnd().includes('\n');
+      };
+      const runsOf = (ranges: readonly Range[]): Range[] => {
+        if (!found || found.ranges.length <= 6) return [...ranges];
+        const index = new Map(found.ranges.map((range, i) => [range.from, i]));
+        const runs: Range[] = [];
+        let last = -2;
+        for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
+          const i = index.get(range.from) ?? -2;
+          const end = runs[runs.length - 1];
+          if (end && i === last + 1 && alone(last) && alone(i)) end.to = range.to;
+          else runs.push({ ...range });
+          last = i;
+        }
+        return runs;
+      };
+      // Where the format can't write the whole level (an item whose lines under it a wider marker
+      // would leave behind, a numbered sublist it reads as a block in the item), the item the caret
+      // is in changes alone, as before (#2370).
+      // Where the refusal is one the editor asks about (another person's change in the level that
+      // a tracked write would take in), the whole level is asked about, and made without tracking
+      // on Make Edit.
+      // The level's write is made once: kept where it is made, its refusal read where it isn't.
+      // Another person's mark in the level or the item that holds it, with Track Changes on.
+      const theirs = found && view.state.field(trackingField) ? othersIn(found.region) : [];
+      // An item the format can change beside their marks: none of their marks on its line but
+      // comments or highlights inside its text, after its start (#2409); a mark of theirs in a
+      // sublist under it is no part of its marker's change. The format is asked only of such
+      // items, since each refusal it gives costs a whole check of the file (#2378's second review).
+      const fits = (i: number) => {
+        const span = found!.spans[i]!;
+        const line = view.state.doc.lineAt(span.from);
+        return othersIn({ from: line.from, to: line.to }).every(
+          (mark) =>
+            (mark.kind === 'cmt' || mark.kind === 'hl') &&
+            mark.segments.every(({ open }) => open.from > found!.ranges[i]!.from),
+        );
+      };
+      // Runs of items, one or more of them with lines under it: the format refuses to write a run
+      // beside another range, whose line breaks the run's replacement takes (`BREAK_PENDING`),
+      // after a whole check of the file, seconds in a large one; not asked of it (#2378's third
+      // review). The item the caret is in changes alone, as where it refuses.
+      const mixed = (runs: readonly Range[]) =>
+        runs.length > 1 && runs.some((run) => run.from < run.to);
+      let levelSays: string | undefined;
+      if (level && theirs.length > 0 && !level.every((_, i) => fits(i))) levelSays = '';
+      else if (level && mixed(runsOf(level))) levelSays = '';
+      else if (level) {
+        try {
+          const { changes, intent } = writeRanges(runsOf(level), { kind: 'block', to }, true);
+          return put(changes, 'format.block', true, intent);
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+          levelSays = error.message;
+        }
+      }
+      // Another person's mark in the level or the item that holds it, with Track Changes on: the
+      // items whose lines hold no mark of theirs change with the caret's item, as one group, where
+      // the format writes them so (#2378's review); the rest keep their type, and the person is
+      // told whose mark they keep it for. Asked of the format a few times, never once an item: each
+      // asking writes the whole file (#2378's second review). With the caret's item in their way,
+      // it is asked about alone first, and nothing is written before the answer.
+      if (found && level && levelSays !== undefined && theirs.length > 0) {
+        const op = { kind: 'block', to } as const;
+        const mine = level.reduce((at, range, i) => (range.from <= from ? i : at), 0);
+        const clean = level.filter((_, i) => i !== mine && fits(i));
+        // A write, made where the format makes it, or its refusal.
+        const tried = (ranges: readonly Range[]): boolean | string => {
+          const runs = runsOf(ranges);
+          if (mixed(runs)) return '';
+          try {
+            const { changes, intent } = writeRanges(runs, op, true);
+            return put(changes, 'format.block', true, intent);
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            return error.message;
+          }
+        };
+        // Past six items the group is written as replacements of its runs, which reach the items
+        // that hold their marks: not asked of the format (#2378's second review).
+        const reaches = level.length > 6 && level.some((_, i) => !fits(i));
+        // Where only comments or highlights of theirs are there, past six items it is the number of
+        // items that keeps the rest: a replacement of their runs would take the comment in, which
+        // the writes item by item, up to six, keep live. The notice says so (#2378's third review).
+        const many =
+          level.length > 6 && theirs.every((mark) => mark.kind === 'cmt' || mark.kind === 'hl');
+        const told = (done: boolean, count: number) => {
+          if (done && count < level.length && many) notice(ITEMS_MANY(...whoseMarks(theirs)));
+          else if (done && count < level.length) notice(ITEMS_LEFT(...whoseMarks(theirs)));
+          return done;
+        };
+        // The caret's item with every clean one, then the caret's item alone: one write each.
+        const group = [level[mine]!, ...clean].sort((a, b) => a.from - b.from);
+        if (group.length > 1 && group.length < level.length && fits(mine) && !reaches) {
+          const done = tried(group);
+          if (typeof done === 'boolean') return told(done, group.length);
+        }
+        const alone = tried([level[mine]!]);
+        if (typeof alone === 'boolean') return told(alone, 1);
+        const saysMine = alone;
+        // The caret's item, which the tracked write can't hold beside their mark: asked about
+        // alone, and made without tracking on Make Edit (#1601), where it can be made so (the fine
+        // writer's "accept or reject" is that too, #2378's review); nothing else is written
+        // before the answer, and the question says the other items keep their type.
+        const caret = view.state.selection.main;
+        const asked =
+          untrackedWhat(saysMine) !== undefined
+            ? saysMine
+            : saysMine === IN_PARAGRAPH
+              ? TAKES_IN
+              : undefined;
+        if (
+          asked !== undefined &&
+          askedUntracked(
+            new EditError(asked, 'would-hide-marks'),
+            { ranges: [{ from: caret.from, to: caret.to }], op },
+            'format.block',
+            ONLY_THIS_ITEM(...whoseMarks(theirs)),
+          )
+        ) {
+          return true;
+        }
+        // Not to be asked: the items clean of their marks change, and the caret's item's words are
+        // said; never written as a replacement that would take their mark in (#2409).
+        const wrote = clean.length > 0 && tried(clean) === true;
+        notice(saysMine);
+        return wrote;
+      }
       return format(
         { from, to: end },
         { kind: 'block', to: toggledOff ? 'p' : to },
@@ -1598,7 +1878,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   };
 
   const calloutBlock = (): boolean => {
-    if (!editable()) return false;
     if (view.state.selection.main.empty || wrapRange() === null) {
       return insertBlock(
         ALERT,
@@ -1685,7 +1964,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const inserting = plan.kind === 'insert';
     const itemRange = plan.kind === 'items' ? plan.range : null;
     if (inserting) {
-      if (!editable()) return false;
       return insertBlock('```\n\n```', '```\n', 4, 0, true, insertAt(!empty));
     }
     let first = doc.lineAt(from);
@@ -1794,8 +2072,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return fields.run(...args);
     },
     disabledReason: (state: EditorState) => {
-      // Plain shows the file's own text: nothing in it can be marked (typing there is asked about).
-      if (rawTracked(state)) return RAW_FORMAT;
       // A table's cell holds inline text: the Paragraph menu's block commands are not for it.
       if (
         menu !== 'format' &&
@@ -1905,7 +2181,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * undo. An item with no text has no box to change.
    */
   const checkItems = (): boolean => {
-    if (!editable()) return false;
     const { state } = view;
     const { from, to } = state.selection.main;
     const items = taskItemsIn(state, from, to);
@@ -2188,7 +2463,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['list'],
       disabledReason: (state) => indentReason(state, false),
       run: () => {
-        if (!editable()) return false;
         if (indentItems(view, false)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: 1 }, 'format.indent');
@@ -2201,7 +2475,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['list'],
       disabledReason: (state) => indentReason(state, true),
       run: () => {
-        if (!editable()) return false;
         if (indentItems(view, true)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: -1 }, 'format.indent');
