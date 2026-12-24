@@ -40,7 +40,10 @@ describe('a deletion before a change is no mark across its stretch (#2604)', () 
   ] as const)
     it(`${what}: a letter in the middle reads as before`, () => {
       const text = big(top, end, marks);
-      expect(problemsOf(parse(text))).toEqual([]);
+      // His marks are marks of the file before the edit, with no problem (#2598's rule).
+      const before = parse(text);
+      expect(before.marks.map((mark) => mark.id).sort()).toEqual(Object.keys(marks).sort());
+      expect(problemsOf(before)).toEqual([]);
       expect(readsOtherMicromark(text, letter(text))).toBe(false);
       // An emphasis opened and not closed reads otherwise, in the stretch as in the whole file.
       const at = text.indexOf('Edit here');
