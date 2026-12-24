@@ -837,9 +837,9 @@ function theirsOutside(
       mark.segments.flatMap(({ open, close }) => (close ? [open, close] : [open])),
     );
   if (markers.some((m) => m.from < hi && m.to > lo)) return null;
-  const start = Math.max(from, ...markers.filter((m) => m.to <= lo).map((m) => m.to));
+  const start = maxOf([from, ...markers.filter((m) => m.to <= lo).map((m) => m.to)]);
   const after = markers.filter((m) => m.from >= hi).map((m) => m.from);
-  const end = after.length ? Math.min(...after) : state.doc.lineAt(block.lines.to).to;
+  const end = after.length ? minOf(after) : state.doc.lineAt(block.lines.to).to;
   if (start > lo || end < hi) return null;
   const text = state.doc.toString();
   const planned = set.apply(state.doc).toString();
