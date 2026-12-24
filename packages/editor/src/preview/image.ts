@@ -24,9 +24,11 @@ import { referenceDefinition, referenceLabel } from '../reference-definitions.ts
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
+import { blockRunAt } from '@redlines/format';
 import { dragBlockAt } from '../blocks/drag.ts';
 import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
+import { leaveAhead, picturesAhead, takeAhead } from './image-ahead.ts';
 
 export { imageResolver, imageSizer, sourceOf };
 
@@ -159,6 +161,9 @@ export function columnWidth(view: EditorView): number {
  * handle (#1883). */
 const PICTURE_HANDLES = '.rl-image-handle, .rl-image-move';
 
+/** A list item's line, which hangs its text (`rl-hang`). */
+const IN_ITEM = '.cm-line.rl-hang';
+
 /** The picture, or its alt text. */
 class ImageWidget extends WidgetType {
   readonly alt: string;
@@ -266,12 +271,14 @@ class ImageWidget extends WidgetType {
       showAlt();
       return wrap;
     }
-    const img = document.createElement('img');
+    // A picture loaded before its line was drawn takes its image, which has its pixels (#2330).
+    const ahead = takeAhead(view, this.url);
+    const img = ahead ?? document.createElement('img');
     img.alt = this.alt;
     img.draggable = false;
     // The file is read when it is near, and its size is known before: the room is held, and the
     // page doesn't move when it arrives.
-    img.loading = 'lazy';
+    if (!ahead) img.loading = 'lazy';
     img.decoding = 'async';
     this.reserve(view, img);
     // A remote image learns nothing of the document it is in.
@@ -287,7 +294,9 @@ class ImageWidget extends WidgetType {
     };
     img.addEventListener('load', onLoad);
     img.addEventListener('error', showMissing);
-    img.src = this.url;
+    if (!ahead) img.src = this.url;
+    // An image loaded already tells no load: what its load would do is done now.
+    else if (img.complete) queueMicrotask(onLoad);
     // The image sits in a frame as big as it is, so that its handles are at its edges and as tall as
     // it: an image on a line of its own would else have them at the text column's, and one in a line of
     // text at the height of the line.
@@ -343,8 +352,9 @@ class ImageWidget extends WidgetType {
       });
       frame.append(handle);
     }
-    // A picture on a line of its own is a block, and has a table's handle at its top left (#1883).
-    if (this.own) frame.append(moveHandle(view, wrap));
+    // A picture on a line of its own has a table's handle at its top left (#1883), and so has one in
+    // a list item's line, which the item moves by (#2333): the theme hides it in a paragraph's.
+    if (!this.fixed) frame.append(moveHandle(view, wrap));
     shown.set(wrap, this);
     keepFor(view, this, wrap, frame, img);
     return wrap;
@@ -393,6 +403,16 @@ class ImageWidget extends WidgetType {
   override destroy(dom: HTMLElement): void {
     drags.get(dom)?.();
     handOver(dom);
+    // Its image, if it is still its own, is held for a scroll back (#2330).
+    const img = dom.querySelector<HTMLImageElement>(':scope > .rl-image-frame > img');
+    const owner = owners.get(dom)?.view;
+    if (img && owner && this.url !== null) {
+      // The listeners are this picture's, over its wrap and frame, which are let go: the image
+      // held keeps none of them (a late error would mark a wrap no longer drawn).
+      unbind.get(img)?.();
+      unbind.delete(img);
+      leaveAhead(owner, this.url, img);
+    }
   }
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
@@ -402,10 +422,33 @@ class ImageWidget extends WidgetType {
 }
 
 /**
- * The handle at the top left of a picture on a line of its own, as a table has (#1883): a press
- * selects the picture, and a drag from it moves the picture's line as blocks are moved (one step to
- * undo, tracked with Track Changes on). A right-click on it is the picture's, as one on the picture
- * is: the toolbar opens there with the Image menu down.
+ * A press on a picture, or on its handle: the picture is selected, and a drag moves the line it is
+ * in as blocks are moved (one step to undo, tracked with Track Changes on), never a selection of the
+ * text and never the page's own drag of it (#2334). False where it is no picture's.
+ */
+function pressPicture(view: EditorView, wrap: Element, event: MouseEvent): boolean {
+  const image = pictureAt(view, wrap);
+  if (!image) return false;
+  view.dispatch({
+    selection: { anchor: image.from, head: image.to },
+    userEvent: 'select.pointer',
+  });
+  view.focus();
+  const line = view.state.doc.lineAt(image.from);
+  // The block the line is in: itself, or the list item it is a paragraph of.
+  const run = blockRunAt(view.state.doc.toString(), { from: line.from, to: line.to });
+  const range = run
+    ? { from: Math.min(line.from, run.textFrom), to: Math.max(line.to, run.to) }
+    : { from: line.from, to: line.to };
+  // The press already selected the picture, which is all a click does: nothing to run.
+  dragBlockAt(view, range, event, () => {});
+  return true;
+}
+
+/**
+ * The handle at the top left of a picture, as a table has (#1883): a press selects the picture, and
+ * a drag from it moves the picture's line as blocks are moved. A right-click on it is the picture's,
+ * as one on the picture is: the toolbar opens there with the Image menu down.
  */
 function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
   const handle = document.createElement('span');
@@ -422,16 +465,7 @@ function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
     event.stopPropagation();
     // A Control-click is a right-click on a Mac: no drag.
     if (event.button !== 0 || event.ctrlKey) return;
-    const image = pictureAt(view, wrap);
-    if (!image) return;
-    view.dispatch({
-      selection: { anchor: image.from, head: image.to },
-      userEvent: 'select.pointer',
-    });
-    view.focus();
-    const line = view.state.doc.lineAt(image.from);
-    // The press already selected the picture, which is all a click does: nothing to run.
-    dragBlockAt(view, { from: line.from, to: line.to }, event, () => {});
+    pressPicture(view, wrap, event);
   });
   return handle;
 }
@@ -693,9 +727,50 @@ const MARKER = new RegExp(
 export function aloneInItsLine(state: EditorState, node: { from: number; to: number }): boolean {
   const line = state.doc.lineAt(node.from);
   if (node.to > line.to) return false;
-  const around = state.sliceDoc(line.from, node.from) + state.sliceDoc(node.to, line.to);
+  // A list item's marker, its task box, and a quote's `>` in front of it are the line's container,
+  // not words: a picture that is all of an item's line is on a line of its own (#2332). They are
+  // only where the block that holds it (a paragraph, or the tag it is written as) starts on this
+  // line after nothing but them: a line that reads `2. ` inside a paragraph (which a `2.` can't
+  // interrupt) is the paragraph's words.
+  let from = line.from;
+  const block = blockAt(state, node.from);
+  if (
+    block !== null &&
+    block.from > line.from &&
+    block.from <= node.from &&
+    CONTAINER_PREFIX.test(state.sliceDoc(line.from, block.from))
+  ) {
+    from = block.from;
+    // (a task's box, at the start of its item's block)
+    if (block.inItem) {
+      const box = /^\[[ xX]\](?=[ \t])/.exec(state.sliceDoc(from, node.from));
+      if (box) from += box[0].length;
+    }
+  }
+  const around = state.sliceDoc(from, node.from) + state.sliceDoc(node.to, line.to);
   return around.replace(MARKER, '').trim() === '';
 }
+
+/** The block that holds `at` in a list item, a quote or the document: where it starts, and whether
+ * it is an item's. Null where none holds it. */
+function blockAt(state: EditorState, at: number): { from: number; inItem: boolean } | null {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(at, 1);
+    node;
+    node = node.parent
+  ) {
+    const parent = node.parent?.name;
+    if (parent === 'ListItem' || parent === 'Blockquote' || parent === 'Document') {
+      return { from: node.from, inItem: parent === 'ListItem' };
+    }
+  }
+  return null;
+}
+
+/** The containers a line starts with, and nothing else: quotes' `>`, list items' bullets or
+ * numbers, a task's box. */
+const CONTAINER_PREFIX =
+  /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?))*[ \t]*$/;
 
 /**
  * Where an image is drawn in its line (#1866): where its `align` says, and at the left with none,
@@ -796,6 +871,22 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
       image.definition !== undefined,
     ),
     imageAtom: true,
+  });
+}
+
+/**
+ * The pictures near what is drawn are loaded before their lines are (#2330): local files and `data:`
+ * pictures only, each from what its drawn picture would load. A remote picture is fetched only as
+ * its line comes near the window, as before: opening a document fetches none it doesn't show (a
+ * tracking pixel in a document someone sent), and none a pending change holds.
+ */
+export function picturesLoadedAhead(): Extension {
+  return picturesAhead((state, node) => {
+    const image = imageOfNode(state, node);
+    if (!image || sourceOf(image.src).kind === 'remote') return null;
+    const spec = imageDecoration(state, node)?.spec as { widget?: unknown } | undefined;
+    const widget = spec?.widget;
+    return widget instanceof ImageWidget ? widget.url : null;
   });
 }
 
@@ -947,8 +1038,22 @@ export function pictureAt(view: EditorView, element: Element): { from: number; t
   return image ? { from: image.from, to: image.to } : null;
 }
 
-// A click, not the press: a press that starts a drag across text is the editor's own.
+// A click selects the picture; a press on it is the picture's too, whose drag moves its line, as
+// one from its handle does (#2334). A second press is `imageOpening`'s, which comes first.
 const clickSelects = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    if (event.button !== 0 || event.detail > 1) return false;
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest(PICTURE_HANDLES)) return false;
+    // The picture as it is drawn (a box for a missing file, with its Find… button, is not), as a
+    // block or in a list item's line: among a paragraph's words a drag selects text, as it does.
+    const wrap = target.closest('.rl-image');
+    if (!wrap || !wrap.querySelector('.rl-image-frame') || target.closest('button')) return false;
+    if (!wrap.classList.contains('rl-image-own') && !wrap.closest(IN_ITEM)) return false;
+    if (!view.contentDOM.contains(wrap) || !view.contentDOM.isContentEditable) return false;
+    return pressPicture(view, wrap, event);
+  },
   click(event, view) {
     if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return false;
     const target = event.target;

@@ -91,6 +91,19 @@ describe('the history of the files a window has shown (#1865)', () => {
     expect(win.history.canGoForward).toBe(false);
   });
 
+  it('says which file Back and Forward go to, for the menu to name (#2341)', async () => {
+    const win = windowWith();
+    expect([win.history.backPath, win.history.forwardPath]).toEqual([null, null]);
+    win.show('a.md');
+    win.show('b.md');
+    win.show('c.md');
+    expect([win.history.backPath, win.history.forwardPath]).toEqual(['b.md', null]);
+    await win.history.back();
+    expect([win.history.backPath, win.history.forwardPath]).toEqual(['a.md', 'c.md']);
+    await win.history.back();
+    expect([win.history.backPath, win.history.forwardPath]).toEqual([null, 'b.md']);
+  });
+
   it('does nothing where there is nowhere to go', async () => {
     const win = windowWith();
     win.show('a.md');
