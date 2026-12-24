@@ -83,7 +83,6 @@ describe("items pasted a blank line below a list that holds another person's cha
           tc: true,
           expect: {},
           others: 'bo',
-          ...(doc.includes('<ins>') ? { skip: { render: '#2320' } } : {}),
         });
         const theirs = (file: string) =>
           JSON.stringify(
@@ -132,6 +131,152 @@ describe("items pasted a blank line below a list, another person's change in the
       expect(on.file, 'the last item replaced, not the list').toMatch(
         /<!--sub [a-z0-9]{4} two\\n\\n-->/,
       );
+      checkInvariants(on);
+    });
+  }
+});
+
+// Bo's change in the block after the items, in a quote: the quote's own replacement would fold it
+// into its old text (#2329). His change is in the edit's way: the editor asks, and his mark stays.
+describe('items pasted below a list in a quote, Bo’s change in the quote’s next block (#2329)', () => {
+  const bos = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map(
+        (mark) =>
+          `${mark.kind} ${mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+      );
+  for (const doc of [
+    '> * item 0 words⏎> * item 1 words⏎> * item 2 words⏎> * item 3 words⏎>⏎> ‸⏎>⏎> para <del bo> after⏎',
+    '> - one⏎> - two⏎>⏎> ‸⏎>⏎> para <ins>bo</ins> after⏎',
+  ]) {
+    it(`${doc} ← items`, () => {
+      const paste = doc.includes('* item') ? '* pq0\n> * pq1\n> * pq2' : '- pqa\n- pqb';
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: [{ paste }],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
+    });
+  }
+});
+
+// Items of another marker pasted below a list in a quote or a callout, Bo's insertion in the
+// paragraph after (#2329, #2319's last look): the quote's replacement would fold his insertion, and
+// the fine write's refusal didn't name why. They are Ada's insertion at the end of the list's last
+// line, his mark outside it, kept where every order of deciding his and hers reads alike.
+describe('items of another marker pasted below a list in a quote, Bo’s insertion after (#2329)', () => {
+  const bos = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map(
+        (mark) =>
+          `${mark.kind} ${mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+      );
+  for (const head of ['', '> [!NOTE]⏎']) {
+    for (const eol of ['LF', 'CRLF']) {
+      const doc = `${head}> - one⏎> - two⏎>⏎> ‸⏎>⏎> para <ins>bo</ins> after⏎`;
+      it(`${doc} ← "* pqa⏎* pqb" (${eol})`, () => {
+        const crlf = (s: string) => (eol === 'CRLF' ? s.replaceAll('⏎', '\r⏎') : s);
+        const on = runScript({
+          name: doc,
+          doc: crlf(doc),
+          keys: [{ paste: crlf('* pqa⏎* pqb').replaceAll('⏎', '\n') }],
+          tc: true,
+          expect: {},
+          others: 'bo',
+          skip: {
+            'empty-paragraph': 'the empty quote line the caret stood in, kept under the items',
+          },
+        });
+        expect(on.refusals, 'written, not refused or asked').toEqual([]);
+        expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
+        expect(on.file).not.toContain('<!--sub ');
+        expect(on.file).toMatch(/> - two<!--ins [a-z0-9]{4}-->/);
+        checkInvariants(on);
+      });
+    }
+  }
+});
+
+// Bo's insertion in the list, and items or blocks pasted on the blank line below it that the
+// items-below rule doesn't take (another marker, a paragraph in the item, a line break at the end):
+// the replacement of the list and the paragraph after it would hold his insertion in its old text
+// (#2320). They are an insertion of Ada's after the list's last item, his mark outside it: the file
+// reads as its newest view, in every order of deciding his change and hers. The empty paragraph the
+// caret stood in stays, under the items: no insertion can take its blank lines.
+describe('blocks pasted below a list that holds Bo’s insertion (#2320)', () => {
+  const bos = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map(
+        (mark) =>
+          `${mark.kind} ${mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+      );
+  for (const doc of [
+    '- one <ins>other</ins>⏎- two⏎⏎‸⏎⏎para⏎',
+    '- one <ins>other</ins>⏎- two⏎⏎‸⏎⏎- three⏎',
+  ]) {
+    for (const paste of ['* pqa\n* pqb', '- pqa\n\n  pqd', '- pqa\n- pqb\n']) {
+      it(`${doc} ← ${JSON.stringify(paste)}`, () => {
+        const on = runScript({
+          name: doc,
+          doc,
+          keys: [{ paste }],
+          tc: true,
+          expect: {},
+          others: 'bo',
+          skip: {
+            'empty-paragraph': 'the empty paragraph the caret stood in, kept under the items',
+          },
+        });
+        expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
+        expect(on.refusals, 'written, not asked').toEqual([]);
+        // Ada's one insertion, after the list's last item, and nothing of the file replaced.
+        expect(on.file).not.toContain('<!--sub ');
+        expect(on.file).toContain('- two<!--ins ');
+        checkInvariants(on);
+      });
+    }
+  }
+});
+
+// Items pasted on the empty line right under a block whose last line ends in Bo's deletion: the
+// replacement of the block and the one after would fold his deletion in. They are written after the
+// block's last line, his deletion outside it and as it was: an insertion, or a replacement of the
+// line break after his deletion only (#2320's review).
+describe('items pasted right under a block that ends in Bo’s deletion (#2320)', () => {
+  const bos = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map(
+        (mark) =>
+          `${mark.kind} ${mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+      );
+  for (const doc of [
+    '- o ne⏎- t wo<del xx>⏎‸⏎⏎en d⏎',
+    '* o ne⏎* t wo<del xx>⏎‸⏎⏎en d⏎',
+    '1. o ne⏎2. t wo<del xx>⏎‸⏎⏎en d⏎',
+    'o ne t wo<del xx>⏎‸⏎⏎en d⏎',
+  ]) {
+    it(doc, () => {
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: [{ paste: '* pqa\n* pqb' }],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
+      expect(on.refusals, 'written, not asked').toEqual([]);
+      // His deletion stays outside what is written: an insertion, or a replacement of the line
+      // break after it only.
+      expect(on.file).toMatch(/wo<!--del \w+ xx-->(<!--ins |<!--sub \w+ \\n-->)/);
       checkInvariants(on);
     });
   }
