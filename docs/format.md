@@ -2476,9 +2476,11 @@ hidden opener is the same place to the eye, and the split is written there from 
 opener, the split stood inside their insertion, and rejecting the author's changes no longer gave
 the file back. The same holds where their opener is alone on the item's line with its carrier, as the format
 writes a change typed at an item's text start (`- <!--ins k3x9-->`⏎`  Z<!--/k3x9-->bb`): from the
-caret before the opener or after the carrier, the split goes in front of the opener. A task's
-caret after the carrier is still asked about, since the new item's box with nothing after it reads
-otherwise (#2500).
+caret before the opener or after the carrier, the split goes in front of the opener. The caret
+after the carrier is the same place to the eye, and the edit is made and judged there. Where that
+write would take another person's mark in (a callout's first item), the edit is written as before,
+and refused. A task's caret after the carrier is still asked about, since the new item's box with
+nothing after it reads otherwise (#2500).
 
 **A blank line and an item in an item's text.** An empty item can't start a list under a line of
 text, so Return at the start of the first item of a list that stands under the text of its own
