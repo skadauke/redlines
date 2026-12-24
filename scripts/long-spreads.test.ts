@@ -5,9 +5,11 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Linter } from 'eslint';
 import ts from 'typescript';
+import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
-import { LONG_SPREADS } from '../eslint.config.js';
+import { LONG_SPREAD_RULES, LONG_SPREADS } from '../eslint.config.js';
 
 const ROOT = join(import.meta.dirname, '..');
 
@@ -23,7 +25,7 @@ const CEILING: Record<string, number> = {
   'packages/format/src/own-sub-again.ts': 2,
 };
 
-/** A call's name, written `a.name` or `a['name']`, and what it is called on. */
+/** A call's name, written `a.name`, `a['name']` or ``a[`name`]``, and what it is called on. */
 function member(node: ts.Expression): { name: string; target: ts.Expression } | undefined {
   if (ts.isPropertyAccessExpression(node)) return { name: node.name.text, target: node.expression };
   if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
@@ -32,7 +34,12 @@ function member(node: ts.Expression): { name: string; target: ts.Expression } | 
   return undefined;
 }
 
-const named = (node: ts.Expression, name: string) => ts.isIdentifier(node) && node.text === name;
+/** `name` itself, or a member by that name (`globalThis.Math`). */
+const named = (node: ts.Expression, name: string) =>
+  (ts.isIdentifier(node) && node.text === name) || member(node)?.name === name;
+
+/** Every name a spread may not be passed to through `call`, `apply` or `bind`, on any object. */
+const NAMES = /^(push|unshift|splice|concat|min|max|fromCharCode|fromCodePoint|of)$/;
 
 /** Whether a call by this name, on this, passes a spread's items as its arguments. */
 function spreads(name: string, target: ts.Expression): boolean {
@@ -50,22 +57,30 @@ const long = (argument: ts.Expression) =>
 
 /** The calls of a file that the lint's selectors find (eslint.config.js's `LONG_SPREAD_RULES`):
  * a spread of a long array into `push`, `unshift`, `splice`, `concat`, `Math.min` or `Math.max`,
- * `String.fromCharCode` or `fromCodePoint`, `Array.of` or `new Array`, any spelling of them, and the
+ * `String.fromCharCode` or `fromCodePoint`, `Array.of` or `new Array`, any spelling of them, a
+ * `min`, `max`, `fromCharCode` or `fromCodePoint` called bare, through `call` or `bind`, and the
  * same by `apply` or `Reflect.apply`. */
 function spreadsIn(file: string): number {
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(join(ROOT, file), 'utf8'),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  return spreadsInText(file, readFileSync(join(ROOT, file), 'utf8'));
+}
+
+function spreadsInText(file: string, text: string): number {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   let count = 0;
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const call = member(node.expression);
       if (call && spreads(call.name, call.target)) count += node.arguments.filter(long).length;
+      if (
+        ts.isIdentifier(node.expression) &&
+        /^(min|max|fromCharCode|fromCodePoint)$/.test(node.expression.text)
+      ) {
+        count += node.arguments.filter(long).length;
+      }
+      const through = call && /^(call|bind)$/.test(call.name) ? member(call.target) : undefined;
+      if (through && NAMES.test(through.name)) count += node.arguments.filter(long).length;
       const applied = call?.name === 'apply' ? member(call.target) : undefined;
-      if (applied && spreads(applied.name, applied.target)) count++;
+      if (applied && NAMES.test(applied.name)) count++;
       if (call && named(call.target, 'Reflect') && /^(apply|construct)$/.test(call.name)) count++;
     }
     if (ts.isNewExpression(node) && named(node.expression, 'Array')) {
@@ -76,6 +91,65 @@ function spreadsIn(file: string): number {
   visit(source);
   return count;
 }
+
+/** What the lint says of `code`, by its rules for long spreads alone. */
+function linted(code: string): number {
+  const linter = new Linter({ configType: 'flat' });
+  return linter
+    .verify(
+      code,
+      [
+        {
+          files: ['**/*.ts'],
+          languageOptions: { parser: tseslint.parser },
+          rules: { 'no-restricted-syntax': ['error', ...LONG_SPREAD_RULES] },
+        },
+      ],
+      'sample.ts',
+    )
+    .filter((message) => message.ruleId === 'no-restricted-syntax').length;
+}
+
+describe('the lint for long spreads (#2258)', () => {
+  /** Each spelling, with how many spreads of a long array it passes. */
+  const SAMPLES: [string, number][] = [
+    ['a.push(...xs);', 1],
+    ["a['push'](...xs);", 1],
+    ['a[`push`](...xs);', 1],
+    ['a.push(...[...xs]);', 1],
+    ['a.splice(0, 1, ...xs);', 1],
+    ['a.concat(...xs, ...ys);', 2],
+    ['Math.max(...xs);', 1],
+    ["Math['min'](...xs);", 1],
+    ['Math[`max`](...xs);', 1],
+    ['globalThis.Math.max(...xs);', 1],
+    ['const { max } = Math; max(...xs);', 1],
+    ['String.fromCharCode(...xs);', 1],
+    ['fromCodePoint(...xs);', 1],
+    ['new Array(...xs);', 1],
+    ['Array.of(...xs);', 1],
+    ['Array.prototype.push.call(a, ...xs);', 1],
+    ['Math.max.call(null, ...xs);', 1],
+    ['Math.max.bind(null, ...xs);', 1],
+    ['Math.max.apply(null, xs);', 1],
+    ['other.min.apply(null, xs);', 1],
+    ['a.push.apply(a, xs);', 1],
+    ['Reflect.apply(Math.max, null, xs);', 1],
+    // Bounded: a literal that spreads nothing, and calls that take no spread.
+    ['a.push(...[1, 2]);', 0],
+    ['Math.max(a, b);', 0],
+    ['f(...xs);', 0],
+    ['other.call(a, ...xs);', 0],
+  ];
+
+  it('finds each spelling, and lets a bounded one be', () => {
+    for (const [code, count] of SAMPLES) expect(linted(code), code).toBe(count);
+  });
+
+  it('counts as the lint does, so that the list below holds what the lint lets through', () => {
+    for (const [code, count] of SAMPLES) expect(spreadsInText('sample.ts', code), code).toBe(count);
+  });
+});
 
 describe('the files still let spread long arrays', () => {
   it('only shrink: no file added, no count raised', () => {

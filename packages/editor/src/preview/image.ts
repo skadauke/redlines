@@ -708,9 +708,50 @@ const MARKER = new RegExp(
 export function aloneInItsLine(state: EditorState, node: { from: number; to: number }): boolean {
   const line = state.doc.lineAt(node.from);
   if (node.to > line.to) return false;
-  const around = state.sliceDoc(line.from, node.from) + state.sliceDoc(node.to, line.to);
+  // A list item's marker, its task box, and a quote's `>` in front of it are the line's container,
+  // not words: a picture that is all of an item's line is on a line of its own (#2332). They are
+  // only where the block that holds it (a paragraph, or the tag it is written as) starts on this
+  // line after nothing but them: a line that reads `2. ` inside a paragraph (which a `2.` can't
+  // interrupt) is the paragraph's words.
+  let from = line.from;
+  const block = blockAt(state, node.from);
+  if (
+    block !== null &&
+    block.from > line.from &&
+    block.from <= node.from &&
+    CONTAINER_PREFIX.test(state.sliceDoc(line.from, block.from))
+  ) {
+    from = block.from;
+    // (a task's box, at the start of its item's block)
+    if (block.inItem) {
+      const box = /^\[[ xX]\](?=[ \t])/.exec(state.sliceDoc(from, node.from));
+      if (box) from += box[0].length;
+    }
+  }
+  const around = state.sliceDoc(from, node.from) + state.sliceDoc(node.to, line.to);
   return around.replace(MARKER, '').trim() === '';
 }
+
+/** The block that holds `at` in a list item, a quote or the document: where it starts, and whether
+ * it is an item's. Null where none holds it. */
+function blockAt(state: EditorState, at: number): { from: number; inItem: boolean } | null {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(at, 1);
+    node;
+    node = node.parent
+  ) {
+    const parent = node.parent?.name;
+    if (parent === 'ListItem' || parent === 'Blockquote' || parent === 'Document') {
+      return { from: node.from, inItem: parent === 'ListItem' };
+    }
+  }
+  return null;
+}
+
+/** The containers a line starts with, and nothing else: quotes' `>`, list items' bullets or
+ * numbers, a task's box. */
+const CONTAINER_PREFIX =
+  /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?))*[ \t]*$/;
 
 /**
  * Where an image is drawn in its line (#1866): where its `align` says, and at the left with none,
