@@ -10,8 +10,14 @@ declare global {
   interface Window {
     /** The development page's stand-in for the files (`DevImages` in `src/host.ts`). */
     __redlinesImages?: { opened: string[]; replace(path: string, blob: Blob): void };
-    /** Each picture drawn, as it was when it was put in the page: its width and height. */
-    __drawnPictures?: { src: string; width: string | null; height: string | null }[];
+    /** Each picture drawn, as it was when it was put in the page: its width and height, and whether
+     * it had loaded already (one loaded ahead of its line, #2330, which knows its own size). */
+    __drawnPictures?: {
+      src: string;
+      width: string | null;
+      height: string | null;
+      loaded: boolean;
+    }[];
   }
 }
 
@@ -64,6 +70,7 @@ async function pictures(page: Page): Promise<void> {
               src: img.alt,
               width: img.getAttribute('width'),
               height: img.getAttribute('height'),
+              loaded: img.complete && img.naturalWidth > 0,
             });
           }
         }
@@ -147,9 +154,13 @@ test.describe('pictures keep their boxes @blocks', () => {
     }
     const drawn = await j.page.evaluate(() => window.__drawnPictures!);
     expect(drawn.length, 'pictures were drawn').toBeGreaterThan(3);
+    // A picture loaded ahead of its line (#2330) is put in the page with its pixels, and has its
+    // box from them: the size isn't written on it (`reserveSize` leaves a loaded image as it is).
     expect(
-      drawn.filter((picture) => picture.width === null || picture.height === null),
-      'every picture has its width and height when it is put in the page',
+      drawn.filter(
+        (picture) => !picture.loaded && (picture.width === null || picture.height === null),
+      ),
+      'every picture has its width and height, or its pixels, when it is put in the page',
     ).toEqual([]);
     expect(moves, 'the top line stays put as pictures come into view').toEqual([]);
   });
