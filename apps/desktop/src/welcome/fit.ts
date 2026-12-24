@@ -19,6 +19,8 @@ export function naturalBottom(card: HTMLElement): number {
 export function forwardKeys(doc: Document): void {
   doc.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' && event.key !== 'Tab') return;
+    // The card took it already: a screen it drew in its place is not to take it again (#2351).
+    if (event.defaultPrevented) return;
     const backdrop = doc.querySelector('.rl-sheet-backdrop');
     if (!backdrop || (event.target instanceof Node && backdrop.contains(event.target))) return;
     const again = new KeyboardEvent('keydown', {
