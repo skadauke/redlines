@@ -8,15 +8,14 @@
 // it, keep the old path too (#2551's review).
 
 import { describe, expect, it } from 'vitest';
-import { runScript } from './script.ts';
+import { runScript, type Step } from './script.ts';
 
 const AT = 'at: 2026-10-31T09:30Z';
 const MARK = `marks:\n  cq29: {by: bo, ${AT}}\n`;
 const ledger = `\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\n${MARK}-->\n`;
 const bodyOf = (text: string) => text.split(/\r?\n\r?\n<!-- redlines/)[0]!;
 
-type Key = string | { type: string };
-function press(doc: string, tc: boolean, keys: Key[] = ['Enter']) {
+function press(doc: string, tc: boolean, keys: Step[] = ['Enter']) {
   return runScript({ name: 'Return', doc, keys, tc, expect: {} }, { light: true });
 }
 const enter = (doc: string, tc: boolean) => press(doc, tc);
