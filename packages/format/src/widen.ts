@@ -2242,12 +2242,49 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
  * otherwise than its newest view (a tight list made loose by the block, #2291). Only these are read
  * for it (`readsOtherAtBoundary`).
  */
+/** Whether Return at an item's text start goes in front of another person's opener there, and the
+ * reads that let it (#2406); off only in a test that compares with the writes before it. */
+let beforeTheirs = true;
+
+/** Whether `withoutBeforeTheirs` is not running. */
+export function itemStartBeforeTheirs(): boolean {
+  return beforeTheirs;
+}
+
+/** `run` as the writer wrote before #2406. */
+export function withoutBeforeTheirs<T>(run: () => T): T {
+  const was = beforeTheirs;
+  beforeTheirs = false;
+  try {
+    return run();
+  } finally {
+    beforeTheirs = was;
+  }
+}
+
+/** An item's line with nothing after its prefix but a pending change's opener and its carrier. Not
+ * a task's: the new item's box with nothing after it is text to micromark, and a box where the
+ * split follows it, so that line reads otherwise whichever side of the opener the caret is
+ * (#2500). */
+const OPENER_ALONE_ON_ITEM =
+  /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+<!--(?:ins|del|sub) [^]*?-->\r?\n$/;
+
 export function breakAfterLineIndent(text: string, edits: readonly TextChange[]): boolean {
   return edits.some((edit) => {
     // Only a typed break: a replacement whose new text holds a break (a picture sized as one edit,
     // with its parting) is written as it was, whose fine write reads as its newest view.
     if (edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return false;
-    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    const start = lineStart(text, edit.from);
+    const before = text.slice(start, edit.from).replace(/<!--[^]*?-->/g, '');
+    // The indentation after the carrier of another person's opener alone on an item's line, as the
+    // format writes a change typed at an item's text start: the split goes in front of the opener,
+    // as from the caret on its other side (#2406), and is alone on no line.
+    if (
+      beforeTheirs &&
+      start > 0 &&
+      OPENER_ALONE_ON_ITEM.test(text.slice(lineStart(text, start - 1), start))
+    )
+      return false;
     // (a quote's `>` and the one space that goes with it are its marker, not indentation)
     return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
   });
@@ -2353,6 +2390,9 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
  * micromark's reading of the file as written: it reads alike as written, and not after the break
  * is decided.
  */
+/** A Return that types a new item whose bullet is a `*`: a line break, the container, the bullet. */
+const NEW_ITEM_STAR = /^\r?\n[ \t>]*\*(?=[ \t]+$)/;
+
 export function delimiterBesideBreak(text: string, edits: readonly TextChange[]): boolean {
   const DELIMITER = /[*_~]/;
   return edits.some((edit) => {
@@ -2363,9 +2403,10 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
     if (!beside) return false;
     const around = `${before.replace(/<!--[^]*?-->/g, '').slice(-1)}${after.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
     // A list's bullet `*` that the edit deletes is no delimiter (#1961); one beside it is (see
-    // `atDelimiter`).
+    // `atDelimiter`). Nor is the bullet of a new item that a Return types, white space after it
+    // (#2406: Return in front of another person's deletion at an item's text start).
     return (
-      DELIMITER.test(edit.insert) ||
+      DELIMITER.test(beforeTheirs ? edit.insert.replace(NEW_ITEM_STAR, '') : edit.insert) ||
       DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );

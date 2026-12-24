@@ -146,6 +146,7 @@ import {
   theirChange,
 } from './code-edit.ts';
 import { widenedAtOnce, widenedEdits } from './edits-widen.ts';
+export { withoutBeforeTheirs } from './widen.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -163,6 +164,7 @@ import {
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
+  itemStartBeforeTheirs,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -550,8 +552,14 @@ function pastMarkers(plan: Plan, position: number): number {
  * item stays outside the range and the opener follows the new item's bullet, where it starts no
  * line. Undefined for any other break, which goes past the markers.
  */
+/** A new item's break: a line break, the containers' prefix and an item's marker (and box). */
+const NEW_ITEM_BREAK = /\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/** A line's start that is an item's prefix alone, up to its text. */
+const ITEM_PREFIX_ALONE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
 function beforeRangeOpener(plan: Plan, position: number, trail: string): number | undefined {
-  if (!/\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(trail)) return undefined;
+  if (!NEW_ITEM_BREAK.test(trail)) return undefined;
   let at = position;
   for (let step = 0; step < plan.markers.length; step++) {
     const marker = plan.markers.find((m) => m.from === at && m.role !== 'ledger');
@@ -584,21 +592,6 @@ function beforeRangeOpener(plan: Plan, position: number, trail: string): number 
   return undefined;
 }
 
-/** Whether a new item's break goes in front of another person's opener (#2406); off only in a test
- * that compares with the writes before it. */
-let beforeTheirs = true;
-
-/** `run` as the writer wrote before #2406. */
-export function withoutBeforeTheirs<T>(run: () => T): T {
-  const was = beforeTheirs;
-  beforeTheirs = false;
-  try {
-    return run();
-  } finally {
-    beforeTheirs = was;
-  }
-}
-
 /**
  * Where a new item's line break goes at the start of an item's text that begins with another
  * person's insertion, deletion or substitution (#2406): in front of its opener, which then follows
@@ -608,32 +601,37 @@ export function withoutBeforeTheirs<T>(run: () => T): T {
  * eye. Undefined anywhere else.
  */
 function beforeTheirsAtItemStart(plan: Plan, position: number, trail: string): number | undefined {
-  if (!beforeTheirs) return undefined;
-  if (!/\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(trail)) return undefined;
-  const theirs = (m: MarkerRange) =>
+  if (!itemStartBeforeTheirs()) return undefined;
+  if (!NEW_ITEM_BREAK.test(trail)) return undefined;
+  // Their opener at the text's start: on the item's line with its text (an insertion or a
+  // substitution closing on that line, or a deletion, whose text is in it), or alone on the line
+  // with a carrier, the text on the next line, as the format writes a change typed there.
+  const segmentOf = (m: MarkerRange) =>
     m.role === 'open' &&
     (m.mark?.kind === 'ins' || m.mark?.kind === 'del' || m.mark?.kind === 'sub') &&
-    m.mark.entry.by !== plan.ctx.author.handle &&
-    // (a deletion is its opener alone, its text in it; an insertion or a substitution closes on the
-    // same line)
-    m.mark.segments.some(
-      (segment) =>
-        segment.open.from === m.from &&
-        !segment.carrier &&
-        (m.mark?.kind === 'del' || segment.close !== undefined),
-    ) &&
-    !plan.text.slice(m.from, m.to).includes('\n');
-  // Back over their openers that end at the caret, then forward over those that start there.
+    m.mark.entry.by !== plan.ctx.author.handle
+      ? m.mark.segments.find(
+          (segment) =>
+            segment.open.from === m.from &&
+            // (A marker's range takes its carrier in: a line break only there.)
+            (segment.carrier
+              ? segment.carrier.to === m.to
+              : !plan.text.slice(m.from, m.to).includes('\n') &&
+                (m.mark?.kind === 'del' || segment.close !== undefined)),
+        )
+      : undefined;
+  // Back over their openers that end at the caret (with the carrier, where they have one), then
+  // forward over those that start there.
   let start = position;
   for (let step = 0; step < plan.markers.length; step++) {
-    const marker = plan.markers.find((m) => m.to === start && theirs(m));
+    const marker = plan.markers.find((m) => m.to === start && segmentOf(m) !== undefined);
     if (!marker) break;
     start = marker.from;
   }
-  const first = plan.markers.find((m) => m.from === start && theirs(m));
+  const first = plan.markers.find((m) => m.from === start && segmentOf(m) !== undefined);
   if (!first) return undefined;
   const line = plan.text.slice(lineStart(plan.text, start), start);
-  return /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(line) ? start : undefined;
+  return ITEM_PREFIX_ALONE.test(line) ? start : undefined;
 }
 
 /** The place for breaks that are typed with no text: after the markers that stand there, so that

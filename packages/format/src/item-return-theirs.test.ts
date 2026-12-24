@@ -1,87 +1,113 @@
 // Return at the start of an item's text that begins with another person's pending change, Track
-// Changes on (#2406). The split went past their opener, inside their insertion, and rejecting the
-// author's changes no longer gave the file back. It stands in front of the opener now, which
-// follows the new item's bullet: their change stays whole, and theirs. A deletion there, one
-// marker with its text in it, goes down with the item's text too: behind it, rejecting the split
-// left a line break in the item.
+// Changes on (#2406). Bo's change there is written as the format writes what he types at an
+// item's start: its opener alone on the item's line, with a carrier, the text on the next line
+// (`- <!--ins k3x9-->⏎  Z<!--/k3x9-->bb cc`). Ada's split went past the opener and its carrier,
+// inside Bo's change, and rejecting her changes no longer gave the file back. It stands in front of
+// the opener now, from the caret on either side of it: the opener follows the new item's bullet,
+// where it starts no line, and Bo’s change stays whole and theirs.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { rejectAll } from './decide.ts';
-import { expectSound } from './oracle.ts';
+import { acceptAll, rejectAll } from './decide.ts';
+import { expectSound, readAs, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
-import { trackedEdits } from './track.ts';
+import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
+import { TAKES_IN } from './takes-in.ts';
+import { trackedEdits, withoutBeforeTheirs } from './track.ts';
+import { untrackedEdit } from './untracked.ts';
+import { newestView } from './views.ts';
 
-const MARKS: [string, string][] = [
-  ['an insertion', '<!--ins k3x9-->Z<!--/k3x9-->'],
-  ['a substitution', '<!--sub k3x9 old="Y"-->Z<!--/k3x9-->'],
+/** What Bo does at the text's start of `Ybb cc`: [kind, from, to, insert]. */
+const BO: [string, number, number, string][] = [
+  ['an insertion', 0, 0, 'Z'],
+  ['a deletion', 0, 1, ''],
+  ['a substitution', 0, 1, 'Z'],
 ];
-const LISTS: [string, string][] = [
-  ['a task', '- [ ] '],
-  ['a bullet', '- '],
-  ['a plus', '+ '],
-  ['a number', '1. '],
-  ['a quoted bullet', '> - '],
-  ['a nested bullet', '  - '],
+/** [list, the item above, the item's bullet, the item below] */
+const LISTS: [string, string, string, string][] = [
+  ['a bullet', '- aa\n', '- ', '- dd\n'],
+  ['a star', '* aa\n', '* ', '* dd\n'],
+  ['a number', '1. aa\n', '2. ', '3. dd\n'],
+  ['a number with a parenthesis', '1) aa\n', '2) ', '3) dd\n'],
+  ['a task', '- [ ] aa\n', '- [ ] ', '- [ ] dd\n'],
+  ['a done task', '- [x] aa\n', '- [x] ', '- [x] dd\n'],
+  ['a quoted bullet', '> - aa\n', '> - ', '> - dd\n'],
+  ['a nested bullet', '- top\n  - aa\n', '  - ', '  - dd\n'],
+  ['a loose list', '- aa\n\n', '- ', '\n- dd\n'],
 ];
+
+function written(doc: string, from: number, to: number, insert: string, who = ada, id = 'm2bd') {
+  return applyChanges(doc, trackedEdits(doc, [{ from, to, insert }], context(who, [id])).changes);
+}
 
 describe('Return at the start of an item whose text begins with another person’s change (#2406)', () => {
-  for (const [list, bullet] of LISTS) {
-    for (const [kind, mark] of MARKS) {
-      const head = list === 'a nested bullet' ? '- top\n' : '';
-      const first = bullet.replace(/^(\s*>?\s*)1\./, '$11.');
-      const body = `${head}${first}aa\n${bullet}${mark}bb cc\n`;
-      const doc = file(body, { k3x9: 'bo' });
-      const opener = doc.indexOf('<!--', doc.indexOf('aa'));
-      for (const [side, at] of [
-        ['in front of the opener', opener],
-        ['behind it', doc.indexOf('-->', opener) + 3],
-      ] as const) {
-        it(`${list}, ${kind}, the caret ${side}`, () => {
-          const typed = `\n${bullet.replace(/^\s*(?:>\s*)?/, '').replace(/^\s+/, '')}`;
-          const prefix = bullet.slice(0, bullet.length - bullet.trimStart().length);
-          const quote = bullet.startsWith('>') ? '> ' : '';
-          const insert = `\n${quote}${prefix}${typed.slice(1)}`;
-          const { changes } = trackedEdits(
-            doc,
-            [{ from: at, to: at, insert }],
-            context(ada, ['m2bd']),
-          );
-          const after = applyChanges(doc, changes);
-          // Their change is whole, and theirs.
-          expect(parse(after).marks.map((m) => m.id)).toContain('k3x9');
-          expect(after).toContain(`${mark}bb cc`);
-          expect(after).toMatch(/<!--split m2bd-->\n/);
-          // Rejecting the author's changes gives the file back.
-          const back = applyChanges(
-            after,
-            rejectAll(after, (m) => m.entry.by === 'ada'),
-          );
-          expect(bodyOf(back)).toBe(bodyOf(doc));
-          expectSound(`${list}, ${kind}, ${side}`, after);
-        });
+  for (const eol of ['LF', 'CRLF'] as const)
+    for (const [list, above, bullet, below] of LISTS)
+      for (const [kind, from, to, insert] of BO) {
+        const conv = (s: string) => (eol === 'LF' ? s : s.replaceAll('\n', '\r\n'));
+        const plain = file(conv(`${above}${bullet}Ybb cc\n${below}`), {});
+        const textAt = plain.indexOf('Ybb');
+        // Bo's change, as the format writes it.
+        const doc = written(plain, textAt + from, textAt + to, insert, bo, 'k3x9');
+        const opener = doc.indexOf('<!--', doc.indexOf(conv(`\n${bullet}`).trimEnd()) + 1);
+        const visible = /<!--[^]*?-->(?:\r?\n[ \t>]*)?/y;
+        visible.lastIndex = opener;
+        visible.exec(doc);
+        const quote = bullet.startsWith('>') ? '> ' : '';
+        const typed = `\n${quote}${bullet.slice(quote.length).trimStart()}`;
+        const nested = bullet.length - bullet.trimStart().length;
+        const insertBreak = conv(`\n${quote}${' '.repeat(nested)}${typed.slice(1 + quote.length)}`);
+        for (const [side, at] of [
+          ['in front of the opener', opener],
+          ['at the text’s visible start', visible.lastIndex],
+        ] as const) {
+          const label = `${list}, Bo’s ${kind}, ${eol}, the caret ${side}`;
+          it(label, () => {
+            expect(readsAsNewest(doc), 'the start file').toBe(true);
+            // A task's caret behind the carrier is asked about as before: the new item's box with
+            // nothing after it reads otherwise than in the newest view (#2500).
+            if (bullet.includes('[') && at !== opener) {
+              expect(() => written(doc, at, at, insertBreak)).toThrow(TAKES_IN);
+              expect(() => withoutBeforeTheirs(() => written(doc, at, at, insertBreak))).toThrow(
+                TAKES_IN,
+              );
+              return;
+            }
+            const after = written(doc, at, at, insertBreak);
+            // The split stands in front of Bo's opener, which follows the new item's bullet.
+            expect(after).toContain(`<!--split m2bd-->${conv('\n')}`);
+            expect(after.indexOf('<!--split m2bd-->')).toBeLessThan(after.indexOf('k3x9'));
+            // Bo's change is whole and theirs: a mark of the file, in no old text of Ada's.
+            expect(parse(after).marks.map((m) => `${m.id} ${m.entry.by}`)).toContain('k3x9 bo');
+            expect(after).not.toContain('<!-\\-');
+            // Rejecting Ada's changes gives the file back; accepting them reads as the key with
+            // Track Changes off.
+            const back = applyChanges(
+              after,
+              rejectAll(after, (m) => m.entry.by === 'ada'),
+            );
+            expect(bodyOf(back)).toBe(bodyOf(doc));
+            const kept = applyChanges(
+              after,
+              acceptAll(after, (m) => m.entry.by === 'ada'),
+            );
+            const off = applyChanges(
+              doc,
+              untrackedEdit(doc, { from: at, to: at, insert: insertBreak }, {}),
+            );
+            expect(readAs(newestView(kept).text)).toBe(readAs(newestView(off).text));
+            expectSound(label, after);
+          });
+        }
       }
-    }
-  }
 });
 
-describe('Return behind another person’s deletion at the start of an item’s text', () => {
-  it('takes their deletion down with the text, whole and theirs', () => {
-    const doc = file('- aa\n- <!--del k3x9 Z-->bb cc\n', { k3x9: 'bo' });
-    const at = doc.indexOf('-->', doc.indexOf('<!--del')) + 3;
-    const { changes } = trackedEdits(
-      doc,
-      [{ from: at, to: at, insert: '\n- ' }],
-      context(ada, ['m2bd']),
+describe('Return at the start of an item with no other person’s change there', () => {
+  it('writes as before', () => {
+    const doc = file('- aa\n- bb <!--ins k3x9-->Z<!--/k3x9--> cc\n- dd\n', { k3x9: 'bo' });
+    const at = doc.indexOf('bb');
+    expect(written(doc, at, at, '\n- ')).toBe(
+      withoutBeforeTheirs(() => written(doc, at, at, '\n- ')),
     );
-    const after = applyChanges(doc, changes);
-    expect(after).toContain('- <!--split m2bd-->\n- <!--del k3x9 Z-->bb cc');
-    const back = applyChanges(
-      after,
-      rejectAll(after, (m) => m.entry.by === 'ada'),
-    );
-    expect(bodyOf(back)).toBe(bodyOf(doc));
-    expectSound('a deletion', after);
   });
 });

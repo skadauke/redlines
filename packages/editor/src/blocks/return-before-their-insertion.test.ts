@@ -44,6 +44,10 @@ const shapes = [
   '- [x] aa⏎- [x] ‸<ins>Z</ins>bb cc',
   '> - [ ] aa⏎> - [ ] ‸<ins>Z</ins>bb cc',
   '- pp⏎  - [ ] aa⏎  - [ ] ‸<ins>Z</ins>bb cc',
+  // Their change on a line of its own: the opener, then its carrier, then the text (#2406, I1).
+  '- aa⏎- <ins>⏎  ‸Z</ins>bb cc⏎- dd',
+  '- aa⏎- <sub Y>⏎  ‸Z</sub>bb cc⏎- dd',
+  '- aa⏎- <del Y>⏎  ‸bb cc⏎- dd',
 ];
 
 describe("Return before another person's insertion at the start of an item's text (#2406)", () => {

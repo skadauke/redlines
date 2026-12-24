@@ -1,31 +1,45 @@
-// A differential of #2406 against the writes before it (`withoutBeforeTheirs`): random lists with
-// another person's pending marks at the start of items' text and elsewhere, and Ada's Return
-// (a new item's break, as the editor sends it) at random places in the items, Track Changes on.
-// Each write is sound (every mark of Bo's is a mark of the file still, unescaped; rejecting Ada's
-// changes gives the file back; and where the file read alike in every order, it still does),
-// wrong, or refused. A write sound before is sound now, and none is refused now that was written.
+// A differential of #2406 against the writes before it (`withoutBeforeTheirs`): random lists (`-`,
+// `*`, `+`, `1.`, `1)`, numbers that change width, tasks open and done, quoted and nested lists,
+// loose ones, items with a continuation paragraph or a sublist, LF and CRLF) in which Bo, Cy and
+// Ada have typed, deleted and replaced text at items' starts and elsewhere, as the format writes it
+// (an opener alone on its line at a text's start, with a carrier), and Cy has commented on a word.
+// Ada's Return (a new item's break, as the editor sends it) goes at random places in any item,
+// Track Changes on. A start file that doesn't read as its newest view is drawn again. Each write is
+// sound (every other person's mark is a mark of the file still, unescaped; rejecting Ada's changes
+// gives the file back; accepting them reads as the key with Track Changes off; and where the file
+// read alike in every order, it still does), wrong, or refused. A write sound before is sound now,
+// and none is refused now that was written.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { rejectAll } from './decide.ts';
+import { acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
-import { readAs } from './oracle.ts';
+import { readAs, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
-import { ada, bodyOf, context, everyOrder, exactly, file } from './test-helpers.ts';
+import { ada, bo, bodyOf, context, everyOrder, exactly, file, thread } from './test-helpers.ts';
 import { trackedEdits, withoutBeforeTheirs } from './track.ts';
+import { untrackedEdit } from './untracked.ts';
 import { newestView } from './views.ts';
 
 type Verdict = 'sound' | 'wrong' | 'refused';
 
-const BULLETS = ['- ', '* ', '+ ', '1. ', '- [ ] ', '> - ', '  - '];
-const BO: ((w: string, id: string) => string)[] = [
-  (w: string, id: string) => `<!--ins ${id}-->${w}<!--/${id}--> text`,
-  (w: string, id: string) => `<!--sub ${id} old="was"-->${w}<!--/${id}--> text`,
-  (w: string, id: string) => `<!--del ${id} gone -->${w} text`,
-  (w: string, id: string) => `${w} <!--ins ${id}-->more<!--/${id}--> text`,
-  (w: string) => `${w} text`,
+const BULLETS = [
+  '- ',
+  '* ',
+  '+ ',
+  '1. ',
+  '1) ',
+  '9. ',
+  '- [ ] ',
+  '- [x] ',
+  '* [ ] ',
+  '> - ',
+  '  - ',
 ];
+
+/** The bullet of the `i`th item: a number counts up, from 9 to 10 and on. */
+const bulletAt = (bullet: string, i: number) => bullet.replace(/\d+/, (n) => String(Number(n) + i));
 
 function readsAlike(text: string): boolean {
   if (readAs(bodyOf(text)) !== readAs(newestView(text).text)) return false;
@@ -40,6 +54,12 @@ function readsAlike(text: string): boolean {
 }
 
 function verdict(doc: string, at: number, insert: string, seed: number): Verdict {
+  // Ada's own marks in the start file are hers before the key: decided with Bo's, not with hers.
+  const ownBefore = new Set(
+    parse(doc)
+      .marks.filter((mark) => mark.entry.by === 'ada')
+      .map((mark) => mark.id),
+  );
   let after: string;
   try {
     const { changes } = trackedEdits(
@@ -57,15 +77,24 @@ function verdict(doc: string, at: number, insert: string, seed: number): Verdict
     if (!(error instanceof EditError)) throw error;
     return 'refused';
   }
-  const ids = parse(doc).marks.map((mark) => mark.id);
+  const others = parse(doc)
+    .marks.filter((mark) => mark.entry.by !== 'ada')
+    .map((mark) => mark.id);
   const now = new Set(parse(after).marks.map((mark) => mark.id));
-  if (ids.some((id) => !now.has(id))) return 'wrong';
+  if (others.some((id) => !now.has(id))) return 'wrong';
+  if (/<!-\\-/.test(bodyOf(after)) && !/<!-\\-/.test(bodyOf(doc))) return 'wrong';
   try {
     const back = applyChanges(
       after,
-      rejectAll(after, (mark) => mark.entry.by === 'ada'),
+      rejectAll(after, (mark) => mark.entry.by === 'ada' && !ownBefore.has(mark.id)),
     );
-    if (bodyOf(back).replace(/\n+$/, '') !== bodyOf(doc).replace(/\n+$/, '')) return 'wrong';
+    if (bodyOf(back).replace(/\r?\n+$/, '') !== bodyOf(doc).replace(/\r?\n+$/, '')) return 'wrong';
+    const kept = applyChanges(
+      after,
+      acceptAll(after, (mark) => mark.entry.by === 'ada' && !ownBefore.has(mark.id)),
+    );
+    const off = applyChanges(doc, untrackedEdit(doc, { from: at, to: at, insert }, {}));
+    if (readAs(newestView(kept).text) !== readAs(newestView(off).text)) return 'wrong';
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     return 'wrong';
@@ -81,40 +110,80 @@ describe('Return at an item’s text beside another person’s marks (#2406), ag
     () => {
       const random = seeded(2406);
       const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!;
-      const counts = { before: {} as Record<string, number>, now: {} as Record<string, number> };
+      const counts = {
+        before: {} as Record<string, number>,
+        now: {} as Record<string, number>,
+        skipped: 0,
+      };
       const failures: string[] = [];
       for (let n = 0; n < draws; n++) {
         const bullet = pick(BULLETS);
         const head = bullet.startsWith('  ') ? '- top\n' : '';
-        const items = 2 + Math.floor(random() * 2);
-        const lines = Array.from(
-          { length: items },
-          (_, i) => `${bullet}${pick(BO)(`w${i}`, `b7c${i}`)}`,
-        );
-        const doc = file(
-          `${head}${lines.join(random() < 0.3 ? `\n${bullet.startsWith('>') ? '>' : ''}\n` : '\n')}\n`,
-          {
-            b7c0: 'bo',
-            b7c1: 'bo',
-            b7c2: 'bo',
-          },
-        );
-        // A place in an item's line past its bullet: its text's start, either side of a marker, or
-        // inside the text.
-        // An item's line after the first (not the parent's, nor a blank line).
-        const starts = [...doc.matchAll(/^.*$/gm)].filter((m) => m[0].startsWith(bullet));
-        const chosen = starts[1 + Math.floor(random() * (starts.length - 1))]!;
-        const lineAt = chosen.index;
-        const text = chosen[0];
-        const after = lineAt + bullet.length;
-        const choices = [
-          after,
-          after + (text.slice(bullet.length).match(/^<!--[^]*?-->/)?.[0].length ?? 0),
-          after + 2,
-        ];
-        const at = pick(choices);
         const quote = bullet.startsWith('>') ? '> ' : '';
-        const insert = `\n${quote}${bullet.replace(/^> /, '')}`;
+        const cont = quote + ' '.repeat(bullet.length - quote.length);
+        const items = 2 + Math.floor(random() * 3);
+        const loose = random() < 0.3;
+        const lines = Array.from({ length: items }, (_, i) => {
+          let item = `${bulletAt(bullet, i)}w${i}a w${i}b text`;
+          const more = random();
+          if (more < 0.15) item += `\n${cont}\n${cont}more ${i}`;
+          else if (more < 0.3) item += `\n${cont}- sub ${i}`;
+          return item;
+        });
+        const join = loose ? `\n${quote.trimEnd()}\n` : '\n';
+        const crlf = random() < 0.3;
+        const conv = (t: string) => (crlf ? t.replaceAll('\n', '\r\n') : t);
+        let body = conv(`${head}${lines.join(join)}\n`);
+        // A comment of Cy's on a word, now and then (its thread in the ledger only then).
+        const word = random() < 0.3 ? body.indexOf(`w${Math.floor(random() * items)}b`) : -1;
+        if (word >= 0)
+          body = `${body.slice(0, word)}<!--cmt c4c4-->${body.slice(word, word + 3)}<!--/c4c4-->${body.slice(word + 3)}`;
+        let doc = file(body, {}, word >= 0 ? thread('c4c4', 'cy', 'A note.') : []);
+        // Changes typed by Bo, Cy and Ada, as the format writes them: at items' text starts and
+        // elsewhere.
+        const ids = [...'0123456789ab'].map((c) => `b7c${c}`);
+        for (let k = 0; k < 1 + Math.floor(random() * 3); k++) {
+          const who = pick([bo, bo, { handle: 'cy', name: 'Cy Diaz' }, ada]);
+          const i = Math.floor(random() * items);
+          const word = doc.indexOf(`w${i}${pick(['a', 'b'])}`);
+          if (word < 0) continue;
+          const [from, to, insert] = pick([
+            [word, word, 'Z'],
+            [word, word + 1, ''],
+            [word, word + 1, 'Y'],
+            [word + 1, word + 2, 'X'],
+          ] as const);
+          try {
+            doc = applyChanges(
+              doc,
+              trackedEdits(doc, [{ from, to, insert }], context(who, ids.splice(0, 4))).changes,
+            );
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+          }
+        }
+        if (parse(doc).warnings.length > 0 || !readsAsNewest(doc)) {
+          counts.skipped++;
+          continue;
+        }
+        // A place in an item: its text's start, either side of the markers there (and a carrier),
+        // or inside its text.
+        const starts = [...doc.matchAll(/^.*$/gm)].filter((m) =>
+          /^(?:[ \t>]*)(?:[-+*]|\d{1,9}[.)])[ \t]/.test(m[0]),
+        );
+        const chosen = pick(starts);
+        const prefix = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/.exec(
+          chosen[0],
+        )![0];
+        const textAt = chosen.index + prefix.length;
+        const past = /(?:<!--[^]*?-->)+(?:\r?\n[ \t>]*)?/y;
+        past.lastIndex = textAt;
+        const behind = past.exec(doc) ? past.lastIndex : textAt;
+        const at = pick([textAt, behind, behind + 1, behind + 2]);
+        const itemQuote = prefix.startsWith('>') ? '> ' : '';
+        const nested = prefix.length - prefix.replace(/^[ \t>]*/, '').length - itemQuote.length;
+        const marker = prefix.replace(/^[ \t>]*/, '');
+        const insert = conv(`\n${itemQuote}${' '.repeat(Math.max(0, nested))}${marker}`);
         const before = withoutBeforeTheirs(() => verdict(doc, at, insert, n));
         const now = verdict(doc, at, insert, n);
         counts.before[before] = (counts.before[before] ?? 0) + 1;
@@ -123,6 +192,8 @@ describe('Return at an item’s text beside another person’s marks (#2406), ag
         if (before === 'sound' && now !== 'sound')
           failures.push(`sound before, ${now} now: ${where}`);
         if (now === 'refused' && before !== 'refused') failures.push(`refused now: ${where}`);
+        if (now === 'wrong' && before !== 'wrong')
+          failures.push(`${before} before, wrong now: ${where}`);
       }
       console.log(`#2406 differential: ${JSON.stringify(counts)}`);
       expect(failures).toEqual([]);
