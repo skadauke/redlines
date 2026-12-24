@@ -1179,42 +1179,17 @@ function assertStackedAlone(
   done: readonly TextChange[],
 ): void {
   const heads = formats.flatMap((mark) =>
-    mark.segments.flatMap((segment) =>
-      stackedUndo(text, segment, opsOf(mark, segment))
-        ? [segment.carrier?.to ?? segment.open.to]
-        : [],
-    ),
+    mark.segments.filter((segment) => stackedUndo(text, segment, opsOf(mark, segment))),
   );
   if (heads.length === 0) return;
-  const starts = (read: Parsed) =>
-    read.warnings.filter((warning) => warning.code === 'line-start-marker').length;
-  const written = applyChanges(text, [...done]);
   const body = done.filter((change) => change.from < (parsed.ledgerRange?.from ?? text.length));
-  const after = parse(written);
-  // The openers right after each head, up to the first character that is no marker.
-  const stacked = new Set<string>();
-  for (const head of heads) {
-    for (let at = head; text.startsWith('<!--', at);) {
-      const mark = parsed.marks.find((m) => m.segments.some((s) => s.open.from === at));
-      if (!mark) break;
-      stacked.add(mark.id);
-      at = mark.segments.find((s) => s.open.from === at)!.open.to;
-    }
-  }
-  if (
-    !markersAlone(written, body) ||
-    starts(after) > starts(parsed) ||
-    after.warnings.some(
-      (warning) =>
-        warning.code === 'line-start-marker' && warning.id !== undefined && stacked.has(warning.id),
-    )
-  ) {
+  if (!markersAlone(applyChanges(text, [...done]), body)) {
     throw new EditError(STACKED, 'no-legal-placement');
   }
 }
 
-/** Whether each line of `text` that the changes (of the body, in order) wrote into, and whose text after its container
- * prefix starts with a marker, holds markers alone: no text after them on the line (§3.3). */
+/** Whether each line of `text` that the changes of the body wrote into, and whose text after its
+ * container prefix starts with a marker, holds markers alone: no text after them (§3.3). */
 function markersAlone(text: string, changes: readonly TextChange[]): boolean {
   let shift = 0;
   for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {

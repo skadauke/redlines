@@ -9,7 +9,7 @@ import { applyChanges } from './changes.ts';
 import { canReject, reject, rejectAll, rejectMarks, rejectReason } from './decide.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { file } from './test-helpers.ts';
+import { file, problemsOf } from './test-helpers.ts';
 import { trackedEdit } from './track.ts';
 
 const bo = { handle: 'bo', name: 'Bo Chen' };
@@ -41,7 +41,7 @@ function adasKind(
   eol: string,
 ): string {
   const parsed = parse(before);
-  const theirs = parsed.marks.find((mark) => mark.entry.by === 'bo')!;
+  const theirs = parsed.marks.find((mark) => mark.segments[0]?.carrier)!;
   const segment = theirs.segments[0]!;
   const carrier = segment.carrier!;
   const opener = before.slice(segment.open.from, segment.open.to);
@@ -59,6 +59,13 @@ function adasKind(
     `marks:${eol}`,
     `marks:${eol}  m7w2: {by: ada, at: 2026-12-21T10:00Z}${eol}`,
   );
+}
+
+/** Fails where a decision drops a ledger entry that the file had (#2598). */
+function keepsEntries(before: string, after: string) {
+  const was = new Set(problemsOf(parse(before)));
+  const lost = problemsOf(parse(after)).filter((p) => p.startsWith('missing-entry') && !was.has(p));
+  expect(lost).toEqual([]);
 }
 
 const bodyOf = (text: string) => text.slice(0, parse(text).ledgerRange?.from ?? text.length);
@@ -86,6 +93,7 @@ describe('rejecting a type change over another opener gives back the file as it 
             expect(canReject(parsed, ada)).toBe(true);
             expect(rejectReason(parsed, ada)).toBeUndefined();
             const rejected = applyChanges(text, reject(text, 'm7w2'));
+            keepsEntries(text, rejected);
             // Bo's opener alone on its line, as Bo wrote it: the bytes of the file before.
             expect(bodyOf(rejected)).toBe(bodyOf(before));
             expect(applyChanges(text, rejectMarks(text, ['m7w2']))).toBe(rejected);
@@ -100,18 +108,58 @@ describe('rejecting a type change over another opener gives back the file as it 
   }
 });
 
+describe("two openers after the block's", () => {
+  it('are both written back alone on their lines', () => {
+    for (const eol of ['\n', '\r\n']) {
+      const text = file(
+        'Above.\n\n- <!--fmt m7w2 was=p--><!--ins k3x9--><!--ins k3x8-->W<!--/k3x8-->Z<!--/k3x9-->a1 one.<!--/m7w2-->\n\nBelow.',
+        { k3x9: 'bo', k3x8: 'bo', m7w2: 'ada' },
+      ).replaceAll('\n', eol);
+      const rejected = applyChanges(text, reject(text, 'm7w2'));
+      // Each alone on its line before the paragraph, the paragraph's text after them.
+      expect(bodyOf(rejected)).toContain(
+        `<!--ins k3x9-->${eol}${eol}<!--ins k3x8-->${eol}${eol}W<!--/k3x8-->Z<!--/k3x9-->a1 one.`,
+      );
+      expect(parse(rejected).warnings).toEqual([]);
+      keepsEntries(text, rejected);
+      expectSound('two openers', text);
+    }
+  });
+});
+
+describe("another person's marks far from it keep their entries (#2598)", () => {
+  it('a block before and a block after', () => {
+    const before = bosFile('ins', false, '\n');
+    const far = before
+      .replace('Above.', 'First <!--ins k3x7-->far<!--/k3x7--> one.\n\nAbove.')
+      .replace('Below.', 'Below.\n\nLast <!--del k3x8 far--> two.')
+      .replace(
+        'marks:\n',
+        'marks:\n  k3x7: {by: bo, at: 2026-10-13T22:30Z}\n  k3x8: {by: bo, at: 2026-10-13T22:30Z}\n',
+      );
+    const text = adasKind(far, '- ', 'p', 'same', '\n');
+    const rejected = applyChanges(text, reject(text, 'm7w2'));
+    keepsEntries(text, rejected);
+    expect(bodyOf(rejected)).toBe(bodyOf(far));
+    for (const id of ['k3x7', 'k3x8']) {
+      expect(parse(rejected).marks.find((mark) => mark.id === id)?.entry.by).toBe('bo');
+    }
+    expectSound('far', text);
+  });
+});
+
 describe('rejecting it is still refused where the opener would start a line with text', () => {
   const INS = '<!--ins k3x9-->Z<!--/k3x9-->';
-  const marks = { k3x9: 'bo', k3y9: 'bo', m7w2: 'ada' };
+  const marks = { k3x9: 'bo', k3x8: 'bo', m7w2: 'ada' };
   const planted: [string, string][] = [
     // Bo's opener on the item's next line, at its text: the reject would leave it in front of text.
     ['the next line', `- <!--fmt m7w2 was=p-->\n  ${INS}a1 one three.<!--/m7w2-->`],
     // An item in an item: the opener would come onto the outer item's text.
     ['a nested item', `- top\n  - <!--fmt m7w2 was=p-->${INS}a1 one three.<!--/m7w2-->`],
-    // Two openers: the second would start the paragraph's line, with text after it.
+    // A numbered item in a numbered item.
     [
-      'two openers',
-      `- <!--fmt m7w2 was=p--><!--ins k3x9--><!--ins k3y9-->W<!--/k3y9-->Z<!--/k3x9-->a1 one three.<!--/m7w2-->`,
+      'a nested numbered item',
+      `1. top\n   1. <!--fmt m7w2 was=p-->${INS}a1 one three.<!--/m7w2-->`,
     ],
   ];
   for (const [name, form] of planted) {
