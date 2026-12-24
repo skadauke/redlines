@@ -384,7 +384,8 @@ The window, on the desktop:
   over the same selection made by hand writes. ⇧⌘A selects the whole document at once. Edit ›
   Select More (⌘A) and Select All (⇧⌘A) are the app's own items, and both are in the command
   palette; in a text field (a comment box, a reply box, the find bar, a field of Preferences)
-  either selects the field's text and keeps the focus there. In a
+  either selects the field's text and keeps the focus there; with a button, a checkbox, a radio
+  button or a list in front, outside the document, neither does anything (#2193). In a
   Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
 - **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
