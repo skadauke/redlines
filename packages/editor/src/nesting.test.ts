@@ -246,6 +246,20 @@ describe('keys on a long line the bound cut', () => {
       ['Shift-Enter'],
       'told',
     ],
+    // The blank line under it is hidden in Clean and Redlines, and its backstop would drop the edit
+    // unsaid: the guard runs first.
+    [
+      'render: Delete at the end of the line, a blank line under it',
+      `Top.⏎⏎${'- '.repeat(75)}deep text${TAIL}‸⏎⏎After.⏎`,
+      ['Delete'],
+      'told',
+    ],
+    [
+      'render: Delete at the end of a task, a blank line under it',
+      `Top.⏎⏎${MIX.repeat(15)}> - [ ] deep task${TAIL}‸⏎⏎After.⏎`,
+      ['Delete'],
+      'told',
+    ],
     // Tab and Shift-Tab change the line's lists.
     ['Tab', `Top.⏎⏎${'- '.repeat(75)}deep text${TAIL}‸⏎⏎After.⏎`, ['Tab'], 'told'],
     ['Shift-Tab', `Top.⏎⏎${'- '.repeat(75)}deep text${TAIL}‸⏎⏎After.⏎`, ['Shift-Tab'], 'told'],

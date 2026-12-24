@@ -538,8 +538,6 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     trackedChanges(),
     barLayer(),
     barSwitch(),
-    // On a line the parse's depth bound cut, no edit is planned from the tree (the first filter run).
-    cutLineGuard,
     trackedTyping(),
     // Before the blocks' keys, which Return would else replace a selected HTML block with a line.
     htmlBlockKeys,
@@ -674,6 +672,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       )
         report();
     }),
+    // On a line the parse's depth bound cut, no edit is planned from the tree. Last of the editor's
+    // own: among filters of one precedence CodeMirror runs the last registered first, so the guard
+    // tells before any other filter (the hidden lines' backstop among them) drops an edit unsaid.
+    cutLineGuard,
     options.extensions ?? [],
   ];
   /** Extensions added after the editor was made (`addExtension`), each once, in order. */

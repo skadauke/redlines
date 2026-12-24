@@ -135,8 +135,8 @@ const PERSONS = ['input', 'delete', 'move', 'indent'];
  * else that touches the line (Return, Backspace or Delete across its markers or its line break, a
  * paste of lines, a list or quote command) writes nothing, and the person is told why.
  */
-// CodeMirror runs the filters from the lowest precedence to the highest: this one runs first, before
-// the tracked layer's.
+// CodeMirror runs the filters from the lowest precedence to the highest, and of one precedence the
+// last registered first: `createEditor` registers this one last of its own, so that it runs first.
 export const cutLineGuard = Prec.lowest(
   EditorState.transactionFilter.of((tr) => {
     if (!tr.docChanged || !PERSONS.some((event) => tr.isUserEvent(event))) return tr;
