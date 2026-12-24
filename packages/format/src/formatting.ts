@@ -3042,6 +3042,9 @@ function soundApart(
   const done = { changes };
   const after = applyChanges(text, done.changes);
   const read = parse(after);
+  // No warning the file didn't have: a closer at the start of a line with text after it, where a
+  // part ends at a line's prefix (a quote in a list item, Shift-Tab), is raw HTML to a reader.
+  if (read.warnings.length > parsed.warnings.length) return false;
   // Every mark of the file stands as it did, outside every payload.
   const standing = new Set(read.marks.map((mark) => mark.id));
   if (!parsed.marks.every((mark) => standing.has(mark.id))) return false;
