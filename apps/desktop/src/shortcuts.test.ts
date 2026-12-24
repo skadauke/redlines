@@ -74,6 +74,9 @@ describe('assess', () => {
       expect(assess(entries, {}, 'Bold', key, 'mac').kind).toBe('reserved');
     }
     expect(assess(entries, {}, 'Bold', 'Mod-c', 'mac').kind).toBe('reserved');
+    // Edit › Select More and Select All (#2354).
+    expect(assess(entries, {}, 'Bold', 'Mod-a', 'mac').kind).toBe('reserved');
+    expect(assess(entries, {}, 'Bold', 'Shift-Mod-a', 'mac').kind).toBe('reserved');
     expect(explain(assess(entries, {}, 'Bold', 'Mod-h', 'mac'), 'Mod-h', 'mac')).toBe(
       '⌘H is kept by macOS for Hide.',
     );

@@ -6,6 +6,8 @@ import {
   calloutName,
   dialectFacet,
   editSourceFacet,
+  heldByOthers,
+  heldLine,
   recordedAs,
   type Author,
   type Editor,
@@ -73,9 +75,27 @@ export function suggestionIn(ctx: ReviewContext, id: string): MarkRange[] {
  *
  * @throws EditError when the editor refuses.
  */
-export function decideSuggestion(ctx: ReviewContext, how: 'accept' | 'reject', id: string): void {
+/**
+ * What a suggestion's card says of the other people's pending changes its replacements hold, which
+ * accepting it settles: `Also holds 2 pending changes by Bo Chen` (#2325). Empty when there are none;
+ * Accept then asks first (the editor's `decide`).
+ */
+export function heldLineOf(
+  ctx: ReviewContext,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+): string {
+  return heldLine(heldByOthers(parsed, marks, ctx.author.handle));
+}
+
+export function decideSuggestion(
+  ctx: ReviewContext,
+  how: 'accept' | 'reject',
+  id: string,
+  done?: () => void,
+): void {
   const ids = suggestionIn(ctx, id).map((mark) => mark.id);
-  ctx.editor[how](ids.length > 1 ? ids : id);
+  ctx.editor[how](ids.length > 1 ? ids : id, done);
 }
 
 /**

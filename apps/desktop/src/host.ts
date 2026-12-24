@@ -88,6 +88,11 @@ export interface WindowStart {
    */
   acknowledgements?: boolean;
   /**
+   * The window was opened to show Welcome to Redlines (#2351): the app's own document to try it in,
+   * which the page ships (`welcome-document.md`), shown with `DocumentController.showDemo`.
+   */
+  welcome?: boolean;
+  /**
    * The text of the Untitled document the window starts with, which is unsaved: never an empty
    * string, and null for a window opened for a file or for nothing. A page that reloads asks again
    * and is told the same, so it starts with the text again, for as long as the window has no file:

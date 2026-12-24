@@ -40,6 +40,8 @@ import {
   overProjectImage,
   PLAIN_ONLY_TRACKING,
   READ_ONLY_DOCUMENT,
+  selectByStep,
+  selectEverything,
   setImageSrcs,
   type Author,
   type CropRect,
@@ -176,7 +178,7 @@ import { showChatTip } from './ui/chat-tip.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { closeQuietly } from './close-window.ts';
-import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { historyIsDocuments, routeHistory, takesText, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createNoticeRoom } from './ui/notice-room.ts';
@@ -189,7 +191,7 @@ import { linkedNotice } from './linked-notices.ts';
 import { runTour } from './onboarding.ts';
 import { watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
-import sampleDocument from './sample.md?raw';
+import welcomeDocument from './welcome-document.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
 import { askAboutRefusals } from './ui/report-refusals.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
@@ -472,6 +474,32 @@ async function showAcknowledgements(): Promise<void> {
     import('../src-tauri/notices/third-party-notices.txt?raw'),
   ]);
   await controller.showReadOnly(ACKNOWLEDGEMENTS, noticesAsMarkdown(notices.default));
+}
+
+/** The name of the app's own document to try it in (#2351), in the title bar and the Help menu. */
+const WELCOME_DOCUMENT = 'Welcome to Redlines';
+
+/**
+ * Welcome to Redlines, here (#2351): the app's own document to try it in, with Track Changes on.
+ * It is edited as any document is, but it has no file and nothing in it is ever unsaved
+ * (`DocumentController.showDemo`).
+ */
+async function showWelcomeDocument(): Promise<void> {
+  await controller.showDemo(WELCOME_DOCUMENT, welcomeDocument);
+  if (controller.state.demo) editor.setTracking(true, { inFile: false });
+}
+
+/**
+ * Help › Welcome to Redlines, in every build (#2351): here when this window holds nothing, and
+ * otherwise in a window of its own, which the app keeps one of.
+ */
+async function openWelcomeDocument(): Promise<void> {
+  if (controller.untouched) return showWelcomeDocument();
+  if (isTauri) {
+    await invoke('open_welcome_document').catch((error: unknown) => {
+      console.error('Could not open Welcome to Redlines', error);
+    });
+  } else window.open('/?welcome-document');
 }
 
 /** Another window with this document's text, kept in step with this one's: a session. */
@@ -807,6 +835,9 @@ const editor = createEditor(element('#editor'), {
       text: unreadMessage(files),
     });
   },
+  // What is typed in a grid table of a .qmd or .Rmd file is fitted to its cell by the Quarto
+  // plugin's code, loaded when such a file opens (#2237).
+  gridTables: () => import('@redlines/format/grid-fit').then((module) => module.gridFitting),
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
   // An include of a Quarto document (`{{< include _part.qmd >}}`) is read and opened as a file of
@@ -2248,11 +2279,17 @@ const acceptAllAndStopTracking = () => {
   // The count is the changes at the click: what the notification says it accepted.
   const count = editor.getUiState().acceptAllCount;
   try {
-    if (!editor.acceptAllAndStopTracking()) return;
+    // Said once the changes are accepted: at once, or when the person answers Accept to the
+    // question of a change that holds other people's (#2325). Cancel says nothing.
+    editor.acceptAllAndStopTracking(() => announceAccepted(count));
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     return notices.refuse(error.message);
   }
+};
+
+/** The notification of Accept All Changes and Stop Tracking, after it accepted `count` changes. */
+const announceAccepted = (count: number) => {
   controller.dismissNotice(TRACKING_FOR_EVERYONE);
   const accepted = editor.getDoc();
   // Said with the count, and with the way back: one Undo gives the changes and Track Changes back.
@@ -2714,9 +2751,10 @@ if (agentUpdates) {
 let onboarding = false;
 
 /**
- * The first-launch onboarding (#1206, design §5.11a). Its first three screens are a window of their
- * own (#2350), which holds the app's install commands (this window is granted none of them): it is
- * opened, and says through the page's storage how it ended. This window then runs the tour.
+ * The first-launch onboarding (#1206, design §5.11a). Its welcome, three questions and offer to
+ * try it are a window of their own (#2350), which holds the app's install commands (this window is
+ * granted none of them): it is opened, and says through the page's storage how it ended. This
+ * window then runs the tour.
  */
 async function runOnboarding(): Promise<void> {
   if (onboarding) return;
@@ -2747,7 +2785,7 @@ async function runWelcomeTour(): Promise<void> {
     container: app,
     // An untouched first window takes the document; a window that has one keeps it.
     openWelcome: async () => {
-      if (isTauri && controller.untouched) await controller.createWith(sampleDocument);
+      if (isTauri && controller.untouched) await showWelcomeDocument();
     },
     anchors: {
       pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
@@ -2971,6 +3009,8 @@ const commands: MenuCommands = {
   toggleResolved,
   undo: () => undoOrRedo(false),
   redo: () => undoOrRedo(true),
+  selectMore: () => selectFromMenu(false),
+  selectAll: () => selectFromMenu(true),
   pastePlain: () =>
     void host.readClipboardText().then(
       (text) => (text ? editor.pastePlain(text) : notice.flash(NO_CLIPBOARD_TEXT)),
@@ -2994,6 +3034,7 @@ const commands: MenuCommands = {
     else notice.flash('Preferences are in the app.');
   },
   showAgentLogs,
+  welcomeDocument: () => void openWelcomeDocument(),
   reportProblem: () => {
     if (crashes) void crashes.reportProblem();
     else notice.flash('Problem reports are in the app.');
@@ -3150,6 +3191,31 @@ async function refreshRecent(): Promise<void> {
 }
 
 /**
+ * Edit › Select More (⌘A) and Select All (⇧⌘A) (#2354). On the Mac the menu's key comes before the
+ * page's keymap, so this is where ⌘A lands. A text field with the keys, wherever it is (a comment
+ * box, a box of the rail and the find bar are inside the editor's element), selects its own text,
+ * as the Mac's own Select All did, and keeps the focus. With the keys in another window (a field of
+ * Preferences, the OpenClaw setup or the first run, which have no menu bar of their own), the app
+ * sends the Mac's `selectAll:` there. Only the document's own text goes by steps.
+ */
+function selectFromMenu(all: boolean): void {
+  if (!document.hasFocus()) {
+    if (isTauri) void invoke<boolean>('select_all_in_field').catch(() => false);
+    return;
+  }
+  const active = document.activeElement;
+  const isDocument = active instanceof Node && editor.view.contentDOM.contains(active);
+  if (active && !isDocument && takesText(active)) {
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      active.select();
+    else document.execCommand('selectAll');
+    return;
+  }
+  (all ? selectEverything : selectByStep)(editor.view);
+  focusEditor();
+}
+
+/**
  * The Edit menu's Undo and Redo (`undo-target.ts`). The keys themselves never get here from the
  * document or from a field the page handles: the page sees them first.
  */
@@ -3273,6 +3339,9 @@ if (isTauri) {
   if (start.acknowledgements) {
     // The window About Redlines opened: the notices, as a document to read (#1597).
     await showAcknowledgements();
+  } else if (start.welcome) {
+    // The window Help › Welcome to Redlines opened (#2351).
+    await showWelcomeDocument();
   } else if (start.session && start.path !== null) {
     // Another window on a document: its text is the session's, which the window's leader gives.
     controller.followSession(start.path);
@@ -3395,6 +3464,9 @@ if (isTauri) {
   if (import.meta.env.DEV && query.has('acknowledgements')) {
     // Debug only (the acknowledgements journey): the window the app opens for them, in the plain page.
     await showAcknowledgements();
+  } else if (import.meta.env.DEV && query.has('welcome-document')) {
+    // Debug only (the welcome document's journey): the window Help › Welcome to Redlines opens.
+    await showWelcomeDocument();
   } else if (joining !== null && tabsCanShare) {
     // Another tab on a document: its text is the session's, which the tab that leads gives.
     controller.followSession(joining);
