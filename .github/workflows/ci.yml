@@ -278,6 +278,12 @@ jobs:
       - name: Check formatting
         run: pnpm format:check
 
+      # The `redlines` program's scripts, bundled from packages/cli, hold no raw NUL byte: a NUL the
+      # minifier wrote raw once stopped every command of the program, which only the desktop job
+      # runs, and a pull request's run often skips it.
+      - name: The redlines program's bundle holds no raw NUL
+        run: pnpm --filter redlines bundle:check
+
       # Fails when the minimal embed (core and review) grows past apps/embed-smoke/size-budget.json.
       # On an Epic's branch, and a pull request into one, it may grow past it by the file's Epic
       # allowance, with a warning (check-size.ts says why).
