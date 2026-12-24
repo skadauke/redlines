@@ -84,6 +84,7 @@ export function menuPaletteCommands(
       return {
         id: `menu.${key}`,
         title,
+        menu,
         synonyms: [menu, ...(row.synonyms ?? [])],
         ...(keys ? { keys } : {}),
         run: row.action,

@@ -154,9 +154,12 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
         ),
       );
     }
+    // The menu it lives in, in gray (#2358): where the menu bar has it.
+    const where = element('span', 'rl-toolbar-result-where');
+    where.textContent = entry.where ?? '';
     const keys = element('span', 'rl-toolbar-keys rl-toolbar-result-keys');
     keys.textContent = entry.keys ?? '';
-    line.append(toolbarIcon(entry.icon), name, state, keys);
+    line.append(toolbarIcon(entry.icon), name, state, where, keys);
     line.addEventListener('mousedown', (event) => {
       // A control keeps the pointer's press; the rest leaves the keyboard in the search box.
       if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
