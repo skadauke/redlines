@@ -11,7 +11,7 @@
 
 import { EditorSelection, type EditorState, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
-import { plainText } from '../tracked/clipboard.ts';
+import { newestView } from '@redlines/format';
 import { edgeScroll } from '../edge-scroll.ts';
 
 /** The pointer must move this far from the press before it is a drag and not a click. */
@@ -72,6 +72,18 @@ export const DROP_CARET_THEME = EditorView.baseTheme({
   '&.rl-text-dragging, &.rl-text-dragging .cm-content': { cursor: 'default' },
 });
 
+/** A mark's marker, an opener or a closer, that a slice holds without its other half. */
+const STRAY = /<!--\/?(?:[a-z]+ )?[a-z0-9]{4}(?: [^>]*)?-->/g;
+
+/**
+ * Text as it lands: its newest text, without the markers of its marks or a half of one, as a paste
+ * of it is (`plainText` in the clipboard, which this file can't import: the clipboard's imports
+ * come back to the drag).
+ */
+function plainOf(text: string): string {
+  return text.includes('<!--') ? newestView(text).text.replace(STRAY, '') : text;
+}
+
 /**
  * The changes that move `from`–`to` of `state` to `at`, and the selection after it, on the text
  * that lands; null where nothing moves (a place inside the text, or nothing to move).
@@ -86,7 +98,7 @@ export function textMove(
   selection: EditorSelection;
 } | null {
   if (from >= to || (at >= from && at <= to)) return null;
-  const insert = plainText(state.sliceDoc(from, to));
+  const insert = plainOf(state.sliceDoc(from, to));
   if (!insert) return null;
   const changes = [
     { from, to },

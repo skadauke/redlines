@@ -85,15 +85,15 @@ describe('what the handle picks up', () => {
     const editor = mount(DOC);
     const top = handleTargetAt(editor.view.state, at(DOC, 'Harbor office'));
     expect(DOC.slice(top!.from, top!.to)).toBe(
-      DOC.slice(DOC.indexOf('Harbor office'), DOC.indexOf('in the shed.') + 'in the shed.'.length),
+      DOC.slice(0, DOC.indexOf('in the shed.') + 'in the shed.'.length),
     );
     expect(top?.label).toBe('Select the section, or drag it');
     // A lower heading's section ends at the next heading of its rank or higher.
     const shed = handleTargetAt(editor.view.state, at(DOC, 'Shed'));
-    expect(DOC.slice(shed!.from, shed!.to)).toBe('Shed\n\nThe rest is in the shed.');
+    expect(DOC.slice(shed!.from, shed!.to)).toBe('## Shed\n\nThe rest is in the shed.');
     // The last section runs to the end of the text, not into the ledger.
     const last = handleTargetAt(editor.view.state, at(DOC, 'Supplies'));
-    expect(DOC.slice(last!.from, last!.to)).toBe('Supplies\n\nOil and wicks.');
+    expect(DOC.slice(last!.from, last!.to)).toBe('# Supplies\n\nOil and wicks.');
   });
 
   it('lets a section land only between sections: before a heading of its rank or higher, or at the end', () => {
@@ -102,12 +102,13 @@ describe('what the handle picks up', () => {
     const shed = handleTargetAt(state, at(DOC, 'Shed'))!;
     const run = runOfTarget(state, shed)!;
     const lands = run.gaps.filter((gap) => shed.lands?.(gap) ?? true);
-    // Before "# Harbor office" and "# Supplies", and at the end; not between a heading and its text.
+    // Before "# Harbor office" and at the end (before "# Supplies" is where it stands); never
+    // between a heading and its text, nor inside the list.
     expect(lands.map((gap) => (gap.after ? 'end' : state.doc.lineAt(gap.at).text))).toEqual([
       '# Harbor office',
-      '# Supplies',
       'end',
     ]);
+    expect(run.gaps.length).toBeGreaterThan(lands.length);
   });
 
   it('leaves a table and a picture alone on its line to their own handles, and has none in Plain', () => {
