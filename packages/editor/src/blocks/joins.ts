@@ -10,6 +10,7 @@
 // to the start of the second's text, the hidden markers at its edges left outside, which makes it
 // a join for the format and not a deletion "together with other text".
 
+import { deleteCharBackward } from '@codemirror/commands';
 import { deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -2734,15 +2735,18 @@ function inFrontOfText(state: EditorState, block: Block, head: number): KeyEdit 
   const from = prev ? prev.lines.from : (nodes[0]?.from ?? block.lines.from);
   // The cheap question first: a mark of another person's in what the write can reach.
   if (!othersMarkIn(state, from, reachOf(state, block))) return null;
-  // The key's own edit, as CodeMirror makes it, read with Track Changes off.
+  // The key's own edit, as CodeMirror makes it (the keymap's commands in turn), read with Track
+  // Changes off.
   const off = state.update({ effects: setTrackingEffect.of(false) }).state;
   let made: Transaction | null = null;
-  deleteMarkupBackward({
+  const target = {
     state: off,
-    dispatch: (tr) => {
+    dispatch: (tr: Transaction) => {
       made = tr;
     },
-  });
+  };
+  // (Where lang-markdown's key does nothing, CodeMirror's own deletes the character before.)
+  if (!deleteMarkupBackward(target)) deleteCharBackward(target);
   const tr = made as Transaction | null;
   if (!tr || tr.changes.empty) return null;
   const changes: ChangeSpec[] = [];

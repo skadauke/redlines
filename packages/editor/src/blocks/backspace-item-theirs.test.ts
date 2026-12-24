@@ -209,6 +209,8 @@ describe('#2451: in front of a heading’s # on the file’s first line, Bo’s 
     '> ‸# Harbor lamp fog\n>\n> Ledger <!--ins q7tz-->two<!--/q7tz-->.',
     '> > ‸# Harbor lamp fog\n> >\n> > Ledger <!--ins q7tz-->two<!--/q7tz-->.',
     '> ‸# Harbor lamp fog\n>\n> Ledger <!--del q7tz old -->.',
+    // (In a quote in an item lang-markdown's key does nothing: CodeMirror's deletes the space.)
+    '- > ‸# Harbor lamp fog\n  > \n  > Ledger <!--ins q7tz-->two<!--/q7tz-->.',
   ]) {
     for (const eol of ['\n', '\r\n']) {
       it(`${JSON.stringify(doc)}, ${JSON.stringify(eol)}: asked; Make Edit is the key without tracking`, async () => {
