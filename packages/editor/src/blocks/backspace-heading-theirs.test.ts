@@ -108,3 +108,28 @@ describe('#2496: Backspace in front of a heading’s # beside Bo’s change belo
     }
   }
 });
+
+// A paragraph taken out of a quote into the item that holds it, where the quote's next line is its
+// mark alone: the line's own replacement would keep that mark, and the item would be tight, while
+// the key leaves a blank line there. So the line isn't written alone, and the editor asks as before
+// (#2451), Bo's change as it was. A heading there reads alike either way, and is written (above).
+describe('#2496: a paragraph out of a quote in an item, a bare quote line after it: asked as before', () => {
+  // (Bo's split is left out: its blank line would end the quote and the item here.)
+  for (const [kind, theirs] of Object.entries(THEIRS).filter(([kind]) => kind !== 'split')) {
+    for (const eol of ['LF', 'CRLF'] as const) {
+      it(`Bo’s ${kind}, ${eol}`, () => {
+        const ledger = kind === 'comment' ? COMMENT_LEDGER : LEDGER;
+        const doc = (`- > ‸Harbor lamp fog⏎  >⏎  > Ledger ${theirs}.` + ledger).replaceAll(
+          '⏎',
+          eol === 'CRLF' ? '\r⏎' : '⏎',
+        );
+        const refusal =
+          "This change can't be tracked without taking in the pending changes and comments next to it.";
+        const on = runScript({ ...script(doc, true), expect: { refusal } });
+        expect(on.refusals).toEqual([refusal]);
+        expect(on.file).toBe(on.start);
+        checkInvariants(on);
+      });
+    }
+  }
+});

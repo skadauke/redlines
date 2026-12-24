@@ -4942,7 +4942,9 @@ one line whose container's marks the edit takes off (Backspace in front of a hea
 or an item), where another person has a mark further down in that quote or item, is first tried
 from its line's start, the quote marks or the bullet in its old text (`<!--sub k3x9 > # Harbor-->`⏎⏎`#
 Harbor<!--/k3x9-->`⏎`>`⏎`> Ledger <!--ins q7tz-->two<!--/q7tz-->.`): the quote's or the item's
-replacement would hold their mark in its old text, where it is no longer theirs to decide (#2496). A
+replacement would hold their mark in its old text, where it is no longer theirs to decide (#2496). Not so a paragraph taken out of a quote into the
+item that holds it, where the quote's next line is its mark alone: the key leaves a blank line
+there, and the line's replacement the mark, so the item would read tight. A
 unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
 outside it takes the blocks it spans into the unit. A half of a move of blocks (§3.14) takes in the

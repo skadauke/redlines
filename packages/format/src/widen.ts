@@ -695,6 +695,26 @@ function lineOutOfContainer(
   if (edits.some((edit) => edit.from < lineFrom || edit.to > to || /[\r\n]/.test(edit.insert))) {
     return undefined;
   }
+  // A paragraph taken out of a quote into the list item that holds the quote, where the quote's
+  // next line is its mark alone: the edit leaves a blank line there, and the line's own replacement
+  // the quote mark, so the item would be tight, and read otherwise. A heading reads alike either way.
+  const quote = rung.prefix.lastIndexOf('>');
+  if (
+    quote >= 0 &&
+    /(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(rung.prefix.slice(0, quote)) &&
+    !/^#{1,6}(?:[ \t]|$)/.test(text.slice(rung.from, rung.to))
+  ) {
+    const mark = rung.prefix
+      .slice(0, quote + 1)
+      .replace(/[-*+]|\d{1,9}[.)]/g, (marker) => ' '.repeat(marker.length))
+      .trimStart();
+    const next = /\r?\n[ \t]*/y;
+    next.lastIndex = rung.to;
+    if (next.test(text)) {
+      const after = text.slice(next.lastIndex).match(/^[^\r\n]*/)?.[0] ?? '';
+      if (after.startsWith(mark) && /^[ \t]*$/.test(after.slice(mark.length))) return undefined;
+    }
+  }
   const end = topBlockEnd(text, rung.to);
   const theirs = parsed.marks.some(
     (mark) =>
