@@ -400,7 +400,27 @@ code `inside-code`, except that code can be turned off in code.
 **Other people's changes.** A tracked format change is refused (with Track Changes off it is written
 beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
-message "Accept or reject the changes in this paragraph first." (`no-legal-placement`). The
+message "Accept or reject the changes in this paragraph first." (`no-legal-placement`), unless the
+format's own marks stand beside theirs. An inline format (bold, italic, strikethrough, code,
+subscript, superscript, a link, or clearing them) on a selection in one paragraph or cell is
+written as its fine form there (#2488). Its
+markers and syntax take out or replace nothing of theirs. In their marks it only puts in its own
+marks: no deletion or replacement that holds theirs. Every mark of the file stands after it, and
+micromark reads the file as its newest view. Every order of deciding the marks of its paragraphs
+reads as the newest view and gives one text. `Bo <!--ins b2b2-->his<!--/b2b2--> and y.` with `and`
+bold is `Bo <!--ins b2b2-->his<!--/b2b2--> <!--fmt k3x9 +bold-->**and**<!--/k3x9--> y.`. Where that
+reads otherwise, the replacement of the unit is written with their marks left out of its old text,
+as for a block change (§3.12), if one reads right. A replacement that would hold their change in its
+old text, where accepting it would accept theirs, is never written for an inline format: the
+change is refused with "This change can't be tracked without taking in the pending changes and
+comments next to it." (`no-legal-placement`), and the editor asks to make it without tracking,
+which keeps their change pending. Where the change made without tracking can't keep their change
+either (the selection reaches into their insertion: `Alpha bra<!--ins b2b2-->vo ch<!--/b2b2-->arlie`
+with `charlie` bold; Bold off or Clear on their own pending bold), it is refused with "This change
+would take in another person's pending change. Accept or reject it first.", and the editor asks
+whether to accept their change and make the format on the text it leaves. This is a selection in
+one paragraph or cell: a selection of whole cells is still written as the replacement of the table,
+which holds their change (#2527). The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
 an insertion with a break in it joins two paragraphs. Comments and highlights don't count, and nor
 do changes in other paragraphs, though those in the same list, table or block quote are tried with
@@ -2501,6 +2521,21 @@ end it for every other reader, so there they are refused. Accepting a split
 removes the marker. Rejecting it removes the marker and the break, and the original view leaves the
 break out.
 
+**Return at the start of an item's text that begins with another person's change.** Where an
+item's text starts with another person's pending insertion, substitution or deletion, the split of
+Return there stands in front of its opener, which then follows the new item's bullet, where it
+starts no line: `- aa`⏎`- <!--split m2bd-->`⏎`- <!--ins k3x9-->Z<!--/k3x9-->bb` (#2406). Their
+change stays whole and theirs, and goes down with the item's text. The caret on either side of the
+hidden opener is the same place to the eye, and the split is written there from both. Past the
+opener, the split stood inside their insertion, and rejecting the author's changes no longer gave
+the file back. The same holds where their opener is alone on the item's line with its carrier, as the format
+writes a change typed at an item's text start (`- <!--ins k3x9-->`⏎`  Z<!--/k3x9-->bb`): from the
+caret before the opener or after the carrier, the split goes in front of the opener. The caret
+after the carrier is the same place to the eye, and the edit is made and judged there. Where that
+write would take another person's mark in (a callout's first item), the edit is written as before,
+and refused. A task's caret after the carrier is still asked about, since the new item's box with
+nothing after it reads otherwise (#2500).
+
 **A blank line and an item in an item's text.** An empty item can't start a list under a line of
 text, so Return at the start of the first item of a list that stands under the text of its own
 item, which puts an empty item above it, puts a blank line between the text and the new list, and
@@ -2918,7 +2953,25 @@ the list.
 
 A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
 next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
-on the line after it. GFM reads the box and the text on the next line as the item's, and no reader
+on the line after it. A replacement of a task's text, or of its first block, where no edit is in
+front of the box's end, starts after the box too (`- [x] <!--sub k3x9 two-->`⏎`  two`⏎`- [ ] pqa`…,
+items that hold code pasted at a task's end, #2043), except over another person's mark or a
+comment in the text after the box, which that replacement would hold: only where that write fails,
+or isn't tried, or the edit is white space typed right after the box, does the replacement take the
+box in, from the bullet's end. Tasks pasted into an empty item that is no task, after another
+item, are written with the item's marker again, so that the change holds the marker and the box
+stays behind it (`- one<!--sub k3x9 \n- -->`⏎`- [ ] pqa`…): an insertion after the bullet would put
+its opener between the bullet and the new box, where a reader with GFM's task lists draws no
+checkbox. Pasted at the start of an item after another, they are new items at the end of the
+previous one, the item left as it is (`- one<!--ins k3x9--><!--split m2bd-->`⏎`- [ ] pqa`…). In a
+list's first item the change would start at the list's start, and be the list's replacement: it is
+written so only where no pending mark or comment is in the list, another person's or the author's
+own (rejecting the paste would take her earlier words with it), and else as an insertion after the
+bullet, which keeps every mark (its box is then drawn as text, #2545). The items go in at the
+previous item's end only after a line of its paragraph's text; after a fence, code, a table, a
+quote or a nested list, as an insertion after the bullet. Tasks that hold code, pasted into an item
+that is no task in a list that holds a task, are typed as text, where the code block is refused as
+before (#2545). GFM reads the box and the text on the next line as the item's, and no reader
 shows that line break: the suites' oracle reads it as the space of `- [ ] Three` (§12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
@@ -5612,6 +5665,15 @@ A comment thread is anchored in the body and stored in the ledger under the same
   the spans of a run otherwise. A closer after a table row's last pipe is no code: micromark drops
   it from the row, as a cell past the header's, and the format reads it there (§3.7), whatever
   backticks the file holds. Highlights do the same.
+  An edit that makes a code span over part of an anchor widens the anchor the same way, whoever's
+  it is (#2493): Code over part of another person's highlight or comment moves their opener to the
+  span's first backtick and their closer after its last (an opener that then starts a block's text
+  has a line of its own, with a blank line after it, §3.3), and the format is written beside the
+  anchor, tracked or not; the editor says so ("Bo Chen's highlight now covers all of the code.").
+  Their entry is not written: the same id, author and time. Rejecting the format leaves the anchor
+  grown, on the words as they were. Where §5 widens no such end (a backtick or `*`, `_` or `~`
+  right outside the span), or the file already has their marker starting a line of text
+  (`line-start-marker`), the edit is refused in words that name their highlight or comment.
   A range that ends right after the closing `_` of emphasis that ends the body has no place for
   its closer: a marker there would change how the `_` flanks (§3.1, rule 5), and the next place is
   past the ledger. It is refused, with the error code `no-legal-placement` and "There is no place

@@ -105,7 +105,8 @@ describe('Code on a picture or a link (#2083)', () => {
 describe("Code beside a link and Bo's insertion, Track Changes on (#2322)", () => {
   const LEDGER =
     '\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b2b2: {by: bo, at: 2026-10-31T09:00Z}\n-->\n';
-  it('asks, tells no replacement, and keeps his insertion', async () => {
+  // Written tracked, his insertion left outside (#2488); before, it was asked about (#2322).
+  it('writes Code tracked, tells no replacement, and keeps his insertion outside', async () => {
     const doc = 'Bo <!--ins b2b2-->his<!--/b2b2--> and [a](u) y.' + LEDGER;
     const parent = document.createElement('div');
     document.body.append(parent);
@@ -133,9 +134,11 @@ describe("Code beside a link and Bo's insertion, Track Changes on (#2322)", () =
     forceParsing(editor.view, editor.view.state.doc.length, 5000);
     editor.commands.run('format.code');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/^untrackable: /);
+    expect(asked).toEqual([]);
     expect(notices).toEqual([]);
-    expect(editor.getDoc()).toContain('Bo <!--ins b2b2-->his<!--/b2b2--> `and` [`a`](u) y.');
+    const after = editor.getDoc();
+    expect(after).toContain('Bo <!--ins b2b2-->his<!--/b2b2--> <!--fmt ');
+    expect(after).not.toContain('<!--sub');
+    expect(newestView(after).text).toContain('Bo his `and` [`a`](u) y.');
   });
 });
