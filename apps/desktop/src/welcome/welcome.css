@@ -13,6 +13,14 @@ body {
   background: var(--rl-card, Canvas);
 }
 
+/* The window grows with the app's zoom, as Preferences does, and its text is the frame's (#2351):
+   the interface's sizes up to 150%, and the room beyond it for the words, as in Preferences' top
+   bar. Set here, below the root where the frame's sizes are worked out, so that they don't loop. */
+.rl-welcome-window {
+  --rl-size-ui: var(--rl-size-ui-frame);
+  --rl-size-ui-small: var(--rl-size-ui-small-frame);
+}
+
 body {
   color: var(--rl-ink, CanvasText);
   font-family: var(--rl-font-ui);

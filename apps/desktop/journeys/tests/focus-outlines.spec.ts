@@ -137,7 +137,7 @@ test.describe('a focused thing shows its whole outline (#1868) @views', () => {
       // The welcome: the keys are on Get Started.
       await expect(sheet.getByRole('button', { name: 'Get Started' })).toBeFocused();
       expect((await walk(page, '.rl-onb')).cut, 'the welcome').toEqual([]);
-      await page.keyboard.press('Enter');
+      await sheet.getByRole('button', { name: 'Get Started' }).press('Enter');
 
       // 1. You: the Name field has the focus, and the keys put it there, so its ring is drawn.
       await expect(sheet.locator('.rl-onb-title')).toHaveText('Sign your changes');

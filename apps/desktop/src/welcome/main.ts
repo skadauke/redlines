@@ -24,6 +24,7 @@ import { loadSettings, updateSettings } from '../settings.ts';
 import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
 import { reportWelcome, type WelcomeResult } from '../welcome-request.ts';
+import { applyZoom, initialZoom } from '../zoom.ts';
 import { forwardKeys, naturalBottom } from './fit.ts';
 import caret from '../../src-tauri/icons/family/caret.png';
 import '@redlines/themes/fonts.css';
@@ -35,6 +36,9 @@ import './welcome.css';
 const isTauri = '__TAURI_INTERNALS__' in window;
 /** On Windows the app has no agents yet: the screen of the agents says so. */
 const noAgentsHere = isTauri ? agentsUnavailable() : null;
+
+// The app's zoom, which the app hands the page: the frame's sizes are worked out from it (zoom.css).
+applyZoom(document.documentElement, initialZoom() ?? 1);
 
 let settings = loadSettings();
 followTheme(document.documentElement, settings, { ...(isTauri ? { setAppearance } : {}) });
