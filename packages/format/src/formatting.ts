@@ -285,20 +285,29 @@ function overAtoms(layout: Layout, piece: Piece): Piece {
  * `always` is set, the second will not do either, and the piece is cut around it. When `edge` is set
  * (a mark, whose decision can take its text or syntax away), the second will do only with text of
  * the piece on either side of it: the syntax of the piece stays against text that no decision of it
- * takes, and its markers can't cross the markers of the mark. */
+ * takes, and its markers can't cross the markers of the mark. `kept` names the sides of an
+ * insertion at an end of the piece where the piece's syntax may go outside it all the same: a letter
+ * or a digit of the piece stands right against it, inside, which rejecting the insertion leaves
+ * against the syntax (#2591). */
 interface Nester {
   outer: Range;
   inner: Range;
   always?: boolean;
   edge?: boolean;
+  kept?: { before: boolean; after: boolean };
 }
 
-function crosses(piece: Piece, { outer, inner, always, edge }: Nester): boolean {
+function crosses(piece: Piece, { outer, inner, always, edge, kept }: Nester): boolean {
   if (piece.to <= outer.from || piece.from >= outer.to) return false;
   if (inner.from <= piece.from && piece.to <= inner.to) return false;
   if (always) return true;
   if (!(piece.from <= outer.from && outer.to <= piece.to)) return true;
-  return edge === true && (piece.from === outer.from || piece.to === outer.to);
+  if (edge !== true) return false;
+  // An insertion that ends the piece, with a letter of the piece right in front of it: the closer
+  // goes after it, `**1<!--ins k3x9-->2<!--/k3x9-->**`, and rejecting it leaves `**1**` (#2591).
+  const ends = piece.to === outer.to && !(kept?.before && piece.from < outer.from);
+  const starts = piece.from === outer.from && !(kept?.after && outer.to < piece.to);
+  return ends || starts;
 }
 
 /** The piece, cut at what it crosses. */
@@ -485,8 +494,13 @@ function nestersFor(planning: Planning, layout: Layout, format?: InlineFormat): 
   // With Track Changes off, the syntax goes outside insertions and substitutions, as typed text does
   // (format §3.10).
   if (planning.tracked) {
+    const word = (at: number) => /^[\p{L}\p{N}]$/u.test(layout.v.charAt(at));
     for (const holder of holdersIn(planning, layout)) {
-      nesters.push({ outer: holder, inner: holder, edge: true });
+      const kept =
+        holder.mark.kind === 'ins'
+          ? { before: word(holder.from - 1), after: word(holder.to) }
+          : undefined;
+      nesters.push({ outer: holder, inner: holder, edge: true, ...(kept ? { kept } : {}) });
     }
   }
   for (const segment of formatSegmentsIn(planning, layout)) {
@@ -652,7 +666,29 @@ function wrapStep(
     return step;
   }
   const opener = markerPlaces(planning, layout, piece.from, piece.to);
-  return { kind: 'wrap', at: a, a, b, opener, left, right, op };
+  // Another person's insertion at an end of the piece, with the piece's text against it inside
+  // (`crosses`' `kept`): the syntax and its markers go outside their markers, so that rejecting it
+  // leaves the syntax against that text: `**1<!--ins k3x9-->2<!--/k3x9-->**` (#2591).
+  let [from, to] = [a, b];
+  for (const h of holders) {
+    if (h.mark.kind !== 'ins' || h.own) continue;
+    const segment = h.mark.segments.find(
+      (one) => one.close && !one.carrier && indexAt(layout, one.content.to) === h.to,
+    );
+    if (!segment?.close) continue;
+    if (h.to === piece.to && piece.from < h.from) to = segment.close.to;
+    if (h.from === piece.from && h.to < piece.to) from = segment.open.from;
+  }
+  return {
+    kind: 'wrap',
+    at: from,
+    a: from,
+    b: to,
+    opener: opener === a ? from : opener,
+    left,
+    right,
+    op,
+  };
 }
 
 function inTheWay(planning: Planning, mark: MarkRange): EditError {
