@@ -271,9 +271,6 @@ describe('items pasted right under a block that ends in Bo’s deletion (#2320)'
         tc: true,
         expect: {},
         others: 'bo',
-        skip: {
-          'stray-blank-line': 'the empty line the caret stood in, kept under the items',
-        },
       });
       expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
       expect(on.refusals, 'written, not asked').toEqual([]);
