@@ -19,6 +19,7 @@ import { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
 import { cellEnd, tableRows } from './scan.ts';
 import { isTableRowAt } from './table-rules.ts';
 import type { Range } from './types.ts';
+import { forgetOnReadChange } from './read-change.ts';
 
 /** What `inspectPlace` finds about a position. */
 export type Place =
@@ -326,6 +327,9 @@ function closeParen(text: string, open: number): number {
 
 /** The labels of the file read last: the paragraphs of a file are read one after another. */
 let lastLabels: { text: string; labels: Set<string> } | undefined;
+forgetOnReadChange(() => {
+  lastLabels = undefined;
+});
 
 /** The labels of the link reference definitions in the file, in the form that links use. */
 export function definedLabels(text: string): ReadonlySet<string> {

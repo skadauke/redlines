@@ -133,6 +133,8 @@ import { applyChanges } from './changes.ts';
 import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
 import { scan } from './scan.ts';
+import { asBeforeQuotedItemFences } from './read-change.ts';
+import { maxOf, minOf } from './many.ts';
 import type { Verbatim } from './scan.ts';
 import {
   assertStillBlock,
@@ -6224,6 +6226,78 @@ function decideFirst(parsed: Parsed, block: MarkRange, next = false): EditError 
  * @throws EditError as `trackedEdit` does.
  */
 export function trackedEdits(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits {
+  // In a fence in a quote that starts a list item, which the scan reads since #2385: a key that the
+  // writers wrote soundly before (the scan read no fence there) keeps those bytes; where they put a
+  // marker that the fence now reads as code, the key is written as the code it is in; where they
+  // refused a key on the fence's opening line, it is refused still (format §3.5).
+  const fresh = newFenceOf(text, edits);
+  if (!fresh) return trackedEditsAsRead(text, edits, ctx);
+  const original = ctx.random;
+  const drawn: Uint8Array[] = [];
+  const recording: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  let before: TrackedEdits | undefined;
+  try {
+    before = asBeforeQuotedItemFences(() => trackedEditsAsRead(text, edits, recording));
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    if (fresh.opening) throw error;
+  }
+  if (before && markersReadAlike(applyChanges(text, before.changes))) return before;
+  let next = 0;
+  const replay: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : original(n);
+        },
+      }
+    : ctx;
+  return trackedEditsAsRead(text, edits, replay);
+}
+
+/**
+ * The fence that holds `edits`, or whose opening line they are on, where the scan reads it only
+ * since #2385 (a fence in a quote that starts a list item): `opening`, whether they are all on
+ * that line. Undefined elsewhere.
+ */
+function newFenceOf(text: string, edits: readonly TextChange[]): { opening: boolean } | undefined {
+  if (edits.length === 0 || !/>[ \t>]*(?:`{3,}|~{3,})/.test(text)) return undefined;
+  const lo = minOf(edits.map((edit) => edit.from));
+  const hi = maxOf(edits.map((edit) => edit.to));
+  const found = scan(text).verbatim.find(
+    (range) => range.kind === 'fence' && lineStart(text, range.from) <= lo && hi <= range.to,
+  );
+  if (!found) return undefined;
+  const line = text.slice(found.from, lineEnd(text, found.from));
+  if (!/>/.test(line)) return undefined;
+  const before = asBeforeQuotedItemFences(() => scan(text).verbatim);
+  if (before.some((range) => range.from === found.from && range.to === found.to)) return undefined;
+  return { opening: hi <= lineEnd(text, found.from) };
+}
+
+/** Whether the scan finds the same markers in `text` reading the fences in a quote that starts a
+ * list item as it does reading none, as before #2385: none of them stands in such a fence's code. */
+function markersReadAlike(text: string): boolean {
+  const now = scan(text).markers.map((marker) => marker.from);
+  const before = asBeforeQuotedItemFences(() => scan(text).markers.map((marker) => marker.from));
+  return now.length === before.length && now.every((from, i) => from === before[i]);
+}
+
+function trackedEditsAsRead(
   text: string,
   edits: readonly TextChange[],
   ctx: EditContext,

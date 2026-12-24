@@ -11,6 +11,7 @@ import { isId } from './ids.ts';
 import { decodePayload } from './payload.ts';
 import type { MarkKind, Range } from './types.ts';
 import { maxOf, minOf } from './many.ts';
+import { forgetOnReadChange, readsQuotedItemFences } from './read-change.ts';
 
 const KINDS: readonly string[] = ['ins', 'del', 'sub', 'fmt', 'hl', 'cmt', 'split'];
 
@@ -37,6 +38,10 @@ const NEXT = /`+|<!--|\n/g;
  * indented code: the scan reads code either way, and so finds no marker there. */
 const FENCE_OPEN =
   /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*|[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])(?:[ ]{1,4}|[ ]{0,3}\t))+>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\n]*)/y;
+
+/** `FENCE_OPEN` as the scan read it before #2385, which read no fence in a quote that starts a list
+ * item (`asBeforeQuotedItemFences`). */
+const FENCE_OPEN_BEFORE = /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\n]*)/y;
 
 /** The list markers in front of a quote marker at the start of a fence's line (`- > `), and the
  * column where their item's content starts: the quote, and every line of it, stand there. */
@@ -540,6 +545,10 @@ function has(sorted: readonly number[], value: number): boolean {
  * every payload. A scan is read-only. */
 const recent: { text: string; scanned: Scan }[] = [];
 const RECENT = 4;
+forgetOnReadChange(() => {
+  recent.length = 0;
+  recentPayloads.length = 0;
+});
 
 /**
  * Finds the markers in a decoded payload: the old text of a substitution that holds other people's
@@ -608,8 +617,9 @@ function scanText(
         lastPoint = at;
       }
       atLineStart = false;
-      FENCE_OPEN.lastIndex = at;
-      const fence = FENCE_OPEN.exec(text);
+      const opener = readsQuotedItemFences() ? FENCE_OPEN : FENCE_OPEN_BEFORE;
+      opener.lastIndex = at;
+      const fence = opener.exec(text);
       const run = fence?.[2];
       if (
         fence &&
@@ -618,6 +628,13 @@ function scanText(
         opensBlock(text, at, fence[1] ?? '', body)
       ) {
         const lead = fenceLead(fence[1] ?? '');
+        if (!readsQuotedItemFences()) {
+          const opened = { ...lead, content: containerContent(text, at, lead, body) };
+          const end = fenceEnd(text, run, opened, at + fence[0].length);
+          verbatim.push({ from: at, to: end, kind: 'fence' });
+          at = end;
+          continue;
+        }
         const above = lead.within ? undefined : quotedItemAbove(text, at, body);
         if (above?.indented) {
           // No fence: a line of indented code in an item, and those under it.

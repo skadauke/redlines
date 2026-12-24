@@ -12,6 +12,7 @@ import { scanPayload } from './scan.ts';
 import type { Ledger, MarkRange, Parsed, PayloadMarks, Segment, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
 import { pushAll } from './many.ts';
+import { forgetOnReadChange } from './read-change.ts';
 
 /** The ids of the marks that a payload holds, at every depth, and those of the payloads inside. */
 function idsOfSite(site: PayloadMarks, ids = new Set<string>()): Set<string> {
@@ -171,6 +172,7 @@ const ANY_MARKER =
 /** The newest views of payloads drawn lately, by prefix, ledger and payload: an analysis asks for
  * each at every change of the document, and a payload that holds many marks is costly to read. */
 const newestDrawn = new Map<string, string>();
+forgetOnReadChange(() => newestDrawn.clear());
 const NEWEST_DRAWN_KEPT = 64;
 
 function newestOfPayloadDrawn(payload: string, ledger: string, prefix: string): string {
