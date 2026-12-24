@@ -8,6 +8,7 @@
 import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
+import { newestView } from '@redlines/format';
 import { createEditor, type UntrackedAnswer } from '../index.ts';
 import { checkInvariants, runScript, type Script } from './script.ts';
 
@@ -69,7 +70,8 @@ describe('#2413: Backspace at an item’s start under a paragraph leaves Bo’s 
 describe('#2405: in a quote, where no such write exists, the key asks', () => {
   for (const doc of [
     '> - ‸In<!--ins k3x9-->tr<!--/k3x9-->o.' + MARK,
-    '> > ‸a⏎> >⏎> > b <!--ins k3x9-->new<!--/k3x9-->' + MARK,
+    // (Two quotes deep, Bo's change further down, the line's own replacement is written: #2496,
+    // `backspace-heading-theirs.test.ts`.)
   ]) {
     for (const eol of ['LF', 'CRLF'] as const) {
       const at = eol === 'CRLF' ? crlf(doc) : doc;
@@ -145,17 +147,16 @@ describe('#2451: Bo’s change past the outermost container, where the write rea
           );
         }
       });
-      it(`${kind}, ${eol}: past the quote, and in front of a heading's # in a quote, asked`, () => {
+      it(`${kind}, ${eol}: past the quote, asked`, () => {
         for (const doc of [
           '> > ‸a⏎> -⏎⏎Next THEIRS.',
           'Para.⏎⏎> > ‸a⏎> -⏎⏎Next THEIRS.',
-          '> ‸# Harbor lamp fog⏎>⏎> Ledger THEIRS.',
-          '> > ‸# Harbor lamp fog⏎> >⏎> > Ledger THEIRS.',
+          // (In front of a heading's # in a quote, Bo's change further down in it, the heading's
+          // line is written alone: #2496, `backspace-heading-theirs.test.ts`.)
         ]) {
           const result = runScript({ ...script(at(doc)), ids: MANY });
-          // Asked, or (Bo's split) said no as the Epic already did: on the file's first line, under
-          // a paragraph, and in front of a heading's # two quotes deep. The file as it was, Bo's
-          // mark live.
+          // Asked, or (Bo's split) said no as the Epic already did: on the file's first line and
+          // under a paragraph. The file as it was, Bo's mark live.
           expect([[ASKED], [FIRST_LINE], [UNDERLINE], [IN_FRONT]], doc).toContainEqual(
             result.refusals,
           );
@@ -202,27 +203,34 @@ async function pressAsked(doc: string, answer: UntrackedAnswer, tracking = true)
   return { file, asked, notices };
 }
 
-describe('#2451: in front of a heading’s # on the file’s first line, Bo’s mark below: asked', () => {
+describe('#2496: in front of a heading’s # on the file’s first line, Bo’s mark below: written', () => {
   const LEDGER =
     '\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  q7tz: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
   for (const doc of [
     '> ‸# Harbor lamp fog\n>\n> Ledger <!--ins q7tz-->two<!--/q7tz-->.',
     '> > ‸# Harbor lamp fog\n> >\n> > Ledger <!--ins q7tz-->two<!--/q7tz-->.',
     '> ‸# Harbor lamp fog\n>\n> Ledger <!--del q7tz old -->.',
-    // (In a quote in an item lang-markdown's key does nothing: CodeMirror's deletes the space.)
     '- > ‸# Harbor lamp fog\n  > \n  > Ledger <!--ins q7tz-->two<!--/q7tz-->.',
   ]) {
     for (const eol of ['\n', '\r\n']) {
-      it(`${JSON.stringify(doc)}, ${JSON.stringify(eol)}: asked; Make Edit is the key without tracking`, async () => {
+      it(`${JSON.stringify(doc)}, ${JSON.stringify(eol)}: the heading’s line written, nothing asked`, async () => {
         const at = (doc + LEDGER).replace(/\n/g, eol);
-        const made = await pressAsked(at, 'make');
-        expect(made.asked).toEqual([`${ASKED} Make the edit without tracking?`]);
-        expect(made.notices).toEqual([]);
+        const made = await pressAsked(at, 'cancel');
+        // Nothing asked: the key is tracked, as the heading's line's own replacement, Bo's mark
+        // after it as it was.
+        expect(made.asked).toEqual([]);
+        // Only the quiet word that the edit was tracked as a replacement.
+        expect(made.notices).toEqual([expect.stringMatching(/^Tracked as a replacement of /)]);
+        expect(made.file).toMatch(
+          /^<!--sub [a-z0-9]{4} [->][^\r\n]*# Harbor lamp fog-->\r?\n\r?\n/,
+        );
         const off = await pressAsked(at, 'cancel', false);
-        expect(made.file).toBe(off.file);
+        expect(newestView(made.file).text).toBe(newestView(off.file).text);
         expect(made.file).toMatch(/<!--(?:ins|del) q7tz/);
-        const cancelled = await pressAsked(at, 'cancel');
-        expect(cancelled.file).toBe(at.replace('‸', ''));
+        // Bo's line, as it was.
+        const ledger = (file: string) =>
+          file.slice(file.indexOf('Ledger')).replace(/\r?\n\r?\n<!-- redlines[^]*$/, '');
+        expect(ledger(made.file)).toBe(ledger(at));
       });
     }
   }
