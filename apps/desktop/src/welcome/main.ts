@@ -32,6 +32,10 @@ import '@redlines/themes/tokens.css';
 import '../zoom.css';
 import '../ui/welcome-sheet.css';
 import './welcome.css';
+import { swallowBackAndForward } from '../text-system-keys.ts';
+
+// ⌃⌘← and ⌃⌘→ do nothing here, without a sound (#2341).
+swallowBackAndForward();
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 /** On Windows the app has no agents yet: the screen of the agents says so. */
