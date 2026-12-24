@@ -3,8 +3,10 @@
 // person's pending insertion in the parent item or a sibling (#2410). The fine write can't hold the
 // space (a marker would start the line), and the unit around the sub-item, the parent item, holds
 // their insertion. The sub-item alone is replaced, their insertion outside it, live and theirs
-// (#2439's review); never a replacement whose old text takes their insertion in. A task's box has
-// no such write: asked about, and never dropped.
+// (#2439's review); never a replacement whose old text takes their insertion in. A task's box is
+// the item's own change of type, as the Task command writes it (`fmt was=ul`), their insertion
+// outside it. Where neither reads right, the edit is asked about, naming whose change, and never
+// dropped.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
 import { parsed } from '../test-editors.ts';
@@ -58,7 +60,7 @@ const bodyOf = (editor: Editor) =>
   editor
     .getDoc()
     .split(/\r?\n<!-- redlines/)[0]!
-    .replace(/(<!--(?:sub|ins) |<!--\/)(?!zbb9)[a-z0-9]{4}/g, '$1ID');
+    .replace(/(<!--(?:sub|ins|fmt) |<!--\/)(?!zbb9)[a-z0-9]{4}/g, '$1ID');
 
 // [what, the body, the keys, the body after]
 const WRITTEN: [string, string, string, string][] = [
@@ -110,14 +112,73 @@ describe('a list marker typed at a sub-item’s text start, Bo’s insertion bes
     });
   }
 
+  // [what, the body, the keys, the body after]
+  const BOXES: [string, string, string, string][] = [
+    [
+      '`[ ] `, Bo’s insertion in the parent',
+      `- pw ${BO}\n  - sw\n`,
+      '[ ] ',
+      `- pw ${BO}\n  - [ ] <!--fmt ID was=ul-->\n    sw<!--/ID-->\n`,
+    ],
+    [
+      '`[ ] x`, the letter after the box',
+      `- pw ${BO}\n  - sw\n`,
+      '[ ] x',
+      `- pw ${BO}\n  - [ ] <!--ins ID-->\n    x<!--/ID--><!--fmt ID was=ul-->sw<!--/ID-->\n`,
+    ],
+    [
+      '`[x] x`, a checked box',
+      `- pw ${BO}\n  - sw\n`,
+      '[x] x',
+      `- pw ${BO}\n  - [x] <!--ins ID-->\n    x<!--/ID--><!--fmt ID was=ul-->sw<!--/ID-->\n`,
+    ],
+    [
+      '`[X] `, Bo’s insertion in a sibling',
+      `- pw\n  - xw ${BO}\n  - sw\n`,
+      '[X] ',
+      `- pw\n  - xw ${BO}\n  - [X] <!--fmt ID was=ul-->\n    sw<!--/ID-->\n`,
+    ],
+    [
+      '`[ ] `, CRLF',
+      `- pw ${BO}\r\n  - sw\r\n`,
+      '[ ] ',
+      `- pw ${BO}\r\n  - [ ] <!--fmt ID was=ul-->\r\n    sw<!--/ID-->\r\n`,
+    ],
+  ];
+  for (const [what, body, keys, after] of BOXES) {
+    it(`a task’s box, ${what}: the item’s change of type, Bo’s insertion outside it, nothing asked`, async () => {
+      const { editor, asked } = load(body, 'cancel');
+      await typeKeys(editor, keys);
+      expect(asked).toEqual([]);
+      expect(bodyOf(editor)).toBe(after);
+    });
+  }
+
   const ASKED =
-    "This change can't be tracked without taking in the pending changes and comments next to it. Make the edit without tracking?";
-  it('a task’s box: asked, in the words of the pending changes beside it; Cancel keeps the space out', async () => {
-    const { editor, asked } = load(`- pw ${BO}\n  - sw\n`, 'cancel');
-    await typeKeys(editor, '[ ] x');
-    expect(asked).toEqual([ASKED]);
-    expect(bodyOf(editor)).toBe(`- pw ${BO}\n  - <!--ins ID-->\n    [ ]x<!--/ID-->sw\n`);
-  });
+    "This change can't be tracked apart from Bo's pending change next to it. Made without tracking, it stays pending, as it is. Make the edit without tracking?";
+  // [what, the body, the keys, the body after Cancel]
+  const ASKS: [string, string, string, string][] = [
+    [
+      'a task’s box in a quote (no line of a quote can start a task’s item there)',
+      `> - pw ${BO}\n>   - sw\n`,
+      '[ ] x',
+      `> - pw ${BO}\n>   - <!--ins ID-->\n>     [ ]x<!--/ID-->sw\n`,
+    ],
+    [
+      '`2. `, a list that would start at 2 (micromark reads the file and the newest view apart)',
+      `- pw ${BO}\n  - sw\n`,
+      '2. ',
+      `- pw ${BO}\n  - <!--ins ID-->\n    2.<!--/ID-->sw\n`,
+    ],
+  ];
+  for (const [what, body, keys, after] of ASKS) {
+    it(`${what}: asked, naming Bo; Cancel keeps the space out`, async () => {
+      const { editor, asked } = load(body, 'cancel');
+      await typeKeys(editor, keys);
+      expect(asked).toEqual([ASKED]);
+      expect(bodyOf(editor)).toBe(after);
+    });
+  }
 
   it('with no mark of another person: written tracked, nothing asked', async () => {
     const { editor, asked } = load('- pw\n  - sw\n', 'cancel');

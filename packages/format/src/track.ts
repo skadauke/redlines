@@ -130,6 +130,8 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
+import { reject } from './decide.ts';
+import { trackedFormat } from './formatting.ts';
 import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
 import { scan } from './scan.ts';
@@ -7050,9 +7052,17 @@ function editsWideningIn(
       error instanceof EditError &&
       holdsTheirs(text, whole.changes, ctx.author.handle)
     ) {
+      // A task's box typed at the item's text start, in the author's own insertion: the item's
+      // type changed, as the Task command writes it, a format change with their mark outside
+      // (#2439's second review).
+      const box = boxAsTask(text, edits, again());
+      if (box) return box;
       const apart = widenedAtOnce(text, edits, again(), false, false, true);
       if (apart && !readsOtherMicromark(text, apart.changes)) return apart;
-      const asked = new EditError(TAKES_IN, 'no-legal-placement');
+      const asked = new EditError(
+        apartWords(text, whole.changes, ctx.author.handle),
+        'no-legal-placement',
+      );
       theirsInTheWay.add(asked);
       throw asked;
     }
@@ -7686,6 +7696,28 @@ function definitionReadsOtherwise(
 
 /** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
  * deciding the author's change would decide theirs. */
+/**
+ * The words of the question before a list typed in an item beside another person's change
+ * (#2439's second review): whose change the tracked write would take in, and that made without
+ * tracking it stays theirs, pending.
+ */
+function apartWords(text: string, changes: readonly TextChange[], author: string): string {
+  const parsed = parse(text);
+  const inside = new Set(
+    payloadMarksOf(parse(applyChanges(text, changes))).map(({ mark }) => mark.id),
+  );
+  const taken = parsed.marks.filter((mark) => mark.entry.by !== author && inside.has(mark.id));
+  const people = [...new Set(taken.map((mark) => mark.entry.by))];
+  const name =
+    people.length === 1
+      ? parsed.ledger.people.find((person) => person.handle === people[0])?.name
+      : undefined;
+  const whose =
+    people.length > 1 ? "other people's" : name === undefined ? "another person's" : `${name}'s`;
+  const many = taken.length > 1;
+  return `This change can't be tracked apart from ${whose} pending ${many ? 'changes' : 'change'} next to it. Made without tracking, ${many ? 'they stay' : 'it stays'} pending, as ${many ? 'they are' : 'it is'}.`;
+}
+
 function holdsTheirs(text: string, changes: readonly TextChange[], author: string): boolean {
   const theirs = new Set(
     parse(text)
@@ -8410,6 +8442,82 @@ export function trackedEdit(text: string, edit: TextChange, ctx: EditContext): T
 
 /** Whether `edits` are one insertion on an item's line after which the line's text starts with a
  * list marker of its own: a list in the item (#2410). */
+/**
+ * A task's box (`[ ]`, `[x]`) completed by the space typed after it at the start of a list item's
+ * text, the box all in the author's own pending insertion (`- <!--ins a-->[ ]<!--/a-->‸sw`): written
+ * as the Task command writes the item, a format change of its type (`fmt was=ul`, its box checked
+ * for `[x]`), the insertion taken back, where that reads alike in every order. Undefined otherwise
+ * (#2439's second review).
+ */
+function boxAsTask(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const edit = edits[0];
+  if (!edit || edits.length !== 1 || edit.from !== edit.to || !/^[ \t]$/.test(edit.insert)) {
+    return undefined;
+  }
+  // The author's insertion that holds the box, which starts the item's text.
+  const start = text.lastIndexOf('<!--ins ', edit.from);
+  if (start < 0) return undefined;
+  const from = text.lastIndexOf('\n', start - 1) + 1;
+  const lead = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+$/.exec(text.slice(from, start));
+  if (!lead) return undefined;
+  // (The opener on a line of its own, the box on the next, as an item's text that a marker starts
+  // is written.)
+  const own = /^<!--ins ([a-z0-9]+)-->(?:\r?\n[ \t>]*)?(\[[ xX]\])$/.exec(
+    text.slice(start, edit.from),
+  );
+  if (!own) return undefined;
+  const id = own[1]!;
+  const closer = `<!--/${id}-->`;
+  if (!text.startsWith(closer, edit.from)) return undefined;
+  const parsed = parse(text);
+  const mark = parsed.marks.find((m) => m.id === id);
+  if (!mark || mark.kind !== 'ins' || mark.entry.by !== ctx.author.handle) return undefined;
+  const marker = lead[0].trimEnd().replace(/^[ \t>]*/, '');
+  if (!/^[-*+]$/.test(marker)) return undefined;
+  try {
+    const base = applyChanges(text, reject(text, id));
+    const at = start;
+    const end = base.indexOf('\n', at);
+    const range = { from: at, to: end < 0 ? base.length : end };
+    const made = trackedFormat(base, range, { kind: 'block', to: 'task' }, ctx);
+    let out = applyChanges(base, made.changes);
+    // A checked box (`[x]`, `[X]`): the task's new syntax checked, in the same format change, whose
+    // rejection writes the bullet back whatever the box.
+    if (own[2] !== '[ ]') {
+      const box = out.indexOf('[ ]', at);
+      if (box < 0 || box > out.indexOf('\n', at)) return undefined;
+      out = out.slice(0, box + 1) + own[2][1] + out.slice(box + 2);
+      // Rejecting it gives the item as it was.
+      const fmt = made.markIds[0];
+      const body = (t: string) => t.slice(0, parse(t).ledgerRange?.from ?? t.length);
+      if (!fmt || body(applyChanges(out, reject(out, fmt))) !== body(base)) return undefined;
+    }
+    let lo = 0;
+    while (lo < text.length && lo < out.length && text[lo] === out[lo]) lo++;
+    let hi = 0;
+    while (
+      hi < text.length - lo &&
+      hi < out.length - lo &&
+      text[text.length - 1 - hi] === out[out.length - 1 - hi]
+    ) {
+      hi++;
+    }
+    const changes = [{ from: lo, to: text.length - hi, insert: out.slice(lo, out.length - hi) }];
+    // Never a write that takes their mark in.
+    if (readsOtherMicromark(text, changes) || holdsTheirs(text, changes, ctx.author.handle)) {
+      return undefined;
+    }
+    return { changes, markIds: made.markIds, extendedIds: [] };
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+}
+
 function listInItem(text: string, edits: readonly TextChange[]): boolean {
   if (edits.length !== 1) return false;
   const edit = edits[0]!;
