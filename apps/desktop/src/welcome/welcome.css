@@ -7,6 +7,12 @@
  * grays are the theme's, as in the card.
  */
 
+/* Elements with a display of their own still hide, as in the app's windows (styles.css): the list of
+   agents, the choice of who answers and the skill's row are hidden until the agents are found. */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
