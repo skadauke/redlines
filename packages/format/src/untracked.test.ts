@@ -218,6 +218,31 @@ describe('typing with Track Changes off (format §3.10)', () => {
     expect(original(all)).toBe('New.');
   });
 
+  it('types at the start of the item a tracked Return began: the split stands alone (#2461)', () => {
+    // Nothing of the insertion stands before the split, so there is no first part: the part
+    // after the typed text keeps the insertion's id, and the ledger keeps its entries.
+    for (const [body, want] of [
+      [
+        '- <!--ins k3x9--><!--split s3vb-->\n- x<!--/k3x9-->apples\n- pears',
+        '- <!--split s3vb-->\n- Q<!--ins k3x9-->x<!--/k3x9-->apples\n- pears',
+      ],
+      [
+        '> <!--ins k3x9--><!--split s3vb-->\n>\n> x<!--/k3x9-->apples',
+        '> <!--split s3vb-->\n>\n> Q<!--ins k3x9-->x<!--/k3x9-->apples',
+      ],
+    ] as const) {
+      for (const eol of ['\n', '\r\n']) {
+        const text = file(body, { k3x9: 'bo', s3vb: 'bo' }).replaceAll('\n', eol);
+        const after = untrack(text, type(text.indexOf('x<!--/'), 'Q'), ['w8nn']);
+        expect(bodyOf(after)).toBe(want.replaceAll('\n', eol));
+        expect(after).not.toContain('w8nn');
+        expect(parse(after).warnings).toEqual([]);
+        expect(newest(after)).toBe(newest(text).replace('xapples', 'Qxapples'));
+        expectSound(`${body} ${JSON.stringify(eol)}`, after);
+      }
+    }
+  });
+
   describe('a line break at the edge of a comment or a highlight (format §4)', () => {
     // A line break is not text of the range. Written inside it, at its end, it would leave the
     // closer alone on a line of its own, which the editor hides: Enter would look like moving down,

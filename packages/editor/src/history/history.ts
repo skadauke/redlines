@@ -59,7 +59,7 @@ import { parsedField } from '../tracked/field.ts';
 import type { AgentStep } from '../api.ts';
 import { plainIntent, recordedAs } from '../tracked/intent.ts';
 import type { StepLabel } from './names.ts';
-import { maxOf } from '../many.ts';
+import { maxOf, pushAll } from '../many.ts';
 
 /** The branch a step is popped from: the steps done, or the steps undone. */
 const DONE = 0;
@@ -764,6 +764,42 @@ function insertsInside(changes: ChangeSet, remote: ChangeDesc): boolean {
 }
 
 /**
+ * The marks `tr` made by parting one of the marks `ids`: new in it, by the same person, over text
+ * that was in that mark before (a mark of new text, typed tracked, is not one).
+ */
+function piecesOf(ids: readonly string[], tr: Transaction): string[] {
+  const before = tr.startState.field(parsedField, false);
+  const after = tr.state.field(parsedField, false);
+  if (!before || !after) return [];
+  const known = new Set(before.marks.map((mark) => mark.id));
+  const own = before.marks.filter((mark) => ids.includes(mark.id));
+  if (!own.length) return [];
+  const back = tr.changes.invertedDesc;
+  return after.marks
+    .filter((mark) => !known.has(mark.id))
+    .filter((mark) => {
+      const entry = after.ledger.marks[mark.id];
+      return (
+        !!entry &&
+        mark.segments.some((g) => {
+          const from = back.mapPos(g.content.from, 1);
+          const to = back.mapPos(g.content.to, -1);
+          return (
+            from < to &&
+            own.some(
+              (was) =>
+                before.ledger.marks[was.id]?.by === entry.by &&
+                was.kind === mark.kind &&
+                was.segments.some((w) => w.content.from <= from && to <= w.content.to),
+            )
+          );
+        })
+      );
+    })
+    .map((mark) => mark.id);
+}
+
+/**
  * Whether `tr` inserted text inside the content of any of the marks `ids`, text that rejecting the
  * marks would take with their own. A tracked insertion of another person splits a mark's segments
  * around itself, and is then no part of them.
@@ -975,6 +1011,167 @@ function takenBack(event: HistEvent, state: EditorState): ChangeSet | 'nothing' 
     after = applyChanges(after, strays);
   }
   return middle.compose(ChangeSet.of(ledgerSync(after, notes), after.length));
+}
+
+/**
+ * The changes that take back an untracked step another person's edit has touched, by its text alone:
+ * what it typed goes and what it deleted comes back, and the markers it wrote, which their edits
+ * have since moved or written again, are left to the marks that stand. A mark of theirs its typing
+ * parted is joined again where nothing is left between the parts (#2461). Null when that can't be
+ * written soundly: the step deleted markers, or the text it gives has a warning the text doesn't.
+ */
+function untrackedBack(
+  event: HistEvent,
+  state: EditorState,
+  config: Required<HistoryConfig>,
+): ChangeSet | null {
+  return markersLeft(event, state) ?? textOnly(event, state, config);
+}
+
+/** `untrackedBack` with the step's own changes, less the markers it wrote. */
+function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
+  const doc = state.doc.toString();
+  let before;
+  try {
+    before = parse(doc);
+  } catch {
+    return null;
+  }
+  const markers = (t: string) => (t.match(/<!--[^]*?-->/g) ?? []).toSorted().join('');
+  const body = bodyEdits(event.changes!, doc);
+  // Edits that only move markers (an opener the step moved past its typing, put back) are made as
+  // they are; else the markers it wrote, which are theirs to place now, are left out.
+  const moves =
+    markers(body.map((edit) => doc.slice(edit.from, edit.to)).join('')) ===
+    markers(body.map((edit) => edit.insert).join(''));
+  const text: TextChange[] = [];
+  for (const edit of body) {
+    const gone = markers(doc.slice(edit.from, edit.to));
+    if (moves || gone === markers(edit.insert)) text.push(edit);
+    else if (gone) return null;
+    else text.push({ ...edit, insert: edit.insert.replace(/<!--[^]*?-->/g, '') });
+  }
+  // A line break and container prefix put back after an opener (its carrier, format §3.3) goes
+  // after the opener that starts a line of text again, wherever their edits have moved it.
+  const carriers: string[] = [];
+  for (let i = text.length - 1; i >= 0; i--) {
+    const edit = text[i]!;
+    if (edit.from === edit.to && /^(?:\r?\n[> \t]*)+$/.test(edit.insert)) {
+      carriers.push(edit.insert);
+      text.splice(i, 1);
+    } else if (edit.from === edit.to && !edit.insert) text.splice(i, 1);
+  }
+  let changes = ChangeSet.of(text, doc.length);
+  let after = applyChanges(doc, text);
+  if (carriers.length) {
+    const was = new Set(before.warnings.map((w) => w.code + (w.id ?? '')));
+    const put = parse(after)
+      .warnings.filter((w) => w.code === 'line-start-marker' && w.range && !was.has(w.code + w.id))
+      .slice(0, carriers.length)
+      .map((w, i) => ({ from: w.range!.to, to: w.range!.to, insert: carriers[i]! }));
+    changes = changes.compose(ChangeSet.of(put, after.length));
+    after = applyChanges(after, put);
+  }
+  const notes: Record<string, LedgerNote> = {};
+  // A part of a mark that now follows the part before it, with nothing between, joins it.
+  for (let joined = true; joined;) {
+    joined = false;
+    const parsed = parse(after);
+    for (const mark of parsed.marks) {
+      const [seg] = mark.segments;
+      if (mark.segments.length !== 1 || !seg?.close || mark.kind !== 'ins') continue;
+      const prev = parsed.marks.find(
+        (other) =>
+          other !== mark &&
+          other.kind === 'ins' &&
+          other.segments.length === 1 &&
+          other.segments[0]!.close?.to === seg.open.from &&
+          !before.marks.some((was) => was.id === mark.id && was.segments.length > 1) &&
+          other.entry.by === mark.entry.by &&
+          other.entry.at === mark.entry.at,
+      );
+      if (!prev) continue;
+      const close = prev.segments[0]!.close!;
+      const join = [
+        { from: close.from, to: seg.open.to, insert: '' },
+        { from: seg.close.from, to: seg.close.to, insert: `<!--/${prev.id}-->` },
+      ];
+      notes[mark.id] = { entry: mark.entry };
+      changes = changes.compose(ChangeSet.of(join, after.length));
+      after = applyChanges(after, join);
+      joined = true;
+      break;
+    }
+  }
+  const sync = ledgerSync(after, notes);
+  changes = changes.compose(ChangeSet.of(sync, after.length));
+  after = applyChanges(after, sync);
+  try {
+    const result = parse(after);
+    const ledgers = (t: string) => t.match(/^<!-- redlines/gm)?.length ?? 0;
+    if (result.warnings.length > before.warnings.length) return null;
+    if (ledgers(after) > Math.max(1, ledgers(doc))) return null;
+  } catch {
+    return null;
+  }
+  return changes;
+}
+
+/**
+ * `untrackedBack` where the step's changes, mapped over theirs, can't be made soundly: its text
+ * alone, taken out and put back as the person's edits are written now, around the marks that stand.
+ */
+function textOnly(
+  event: HistEvent,
+  state: EditorState,
+  config: Required<HistoryConfig>,
+): ChangeSet | null {
+  const doc = state.doc.toString();
+  const marker = /<!--[^]*?-->/g;
+  const edits: TextChange[] = [];
+  for (const edit of bodyEdits(event.changes!, doc)) {
+    const put = edit.insert.replace(marker, '');
+    const plain = /^(?:\r?\n[> \t]*)*$/.test(put) ? '' : put;
+    let at = edit.from;
+    const parts: TextChange[] = [];
+    for (const found of doc.slice(edit.from, edit.to).matchAll(marker)) {
+      const start = edit.from + found.index;
+      if (start > at) parts.push({ from: at, to: start, insert: '' });
+      at = start + found[0].length;
+    }
+    if (edit.to > at) parts.push({ from: at, to: edit.to, insert: '' });
+    if (plain) {
+      if (parts[0]) parts[0] = { ...parts[0], insert: plain };
+      else parts.push({ from: edit.from, to: edit.from, insert: plain });
+    }
+    pushAll(edits, parts);
+  }
+  if (!edits.length) return null;
+  const written = writtenAsOwn(config, state, doc, edits);
+  if (!written) return null;
+  try {
+    const after = written.apply(state.doc).toString();
+    const ledgers = (t: string) => t.match(/^<!-- redlines/gm)?.length ?? 0;
+    if (parse(after).warnings.length > parse(doc).warnings.length) return null;
+    if (ledgers(after) > Math.max(1, ledgers(doc))) return null;
+  } catch {
+    return null;
+  }
+  return written;
+}
+
+/** Whether the step, taken back as recorded, would leave the file with a warning it hasn't. */
+function breaksFile(event: HistEvent, state: EditorState): boolean {
+  // Only a step that edits made since it was recorded have moved: alone, its way back is exact.
+  if (!event.changes || !event.mapped || event.mapped.empty) return false;
+  const before = state.field(parsedField, false);
+  if (!before) return false;
+  try {
+    const after = parse(plainWay(event, state).apply(state.doc).toString());
+    return after.warnings.length > before.warnings.length;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -1367,11 +1564,18 @@ class HistoryState {
     for (let i = done.length - 1; i >= 0; i--) {
       const event = done[i]!;
       if (!event.changes) continue;
+      // Their untracked typing inside one of the step's marks parts it: the part after their text
+      // is a new mark, with a copy of the entry (format §2.4). It is the step's too, and goes
+      // with it on Undo (#2461).
+      const born = tr && event.meta.marks.length ? piecesOf(event.meta.marks, tr) : [];
+      if (born.length) {
+        done[i] = event.withMeta({ ...event.meta, marks: [...event.meta.marks, ...born] });
+      }
       const { person, touchedBy, tainted, taintedIds } = event.meta;
-      if (person && person !== remote.person && touches(event.changes, m)) {
+      if (person && (person !== remote.person || born.length) && touches(event.changes, m)) {
         const typed = tr && event.meta.marks.length ? typedInsideMarks(event.meta.marks, tr) : [];
         const ids = [...new Set([...(taintedIds ?? []), ...typed])];
-        done[i] = event.withTouched(
+        done[i] = done[i]!.withTouched(
           touchedBy ?? remote.name,
           (tainted ?? false) ||
             ids.length > 0 ||
@@ -1438,7 +1642,11 @@ class HistoryState {
       // Its marks are rejected by id when they are all there, or what they left is written as the
       // person's own edit; else the step's changes, mapped over theirs, take your text and keep
       // theirs. The caret goes to what it gave back.
-      const touched = side === DONE && !!event.meta.person && !!event.meta.touchedBy;
+      // A step of the person's whose way back, mapped over edits made elsewhere (their other window,
+      // which isn't another person), would break the file is taken back as a touched one is (#2461).
+      const broken =
+        side === DONE && !!event.meta.person && !event.meta.touchedBy && breaksFile(event, state);
+      const touched = (side === DONE && !!event.meta.person && !!event.meta.touchedBy) || broken;
       const personal = touched ? takenBack(event, state) : null;
       if (personal === 'nothing') {
         // Nothing of the step is left: Undo goes on to the step below, with no message.
@@ -1481,7 +1689,11 @@ class HistoryState {
         };
       };
       // As recorded, or made again with its ledger from its notes (`plainWay`).
-      const changes = personal ? event.changes : plainWay(event, state);
+      const changes = personal
+        ? event.changes
+        : ((touched && !event.meta.marks.length
+            ? untrackedBack(event, state, state.facet(historyConfig))
+            : null) ?? plainWay(event, state));
       const meta = personal ? noted(personal) : noted(changes);
       // A step made again (its ledger from its notes) writes other bytes than it recorded: the
       // steps below are mapped over that difference, as below for a personal one (#2461).
