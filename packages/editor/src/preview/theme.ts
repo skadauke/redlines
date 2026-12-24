@@ -1168,10 +1168,12 @@ export const baseThemeSpec: ThemeSpec = {
   '&.rl-cell-selecting .rl-trow > .rl-tc:last-child:has(.rl-sel)': { backgroundSize: '100% 100%' },
   // The same for a change inside a selected cell (inserted, deleted or formatted text): its author's
   // color on the selection's blue would be unreadable, so it takes the ink as the cell's text does.
-  '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel) :is(.rl-ins, .rl-del, .rl-fmt)': {
-    color: 'inherit',
-    textDecorationColor: 'currentColor',
-  },
+  // (Simple's inserted text, `rl-ins-plain`, is colored and nothing more: it takes the ink too.)
+  '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel) :is(.rl-ins, .rl-ins-plain, .rl-del, .rl-fmt)':
+    {
+      color: 'inherit',
+      textDecorationColor: 'currentColor',
+    },
   '.rl-sel': { color: 'inherit' },
   // The text highlight stays out of the table's rows while cells are selected: the cells are the
   // selection. The page's own highlight of the text between the first and the last cell reached

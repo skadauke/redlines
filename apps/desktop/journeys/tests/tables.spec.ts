@@ -805,9 +805,11 @@ test.describe('tables @tables', () => {
         ];
         return {
           selection,
-          inks: [...document.querySelectorAll<HTMLElement>('.rl-tc:has(.rl-sel) .rl-ins')].map(
-            (el) => ({ color: getComputedStyle(el).color, ink }),
-          ),
+          inks: [
+            ...document.querySelectorAll<HTMLElement>(
+              '.rl-tc:has(.rl-sel) :is(.rl-ins, .rl-ins-plain)',
+            ),
+          ].map((el) => ({ color: getComputedStyle(el).color, ink })),
           cells: cells.map((cell) => {
             const style = getComputedStyle(cell);
             return {
