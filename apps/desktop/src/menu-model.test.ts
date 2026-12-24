@@ -59,6 +59,7 @@ function commands() {
     openAbout: vi.fn(),
     openPreferences: vi.fn(),
     showAgentLogs: vi.fn(),
+    welcomeDocument: vi.fn(),
     reportProblem: vi.fn(),
     revealCrashLog: vi.fn(),
   } satisfies MenuCommands;
@@ -315,6 +316,8 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Window')).toEqual(['Minimize', 'Zoom', '---', 'BringAllToFront']);
     expect(model.menus.find((menu) => menu.title === 'Window')?.windowsMenu).toBe(true);
     expect(readsAll(model, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -329,6 +332,8 @@ describe('the menu model', () => {
     const writeToLog = vi.fn();
     const dev = appMenuModel({ ...commands(), writeToLog, revealDevLog: vi.fn() }, registryOf());
     expect(readsAll(dev, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -347,6 +352,10 @@ describe('the menu model', () => {
     actionRow(again, 'Help', 'Replay Onboarding').action();
     expect(replay).toHaveBeenCalledOnce();
     expect(readsAll(release, 'Help').flat().join()).not.toMatch(/Onboarding/);
+    // Welcome to Redlines is in every build (#2351).
+    const welcome = commands();
+    actionRow(appMenuModel(welcome, registryOf()), 'Help', 'Welcome to Redlines').action();
+    expect(welcome.welcomeDocument).toHaveBeenCalledOnce();
     actionRow(dev, 'Help', 'Write to Log…').action();
     expect(writeToLog).toHaveBeenCalledOnce();
   });
