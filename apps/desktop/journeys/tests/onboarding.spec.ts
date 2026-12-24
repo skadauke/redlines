@@ -500,11 +500,14 @@ test('the tour’s third card by the mouse: the change’s hover card is over th
   // What is drawn on top at the middle of Accept is the hover card: the tour's card (z-index 410)
   // is under CodeMirror's hover card wherever the two meet.
   const box = (await accept.boundingBox())!;
-  const onTop = await page.evaluate(
-    ([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.cm-tooltip-hover'),
-    [box.x + box.width / 2, box.y + box.height / 2],
-  );
-  expect(onTop).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.cm-tooltip-hover'),
+        [box.x + box.width / 2, box.y + box.height / 2],
+      ),
+    )
+    .toBe(true);
   await accept.click();
   await expect(card.locator('.rl-tour-done')).toContainText('Decided');
   await expect(card).toHaveAttribute('aria-label', 'You’re all set', { timeout: 5000 });
