@@ -15,7 +15,7 @@ import {
   type Line,
   type Text,
 } from '@codemirror/state';
-import type { FormatOp, MarkRange } from '@redlines/format';
+import { TAKES_IN, type FormatOp, type MarkRange } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import {
@@ -26,7 +26,7 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { acceptChoices, calloutHead, trackingField } from '../tracked/typing.ts';
+import { acceptChoices, calloutHead, setTrackingEffect, trackingField } from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -281,6 +281,46 @@ function fenceUnder(state: EditorState, line: Line): boolean {
   // is asked about first, `fenceAccept`).
   const me = state.facet(authorFacet)?.handle;
   return !!state.field(trackingField, false) && changes.every((mark) => mark.entry.by === me);
+}
+
+/** The list item before `node` among its siblings, past the quote markers between them. */
+function itemBeforeIn(node: SyntaxNode | null): SyntaxNode | null {
+  let at = node?.prevSibling ?? null;
+  while (at && at.name !== 'ListItem') at = at.prevSibling;
+  return at;
+}
+
+/** Whether another person's mark has a marker in `from`–`to`. */
+function othersMarkAt(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const me = state.facet(authorFacet)?.handle;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(
+        ({ open, close }) =>
+          (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+      ),
+  );
+}
+
+/** Whether the tracked layer writes `edit` so that a mark of another person's is no longer live in
+ * the file: taken into the old text of a replacement. */
+function takesOthersIn(state: EditorState, edit: KeyEdit): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = parsed.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id);
+  if (theirs.length === 0) return false;
+  const after = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+  }).state;
+  if (after.doc === state.doc) return false;
+  const live = new Set(after.field(parsedField).marks.map((mark) => mark.id));
+  return theirs.some((id) => !live.has(id));
 }
 
 /** Return above a Quarto div's closing fence: an empty paragraph under the text, above the fence. */
@@ -928,7 +968,20 @@ function doneTaskAbove(
   // line, a loose list's with the others (the format puts no closer on the blank line under it).
   const first = BLANK.test(over.text) && n > 2 && quotes(over.text) === quotes(item.line.text);
   if (!item.node.prevSibling && !first) return null;
-  if (first && !item.loose) {
+  // A list in a quote, with the quote's blank line (`>`) over this, its second item or a later
+  // one: an insertion at the end of that line puts its opener on it, which the format writes as a
+  // replacement of the whole list, taking in another person's marks there, or, under a line of
+  // text there (a paragraph, a callout's title), as two tight lists (the review of #2317). The
+  // empty item goes in at the end of the item above, with a blank line of the quote's own: the list
+  // is as loose as it was, and reads as Track Changes off writes it (which puts no blank line
+  // between the new item and this one).
+  const itemBefore = (node: typeof item.node | null) => {
+    let at = node?.prevSibling ?? null;
+    while (at && at.name !== 'ListItem') at = at.prevSibling;
+    return at;
+  };
+  const inQuote = BLANK.test(over.text) && quotes(item.line.text) > 0 && !!itemBefore(item.node);
+  if (first && !item.loose && !inQuote) {
     const insert = line;
     return {
       changes: [{ from: over.to, insert }],
@@ -949,7 +1002,7 @@ function doneTaskAbove(
   if (split.test(doc.line(k).text) || (k > 1 && split.test(doc.line(k - 1).text))) return null;
   if (first && quotes(doc.line(k).text) !== quotes(item.line.text)) return null;
   const at = doc.line(k).to;
-  const insert = `${between}${line}`;
+  const insert = `${inQuote && !between ? `\n${blankOf(item.indent)}` : between}${line}`;
   return {
     changes: [{ from: at, insert }],
     selection: EditorSelection.single(start + insert.length),
@@ -1035,7 +1088,10 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     // container's first line), the key writes as it does for any task: the new item takes a copy of
     // the box; and where the format refuses the write, too.
     const isDone = !!box && tracking && /^\[[xX]\]/.test(state.sliceDoc(box.from, box.from + 3));
-    const done = isDone ? doneTaskAbove(state, item, start, between) : null;
+    // A task not done in a list of `*`, under an item, likewise (#2190): there the format writes the
+    // item's own new line as a replacement of the whole list, which takes in another person's marks.
+    const starred = !!box && tracking && item.marker.startsWith('*') && !!item.node.prevSibling;
+    const done = isDone || starred ? doneTaskAbove(state, item, start, between) : null;
     const at = box && !tracking ? box.from : block.text.from;
     const insert = !box
       ? `${between}\n${sibling}`
@@ -1063,7 +1119,23 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       ['paragraph', 'heading', 'table'].includes(aboveBlock.kind) &&
       !/^[ \t>]*(?:=+|-+|\*{3,}|_{3,})[ \t]*$/.test(above.text) &&
       !/^[ \t>]*\[[^\]]+\]:/.test(above.text);
-    const joinedBreak = items.length > 1 || (item.marker === '-' && textAbove);
+    // In a quote, a line of the quote's own text right above (a paragraph, a callout's title): the
+    // new item and the blank line it needs go in as one insertion at the end of that line, as in the
+    // text of an item. Two insertions, or a copy of the box at the item's text, were written as a
+    // replacement of the item or the quote, which took in another person's marks in them (#2368).
+    const quoteDepth = (text: string) => (/^[ \t>]*/.exec(text)?.[0].match(/>/g) ?? []).length;
+    const inQuoteText =
+      !!above &&
+      tracking &&
+      quoteDepth(item.line.text) > 0 &&
+      quoteDepth(above.text) === quoteDepth(item.line.text) &&
+      !HARD_BREAK_END.test(above.text) &&
+      // An item's text that starts with a mark's opener, with no box before it: the write moved
+      // the text under the opener to a line of its own, inside that mark (the key's write with
+      // Track Changes off does the same); the key writes as before there.
+      (!!box || start === block.text.from) &&
+      !/^[ \t>]*(?:=+|-+|\*{3,}|_{3,}|`{3,}|~{3,})[ \t]*$/.test(above.text);
+    const joinedBreak = items.length > 1 || (item.marker === '-' && textAbove) || inQuoteText;
     if (under && tracking && joinedBreak && HARD_BREAK_END.test(above.text)) {
       // A hard break above: the break typed after its backslash would put a marker right behind it.
       return refuse(NEEDS_BLANK_AFTER_HARD_BREAK);
@@ -1100,6 +1172,28 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       userEvent: 'input.break',
       caretAt: start,
     };
+    // A list's first task item whose own text holds another person's pending mark, with no line of
+    // text above it in its container to write the new item at the end of: where the tracked layer
+    // writes the item's new line as a replacement of the item that takes in their mark (in a list
+    // of `*`, whose typed bullet the format reads as an emphasis delimiter, #2393), the key asks to
+    // make the edit without tracking, which keeps every mark (#2368). Never to accept their change
+    // (#2202): the edit Track Changes off makes is the one asked about. Tried only there: no other
+    // key pays for it.
+    if (
+      !done &&
+      tracking &&
+      box &&
+      !itemBeforeIn(item.node) &&
+      othersMarkAt(state, item.line.from, block.lines.to) &&
+      takesOthersIn(state, edit)
+    ) {
+      const untracked = planReturn(state.update({ effects: setTrackingEffect.of(false) }).state);
+      return {
+        ...nothing(state),
+        refusal: TAKES_IN,
+        ...(untracked && !untracked.refusal ? { untracked } : {}),
+      };
+    }
     return done ? { ...done, fallback: edit } : edit;
   }
   // The start of a later paragraph of the item: an empty paragraph above it, in the item, as in
