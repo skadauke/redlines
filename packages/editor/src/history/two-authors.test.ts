@@ -259,6 +259,13 @@ function runRow(
     const doc0 = A.view.state.doc.toString();
     const nv0 = nv(doc0);
     trace.push(`sentB pending at start: ${sentB.length}`);
+    const pressed = (label: string, press: () => unknown) => {
+      try {
+        press();
+      } catch (e) {
+        fails.push(`${label}: threw ${String(e).slice(0, 120)}`);
+      }
+    };
     const check = (label: string, qWant: number, extra?: () => string | null) => {
       const ta = A.view.state.doc.toString();
       const tb = B.view.state.doc.toString();
@@ -320,8 +327,8 @@ function runRow(
     let undos = 0;
     for (let i = 0; i < 3 && undoDepth(A.view.state) > 0; i++) {
       const was = A.view.state.doc.toString();
-      undoSayingWhy(A.view);
-      // Every press takes something back: a key is never a silent no-op.
+      // Every press takes something back, and never throws: a key is never a silent no-op.
+      pressed(`A undo ${undos + 1}`, () => undoSayingWhy(A.view));
       if (A.view.state.doc.toString() === was) fails.push(`A undo ${undos + 1}: nothing changed`);
       parsed(A);
       forward(sentA, B, 'ada');
@@ -339,7 +346,7 @@ function runRow(
     // A redoes all.
     for (let i = 0; i < undos; i++) {
       const was = A.view.state.doc.toString();
-      redoSayingWhy(A.view);
+      pressed(`A redo ${i + 1}`, () => redoSayingWhy(A.view));
       if (A.view.state.doc.toString() === was) fails.push(`A redo ${i + 1}: nothing changed`);
       parsed(A);
       forward(sentA, B, 'ada');
@@ -409,4 +416,56 @@ describe('two authors, Undo and Redo (#2461)', () => {
       60_000,
     );
   }
+});
+
+describe('a step of yours below the Return, Undo after the other author typed (#2490, round 2)', () => {
+  it('takes back each step in turn, gives every byte back on Redo, and no press throws', () => {
+    // Ada types `z` after `pears`, then Return before `apples` and `x`; Bo, tracked, types `Q`
+    // after `pears`. Her first Undo takes the Return and `x`; her second takes `z` away, with Bo's
+    // `Q` kept, where it threw (the Return's step, left with nothing, was dropped without mapping
+    // the steps below over what it recorded).
+    for (const bTracked of [true, false]) {
+      const sentA: ChangeSet[] = [];
+      const sentB: ChangeSet[] = [];
+      const doc = '- apples\n- pears\n';
+      const A = window(doc, 'ada', true, sentA);
+      const B = window(doc, 'bo', bTracked, sentB);
+      typeIn(A, A.view.state.doc.toString().indexOf('pears') + 5, 'z');
+      forward(sentA, B, 'ada');
+      A.view.dispatch({ selection: { anchor: 2 } });
+      runScopeHandlers(A.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+      parsed(A);
+      typeIn(A, A.view.state.selection.main.head, 'x');
+      forward(sentA, B, 'ada');
+      const tb = B.view.state.doc.toString();
+      typeIn(B, tb.indexOf('pears') + 5, 'Q');
+      forward(sentB, A, 'bo');
+      const states = [A.view.state.doc.toString()];
+      const views: string[] = [];
+      while (undoDepth(A.view.state) > 0) {
+        expect(() => undoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        const now = A.view.state.doc.toString();
+        expect(now, 'an Undo that changes nothing').not.toBe(states.at(-1));
+        expect(B.view.state.doc.toString()).toBe(now);
+        expect(parse(now).warnings).toEqual([]);
+        states.push(now);
+        views.push(newestView(now).text.split('\n\n<!-- redlines')[0]!.trimEnd());
+      }
+      // Every step of hers taken back, Bo's letter kept.
+      // Bo's untracked `Q` beside the open item leaves the Return a step of its own.
+      expect(views).toEqual([
+        ...(bTracked ? [] : ['- \n- apples\n- pearsQz']),
+        '- apples\n- pearsQz',
+        '- apples\n- pearsQ',
+      ]);
+      for (let i = states.length - 2; i >= 0; i--) {
+        expect(() => redoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        expect(A.view.state.doc.toString()).toBe(states[i]);
+      }
+    }
+  });
 });

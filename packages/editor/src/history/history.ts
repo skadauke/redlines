@@ -1010,6 +1010,10 @@ function withoutDead(branch: Branch, state: EditorState): Branch {
     if (!dead) break;
     left = left.length === 1 ? none : left.slice(0, left.length - 1);
     if (top.mapped) left = addMappingToBranch(left, top.mapped);
+    // The steps below stand where the step's recorded way back would leave the text; nothing is
+    // written for it, so they are mapped back over that to the text as it stands (round 2 of #2490).
+    const nothing = ChangeSet.empty(state.doc.length);
+    left = addMappingToBranch(left, difference(state.doc, top.changes, nothing));
   }
   return left;
 }
