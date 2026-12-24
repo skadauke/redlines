@@ -2173,7 +2173,10 @@ and the blank lines after it stay: `Title<!--del k3x9 \n===-->\n\nNext.` reads a
 holds an underline holds the blank lines after it too, and a change that touches a break takes all
 of it; a range that starts after the text above, on its line (at the end of it, or inside it), and
 ends where the underline does is the exception, since what follows is the break between the two
-blocks that are left. The line above has to be words, not another block's (a comment, a fence, a
+blocks that are left. A replacement at the end of the body that ends in front of the spaces or tab
+that end the underline counts as ending where the underline does, since those are the text's end
+(#2427), where what it types ends on the underline's line; where it goes on past that line, or
+the write would read otherwise, the replacement is written as before. The line above has to be words, not another block's (a comment, a fence, a
 definition, a rule, front matter: there the break goes with it, as before), and the range does not
 start a line (a heading's second line and its underline are written as before, the marker standing
 after the first line's break). A range that goes on into the break after the underline (a selection
@@ -2765,7 +2768,14 @@ decides them. The breaks in front of the first line and after the last stay spli
 into a bullet typed just before below a paragraph (empty, or at the start, in the middle or at the
 end of its text), the second indented as the item's text is, are that
 (`text<!--ins m2bd--><!--split p7qd-->⏎⏎- pqa⏎⏎  pqb<!--/m2bd-->`, #1964): written as splits, the
-second break takes the item's indentation only while the first is accepted. Where that write is no
+second break takes the item's indentation only while the first is accepted. The same holds where
+the bullet is another person's, typed in their pending insertion or after their split (a Return and
+`- ` typed in a paragraph, `te<!--split n8fx-->⏎⏎- xt`), and the new split's line goes on under it:
+the split depends on their change, whose rejection takes the item's marker away and makes the next
+line's indentation text, and the breaks between the pasted lines are text of the author's insertion
+(`text<!--ins m2bd--><!--split n8fx-->⏎⏎- <!--/m2bd--><!--ins p7qd-->⏎  pqa⏎⏎  pqb<!--/p7qd-->`,
+#2024). Only a split the edit makes, of the author's, that depends on another person's change is
+written so; one that depends on the author's own change was already (#1964). Where that write is no
 legal form either, or the file reads otherwise than its newest view (a paste whose last line is a
 rule or a setext underline, which the insertion's closer behind it makes text), the edit is widened
 as before (§3.12).
