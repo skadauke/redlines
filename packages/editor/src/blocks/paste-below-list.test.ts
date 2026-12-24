@@ -246,9 +246,9 @@ describe('blocks pasted below a list that holds Bo’s insertion (#2320)', () =>
 });
 
 // Items pasted on the empty line right under a block whose last line ends in Bo's deletion: the
-// replacement of the block and the one after would fold his deletion in. They are an insertion of
-// Ada's after the block's last line, his deletion outside it (#2320's review). The empty line the
-// caret stood in stays under the items.
+// replacement of the block and the one after would fold his deletion in. They are written after the
+// block's last line, his deletion outside it and as it was: an insertion, or a replacement of the
+// line break after his deletion only (#2320's review).
 describe('items pasted right under a block that ends in Bo’s deletion (#2320)', () => {
   const bos = (file: string) =>
     parse(file)
@@ -277,8 +277,9 @@ describe('items pasted right under a block that ends in Bo’s deletion (#2320)'
       });
       expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
       expect(on.refusals, 'written, not asked').toEqual([]);
-      expect(on.file).not.toContain('<!--sub ');
-      expect(on.file).toMatch(/wo<!--del \w+ xx--><!--ins /);
+      // His deletion stays outside what is written: an insertion, or a replacement of the line
+      // break after it only.
+      expect(on.file).toMatch(/wo<!--del \w+ xx-->(<!--ins |<!--sub \w+ \\n-->)/);
       checkInvariants(on);
     });
   }

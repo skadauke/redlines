@@ -4845,7 +4845,13 @@ as the first of these that holds:
   empty line the blocks were typed on stays under them: no insertion can take it;
 - the blocks without their last line break, where they were put, as the fine write writes them,
   with none of their changes in it, on the same terms (below a definition or a table, where an
-  insertion after its last line would end it).
+  insertion after its last line would end it);
+- a replacement of the blank stretch the blocks were put in, and nothing more, by the text Track
+  Changes off writes there: from the end of the block above to the blocks (a quote's own `\n>\n> `
+  under a list that holds their change), or on past them to the next block (the blank lines after
+  a table's last row); then the blocks written in front of the next block, as a replacement of that
+  block by the blocks and it (below a definition whose title holds their change). Each holds none
+  of their changes in its old text, and is kept on the same terms as the insertion (#2435).
 
 These writes and their checks are worked out on the text near them, and placed back in the file:
 the one-line items of the list above between its first item and its last three, and the text above

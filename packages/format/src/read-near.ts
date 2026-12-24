@@ -3,6 +3,7 @@
 // block above in full, and a tight list is one block however long: a paste below a list of 5,000
 // items read it in every order. Here they read the text with what no write at the block's end can
 // change the reading of left out, and the changes are placed back in the whole text.
+import { blankBefore } from './blank-lines.ts';
 import { lineEnd, lineStart } from './blocks.ts';
 import { parse } from './parse.ts';
 import type { TextChange } from './types.ts';
@@ -22,34 +23,6 @@ const BLANK = /^[ \t>]*\r?$/;
  * math, a div, indented code).
  */
 const HOLDS_NOTHING = (part: string) => !/<|\]:|`|~~~|\$\$|:::|^ {4}|^\t/m.test(part);
-
-/** A blank line: a line break, spaces or tabs, and a line break, LF or CRLF. */
-const BLANK_LINE = /\n[ \t]*\r?\n/y;
-
-/**
- * The last blank line that starts before `at`: `from` at its first line break (its `\r` where it has
- * one), `to` past its second. Undefined where there is none. Written for CRLF files as well as LF
- * ones (`\n\n` is never in a CRLF file). (One swap from `blankBefore` in `blank-lines.ts`, #2483,
- * once it is on the Epic.)
- */
-export function blankBefore(text: string, at: number): Cut | undefined {
-  for (let i = text.lastIndexOf('\n', at - 1); i >= 0; i = text.lastIndexOf('\n', i - 1)) {
-    BLANK_LINE.lastIndex = i;
-    const match = BLANK_LINE.exec(text);
-    if (match) return { from: text[i - 1] === '\r' ? i - 1 : i, to: i + match[0].length };
-  }
-  return undefined;
-}
-
-/** The first blank line that starts at or after `at`, as `blankBefore` gives it. */
-export function blankAfter(text: string, at: number): Cut | undefined {
-  const any = /\n[ \t]*\r?\n/g;
-  any.lastIndex = Math.max(0, at);
-  const match = any.exec(text);
-  if (!match) return undefined;
-  const i = match.index;
-  return { from: text[i - 1] === '\r' && i - 1 >= at ? i - 1 : i, to: i + match[0].length };
-}
 
 /** Whether every write is worked out on the whole text: for the tests that compare the two. */
 let readingWhole = false;
@@ -81,7 +54,7 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
   // What is left out below ends at the ledger, or, where there is none, at the body's last block:
   // a ledger the write adds is written after it, never before text left out.
   const body = text.replace(/\s+$/, '');
-  const ledger = ledgerRange?.from ?? blankBefore(body, body.length)?.to ?? 0;
+  const ledger = ledgerRange?.from ?? blankBefore(body, body.length - 1)?.to ?? 0;
   // The block's last line: the line above the blank lines over the edit.
   let last = lineStart(text, edit.from);
   do {
@@ -110,10 +83,10 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
     }
   }
   // Above: to the last blank line before the kept text.
-  const blank = blankBefore(text, top);
+  const blank = blankBefore(text, top - 1);
   if (blank && blank.from > 0 && !/^[ \t]/.test(text.slice(blank.to, top + 1))) {
     const above = text.slice(0, blank.to);
-    const lastBlock = above.slice(blankBefore(above, blank.from)?.to ?? 0);
+    const lastBlock = above.slice(blankBefore(above, blank.from - 1)?.to ?? 0);
     if (HOLDS_NOTHING(above) && !/^[ \t>]*([-*+]|\d{1,9}[.)])([ \t]|\r?$)/m.test(lastBlock)) {
       cuts.unshift({ from: 0, to: blank.to });
     }
@@ -134,6 +107,8 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
     // Its first line no item, quote or indent, which could join a list above it; and nothing held
     // from its line on (only the first try or two, from the line of the last thing held, can fail).
     const first = text.slice(from, lineEnd(text, from));
+    // A try that fails goes on from the line break in front of the next line with text.
+    below.lastIndex = from - 1;
     if (/^([ \t>]|([-*+]|\d{1,9}[.)])([ \t]|\r?$))/.test(first)) continue;
     if (!HOLDS_NOTHING(text.slice(next.index, ledger))) continue;
     cuts.push({ from, to: ledger });

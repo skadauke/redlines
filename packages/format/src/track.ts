@@ -195,7 +195,8 @@ import type {
   TextChange,
 } from './types.ts';
 import { crossesIntoBlockAbove } from './fine-crossing.ts';
-import { blankAfter, writtenNear } from './read-near.ts';
+import { blankAfter } from './blank-lines.ts';
+import { writtenNear } from './read-near.ts';
 
 /** Pending text that can hold other text: an insertion or a substitution, in one segment. */
 interface Container {
@@ -7060,8 +7061,9 @@ function takesOthers(text: string, changes: readonly TextChange[], author: strin
  * no reader shows). Undefined unless that write takes in or moves no other person's change, the file
  * reads as its newest view, that view reads as the edit asked for, and every order of deciding the
  * marks around it reads alike (#2320, #2329). Where the blocks end in a line break, the same without
- * it is tried too, and last the blocks without it where they are put, as the fine write writes them
- * (#2320's review).
+ * it is tried too, then the blocks without it where they are put, as the fine write writes them
+ * (#2320's review), and last replacements of the blank stretch they are put in, or of the next
+ * block by them and it, with no other person's change in their old text (#2435's review).
  */
 function insertedAfterBlockAbove(
   text: string,

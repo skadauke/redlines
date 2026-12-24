@@ -94,20 +94,21 @@ describe('lines indented under code are no list: the items are not this case', (
 // rejecting gives the start back.
 describe('blocks pasted below a list that holds another person’s change (#2320, #2329)', () => {
   const ladder = '- one <!--ins k3x9-->other<!--/k3x9-->\n- two\n\n\n\npara\n' + LEDGER;
-  const rows: [string, string, string, 'item' | 'after' | 'asked'][] = [
+  const rows: [string, string, string, 'item' | 'after' | 'stretch' | 'asked'][] = [
     ['the last item replaced', ladder, '- pqa\n- pqb', 'item'],
     ['a task list, the last item replaced', ladder, '- [ ] pqa\n- [x] pqb', 'item'],
     ['another marker: an insertion after the list', ladder, '* pqa\n* pqb', 'after'],
     ['a paragraph in the item: after the list', ladder, '- pqa\n\n  pqd', 'after'],
     ['a line break at the end: after the list', ladder, '- pqa\n- pqb\n', 'after'],
     ['CRLF: after the list', ladder.replace(/\n/g, '\r\n'), '* pqa\r\n* pqb', 'after'],
-    // The empty quote line the items were pasted on stays under them, and micromark reads the
-    // items above it as a loose list, which the paste isn't: the gate keeps the ask.
+    // An insertion would leave the empty quote line the items were pasted on under them, and
+    // micromark would read the items above as a loose list: the quote's own blank stretch is
+    // replaced instead, with the items, and nothing more (#2435's review).
     [
-      'his change in the quote’s next block, two items: asked',
+      'his change in the quote’s next block, two items: the blank stretch replaced',
       '> - one\n> - two\n>\n> \n>\n> para <!--del k3x9 bo--> after\n' + LEDGER,
       '* pqa\n> * pqb',
-      'asked',
+      'stretch',
     ],
     // Three items and his deletion are more marks than the orders are read for: asked.
     [
@@ -133,6 +134,10 @@ describe('blocks pasted below a list that holds another person’s change (#2320
       const body = file.split(`${eol}<!-- redlines`)[0]!;
       if (wanted === 'item') {
         expect(body).toMatch(/^- one <!--ins k3x9-->other<!--\/k3x9-->\r?\n- <!--sub /);
+      } else if (wanted === 'stretch') {
+        // Only the quote's blank stretch under the list is in the replacement's old text.
+        expect(body).toMatch(/two<!--sub [a-z0-9]{4} \\n>\\n> -->/);
+        expect(readsOtherAsIs(file)).toBe(false);
       } else {
         expect(body).not.toContain('<!--sub ');
         expect(body).toMatch(/(two|item 3 words)<!--ins [a-z0-9]{4}-->/);
@@ -211,11 +216,12 @@ describe('a paste below a long list that holds another person’s change (#2320�
         const eol = gap.startsWith('\r') ? '\r\n' : '\n';
         const put = name === 'in a quote' ? insert.replace('\n', '\n> ') : insert;
         if (name === 'in a quote') {
-          // As for a short list: the empty quote line the items were put on stays under them, and
-          // micromark reads the list above as loose, which the paste isn't: asked.
-          expect(() => trackedEdits(text, [{ from: at, to: at, insert: put }], ctx)).toThrow(
-            EditError,
-          );
+          // As for a short list: the quote's own blank stretch under the list replaced with the
+          // items, and nothing more (#2435's review).
+          const { done, body } = writtenBesideBo(text, { from: at, to: at, insert: put });
+          const last = text.lastIndexOf('\n', end - 1) + 1;
+          for (const change of done.changes) expect(change.from).toBeGreaterThanOrEqual(last);
+          expect(body).toMatch(/item 500<!--sub [a-z0-9]{4} \\n>\\n> -->/);
           return;
         }
         const { done, body } = writtenBesideBo(text, {
@@ -261,7 +267,9 @@ describe('blocks pasted on the empty line right under a block that holds his cha
       const text = `${above}\n\n\n\nen d\n${LEDGER}`;
       const at = above.length + 1;
       const { body } = writtenBesideBo(text, { from: at, to: at, insert: '* pqa\n* pqb' });
-      expect(body).not.toContain('<!--sub ');
+      // His deletion stays outside what is written: a replacement takes only the line break after
+      // it, as the Epic writes it.
+      expect(body).toMatch(/<!--del k3x9 xx-->(<!--sub [a-z0-9]{4} \\n-->|<!--ins )/);
     });
   }
 });
