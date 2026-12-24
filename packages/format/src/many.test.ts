@@ -87,6 +87,11 @@ describe('spliceAll', () => {
       [-2, 1, ['y']],
       [-9, 1, ['y']],
       [1, -1, ['n']],
+      // Fractions, cut toward zero as splice cuts them (-1.5 is -1).
+      [-1.5, 1, ['f']],
+      [1.7, 1.9, ['g']],
+      [-0.5, 2, ['h']],
+      [Number.NaN, 1, ['i']],
     ];
     for (const [start, count, items] of cases) {
       const spread = ['p', 'q', 'r', 's', 't'];
