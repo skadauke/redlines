@@ -2402,9 +2402,17 @@ starts an HTML block (§3.3). With Track Changes on it is written as a replaceme
 break and the line after it (`One<!--ins k3x9--><!--split m2bd-->\⏎  \⏎  x<!--/k3x9-->`). Where the
 paragraph, or the item next to it, holds another person's pending change, which the replacement
 would take into its old text, the editor asks first whether to accept that change and make the
-break; beside another person's comment, whether to make the break with Track Changes off. Return
-right after such a run of breaks takes them all, as it takes one: no backslash is left at the
-paragraph's end.
+break; beside another person's comment, whether to make the break with Track Changes off. Where
+their mark stands after the next line's first letter, the editor asks nothing: the old break and
+that letter are replaced, with the new break in the replacement's new text, and their mark stays
+outside it (`One<!--sub k3x9 \\\nt-->\⏎\⏎t<!--/k3x9--><!--ins m2bd-->w<!--/m2bd-->o.`, #2478); a
+break of two spaces stays in that new text as it was, and the new one after it is a backslash. A
+line break typed right after a hard break's backslash, where another person's mark starts after
+the next line's first letter, is written the same way: the backslash, the break and that letter
+are replaced, and the typed text goes after the backslash in the new text. Hard breaks typed before
+text in one change, where a split there would depend on another split, are written as text of
+the change (as #1964's lines are). Return right after such a run of breaks takes them all, as it
+takes one: no backslash is left at the paragraph's end.
 
 ```markdown
 The first half.<!--split s3vb-->
