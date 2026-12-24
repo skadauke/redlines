@@ -599,7 +599,7 @@ nothing is a bug, `hardening.md`). "Mechanism" says where it is grayed.
 | # | Command | Situation | Hint |
 | --- | --- | --- | --- |
 | 4 | Shift-Return | caret in a heading | A heading is one line. Press Return to start a new paragraph. (key notice) |
-| 5 | Shift-Return | a line break is already there | There is a line break here already. Return starts a new paragraph. (key notice) |
+| 5 | Shift-Return | a line break is already there | (gone, #2338: another line break is written, a line of only a backslash) |
 | 14 | Tab, Indent (⌘]) | the first item of a list | The first item of a list can't be indented: there is no item to put it under. |
 | 15 | Tab, Indent | an empty item that follows text | An empty item can't go under a line of text. Type in the item first. |
 | 16 | Indent, Outdent | the caret is not in a list item | Only a list item can be indented or outdented. (Paragraph menu, toolbar) |

@@ -65,6 +65,7 @@ export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
 export { dropProjectImage, leaveProjectImage, overProjectImage } from './images.ts';
 import { blockKeys, canOpenAround, openAround } from './blocks/keys.ts';
 import { blankRun, openBlock, openBlocks, takeBackChanges, throughOpen } from './blocks/open.ts';
+import { caretPastContainerSyntax } from './blocks/prefix-caret.ts';
 import { emptyLineTyping } from './blocks/shift-line.ts';
 import { typedSyntax } from './blocks/typed.ts';
 import { lineChanges } from './diff.ts';
@@ -97,6 +98,7 @@ import {
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
 import { guardCoords } from './coords-guard.ts';
+import { drawnScrollAnchor } from './scroll-anchor.ts';
 import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
@@ -236,7 +238,14 @@ export { includedHeadings, type IncludedHeading } from './preview/quarto-include
 export { includeTextsField } from './preview/include-texts.ts';
 export { columnsPosAt } from './preview/quarto-columns.ts';
 export { pictureAt } from './preview/image.ts';
-export { handleDots, objectHandleDescription, objectHandleLabel } from './preview/handles.ts';
+export {
+  handleDots,
+  markPx,
+  markScale,
+  markScaleOf,
+  objectHandleDescription,
+  objectHandleLabel,
+} from './preview/handles.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -540,6 +549,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     // Before the blocks' keys, which Return would else replace a selected HTML block with a line.
     htmlBlockKeys,
     openBlocks(),
+    // A caret put in front of a quote's marks or an item's marker rests past them (#2309).
+    caretPastContainerSyntax,
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),
@@ -765,6 +776,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   // The lines not drawn are counted from a plain line of text, never from one of the document's
   // (#1875), from the first measure on.
   steadyTextSize(view);
+  drawnScrollAnchor(view);
   // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
   guardCoords(view);
   shownLook = lookOf(view.state);
