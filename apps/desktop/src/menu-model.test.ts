@@ -43,6 +43,8 @@ function commands() {
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
     pastePlain: vi.fn(),
+    selectMore: vi.fn(),
+    selectAll: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     zoomIn: vi.fn(),
@@ -259,7 +261,9 @@ describe('the menu model', () => {
       'Copy',
       'Paste',
       ['Paste as Plain Text', 'Shift+CmdOrCtrl+V'],
-      'SelectAll',
+      // ⌘A grows the selection by steps, ⇧⌘A takes everything (#2354).
+      ['Select More', 'CmdOrCtrl+A'],
+      ['Select All', 'Shift+CmdOrCtrl+A'],
     ]);
     // Simple Look is Redlines' simple look, a switch below the three views (#330).
     expect(readsAll(model, 'View')).toEqual([
@@ -656,7 +660,7 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Table')).toEqual([['Insert Row Below', 'CmdOrCtrl+Enter']]);
     // After what the menu already holds, set apart from it.
     expect(readsAll(model, 'Edit').slice(-3)).toEqual([
-      'SelectAll',
+      ['Select All', 'Shift+CmdOrCtrl+A'],
       '---',
       ['Find', 'CmdOrCtrl+F'],
     ]);
