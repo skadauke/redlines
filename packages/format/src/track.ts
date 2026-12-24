@@ -6311,10 +6311,10 @@ function breakAfterHardBreak(
     return undefined;
   }
   const at = edit.from;
-  if (text[at - 1] !== '\\' || !/^\r?\n/.test(text.slice(at, at + 2))) return undefined;
+  if (text[at - 1] !== '\\' || !/^[\r\n]/.test(text.slice(at, at + 1))) return undefined;
   // A backslash escaped by another is no hard break.
   if (/(?<!\\)(?:\\\\)*\\$/.test(text.slice(Math.max(0, at - 64), at - 1))) return undefined;
-  const next = at + (text[at] === '\r' ? 2 : 1);
+  const next = at + (text.startsWith('\r\n', at) ? 2 : 1);
   const start = next + (/^[ \t>]*/.exec(text.slice(next, lineEnd(text, next)))?.[0].length ?? 0);
   const letter = text.codePointAt(start);
   if (letter === undefined || /[\s*_~`\\[!<&]/.test(String.fromCodePoint(letter))) return undefined;
