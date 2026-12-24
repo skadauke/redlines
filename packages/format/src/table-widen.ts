@@ -23,7 +23,15 @@ import type { TrackedEdits } from './track.ts';
 import type { EditContext, MarkRange, Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { scopeOf, widensHere } from './widen-scope.ts';
-import { forgetWidenings, ordersReadNear, Untrackable, widen, widenedSoFar } from './widen.ts';
+import { recordIds, theirsKeptOut } from './edits-widen.ts';
+import {
+  forgetWidenings,
+  forgetWideningsBetween,
+  ordersReadNear,
+  Untrackable,
+  widen,
+  widenedSoFar,
+} from './widen.ts';
 
 /**
  * The operation as a replacement of the table.
@@ -328,7 +336,8 @@ export function widenedCellFormat(
     // edge whole, is tried before the unit alone (#107, #265).
     const outsideCells = ranges.some((r) => scopeOf(text, r.from, r.to) !== 'cell');
     const heardBefore = widenedSoFar();
-    const done = widen(text, edits, ctx, outsideCells);
+    const recorded = recordIds(ctx);
+    const done = widen(text, edits, recorded.ctx, outsideCells);
     // A block command never writes a replacement that a pending change or a comment of the
     // person's own is folded into: rejecting the command alone would lose it (the review of #2135).
     // Asked about instead: the editor offers to make it without tracking, which keeps every mark
@@ -347,6 +356,18 @@ export function widenedCellFormat(
     // line parts them from it (the third look at #2179). Held back to the next rung: the editor
     // asks to make it without tracking, or the first refusal stands.
     const emptyApart = empty && !asks && !touching && !emptyFolds && readsApart(text, done.changes);
+    // A block command's replacement that holds another person's marks in its old text (§3.12)
+    // gives way to the write of the unit alone that leaves them out, where one reads right
+    // (#2411); else it stands, and the card of the change says what it holds (#2325).
+    if (op.kind === 'block' && outsideCells && !asks && !empty) {
+      const heardFirst = widenedSoFar();
+      const kept = theirsKeptOut(text, edits, recorded.replay(true), done);
+      if (kept && !foldsOwn(parsed, kept.changes, ctx)) {
+        forgetWideningsBetween(heardBefore, heardFirst);
+        return kept;
+      }
+      forgetWidenings(heardFirst);
+    }
     if (!asks && !touching && !emptyFolds && !emptyApart) {
       return { changes: done.changes, markIds: [done.id], extendedIds: [] };
     }

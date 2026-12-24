@@ -78,6 +78,20 @@ describe('view', () => {
   });
 });
 
+describe('str_replace of a change of block kind (#2187)', () => {
+  it('writes an item made a heading as one replacement of the list, as the format does', async () => {
+    const doc = fakeDocument('Intro.\n\n- Mooring list\n- Tide table\n\nAfter.\n');
+    const result = await callTool(fakeContext(doc), 'str_replace', {
+      old_str: '- Mooring list',
+      new_str: '## Mooring list',
+    });
+    expect(result.isError).toBe(false);
+    expect(doc.text).toMatch(
+      /^Intro\.\n\n<!--sub ([a-z0-9]{4}) - Mooring list\\n- Tide table-->\n## Mooring list\n- Tide table<!--\/\1-->\n\nAfter\.\n/,
+    );
+  });
+});
+
 describe('str_replace, where the host holds an edit back (#1593)', () => {
   const edit = { old_str: 'in March', new_str: 'in April' };
 

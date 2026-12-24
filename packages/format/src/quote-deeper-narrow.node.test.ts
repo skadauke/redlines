@@ -2,6 +2,8 @@ import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { reject } from './decide.ts';
+import { recordIds, theirsKeptOut } from './edits-widen.ts';
+import { foldsOwn } from './table-widen.ts';
 import { EditError } from './errors.ts';
 import { trackedFormat } from './formatting.ts';
 import { expectEveryOrderRead, readAs } from './oracle.ts';
@@ -15,7 +17,8 @@ import { Untrackable, widen } from './widen.ts';
 
 /**
  * A quote one level deeper is written as the replacement of its own blocks where that holds nobody
- * else's change (#2388), and else as the replacement of the quote (§3.12). The differential: on
+ * else's change (#2388), and else as the Epic writes the quote (§3.12, and #2425's write that
+ * leaves another person's change out). The differential: on
  * random quotes with other people's changes in their blocks, each draw is written both ways, and no
  * draw that the quote's write keeps sound is made unsound by the blocks' own write.
  */
@@ -162,10 +165,22 @@ describe('a quote one level deeper, its blocks alone or the quote (#2388)', () =
           }
           let wide: TextChange[] | undefined;
           try {
-            // As the quote's write is made: refused where another person's change touches it at
-            // its edge, or where it folds the author's own.
-            const done = widen(doc, level.changes, context(ada, IDS), true, level.lines);
-            if (done.touchingOthers.length === 0 && done.folded.length === 0) wide = done.changes;
+            // As the Epic writes the quote: refused where another person's change touches it at
+            // its edge, or where it folds the author's own; and where it holds another person's
+            // change, the write that leaves theirs out, where one reads right (#2411, #2425).
+            const drawing = recordIds(context(ada, IDS));
+            const done = widen(doc, level.changes, drawing.ctx, true, level.lines);
+            if (done.touchingOthers.length === 0 && done.folded.length === 0) {
+              const kept = theirsKeptOut(
+                doc,
+                level.changes,
+                drawing.replay(true),
+                done,
+                level.lines,
+              );
+              const keep = kept && !foldsOwn(parse(doc), kept.changes, context(ada, IDS));
+              wide = keep ? kept.changes : done.changes;
+            }
           } catch (error) {
             if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
           }

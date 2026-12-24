@@ -31,6 +31,10 @@ export interface FileHistoryOptions {
 export interface FileHistory<Place> {
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
+  /** The file Back opens, for the menu to name (#2341); null with nowhere to go. */
+  readonly backPath: string | null;
+  /** The file Forward opens; null with nowhere to go. */
+  readonly forwardPath: string | null;
   /**
    * Another document is about to take the window: `place` is where the person is in this one, kept
    * with its step.
@@ -120,6 +124,12 @@ export function createFileHistory<Place>(options: FileHistoryOptions): FileHisto
     },
     get canGoForward() {
       return forwardStep() !== undefined;
+    },
+    get backPath() {
+      return backStep()?.path ?? null;
+    },
+    get forwardPath() {
+      return forwardStep()?.path ?? null;
     },
     leaving(place) {
       const current = steps[index];

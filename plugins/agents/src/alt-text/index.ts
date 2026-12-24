@@ -305,6 +305,8 @@ export function createAltText(editor: Editor, options: AltTextOptions): AltText 
     {
       id: 'image.altText',
       title: 'Edit Image Alt Text…',
+      menu: 'image',
+      group: 'edit',
       // ⌃⌘A, A for alt text (#1884; Ask is ⌥⌘K). Written with Meta, as Delete Column's ⌃⌘⌫ is, so
       // that away from a Mac it isn't Ctrl+A, Select All.
       shortcut: 'Ctrl-Meta-a',
