@@ -2715,16 +2715,15 @@ export function planBackspace(state: EditorState): KeyEdit | null {
 }
 
 /**
- * Backspace in a block's prefix that shows as source (in front of a heading's `#` in a quote) is
- * CodeMirror's: null, but where that key, tracked, would take another person's mark into the
- * author's old text (the quote replaced, their change in a later block of it, #2451). Then it is
- * written so that their mark stays outside the replacement, or asks to be made without tracking, as
- * at a text's start.
+ * Backspace in a block's prefix that shows as source (in front of a heading's `#` in a quote or an
+ * item) is CodeMirror's: null, but where that key, tracked, would take another person's mark into
+ * the author's old text (the quote or the list replaced, their change in a later block or item,
+ * #2451). Then it asks to be made without tracking, which keeps their mark theirs.
  */
 function inFrontOfText(state: EditorState, block: Block, head: number): KeyEdit | null {
   if (!state.field(trackingField, false) || head === 0) return null;
   const nodes = containerNodes(state, block);
-  if (!nodes.some((node) => node.name === 'Blockquote')) return null;
+  if (nodes.length === 0) return null;
   // CodeMirror's key deletes the character in front of the caret (the space after the `>`).
   const back = findClusterBreak(
     state.doc.lineAt(head).text,
@@ -2738,8 +2737,10 @@ function inFrontOfText(state: EditorState, block: Block, head: number): KeyEdit 
   };
   const { prev } = neighbours(state, block);
   const from = prev ? prev.lines.from : (nodes[0]?.from ?? block.lines.from);
+  // (A write that leaves their mark outside would join the marker to the `#`, no edit of the
+  // heading's text: the key asks instead.)
   if (!foldsTheirs(state, plain, from, state.doc.length)) return null;
-  return theirsOutside(state, plain, from, block) ?? { ...nothing(state), refusal: TAKES_IN };
+  return { ...nothing(state), refusal: TAKES_IN };
 }
 
 /**
