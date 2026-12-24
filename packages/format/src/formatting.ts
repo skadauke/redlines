@@ -39,6 +39,7 @@ import {
   prefixLength,
   scaffold,
 } from './blocks.ts';
+import { leadKept } from './lead-kept.ts';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
 import { readHtml } from './micromark-read.ts';
@@ -2678,7 +2679,15 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
       return kept;
     }
     forgetWidenings(heardFirst);
-    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+    // Inside another person's new text, the lines the unit begins with that stay as they were stay
+    // theirs, in front of the replacement (#2002).
+    return (
+      leadKept(text, done, ctx.author.handle) ?? {
+        changes: done.changes,
+        markIds: [done.id],
+        extendedIds: [],
+      }
+    );
   } catch (error) {
     if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);
     throw error;

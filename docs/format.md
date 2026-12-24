@@ -4692,6 +4692,16 @@ wrote before. An edit that writes a replacement inside the new text of one whose
 line break is written too; every order reads alike, and only the line breaks at the file's end can
 differ by order (#2318 is the writer's change that will place the inner closer).
 
+A block command written inside the new text of another person's change replaces the unit that
+holds it, a whole quote, but the lines that its old and its new text begin with alike stay in front
+of it, in the other person's text: Quote taken off the paragraph under a heading in their quote
+leaves the heading's line theirs, with their words in it, and the replacement starts on the line
+after it, its opener on a line of its own, or at the end of the last line kept where the line after
+the opener would otherwise be a lazy line of the block above. It is kept only where every mark
+stands after it, the original view and the newest view read as the whole unit's do, micromark reads
+the file as its newest view, and every order of deciding the marks of its paragraphs reads alike;
+elsewhere the replacement of the unit stands (#2002).
+
 A unit that ends in a fenced block, in a tight item with a sibling item right after it, has no
 line of its own for its closer: a line there would loosen the list, and no blank line is there to
 take. Its replacement widens to the list (#2311), and another person's change in a later item of
