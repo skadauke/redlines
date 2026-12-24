@@ -2341,7 +2341,11 @@ Export as PDF are built.
   Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
   image files go in, by their
   names and by their first bytes, and no larger than the preview shows (50 MB). None goes in code,
-  or in Plain while Track Changes is on, and the editor says why before anything is saved. Images
+  and the editor says why before anything is saved. In Plain, which shows the file's own text, a
+  pasted or dropped picture's Markdown goes in as text at the caret, or at the text it is dropped on,
+  on that line, whatever the line is (an item, a quote, a table row, a code block): no place is
+  looked for and nothing is moved (#2326). With Track Changes on it is asked about first, as a
+  paste of text there is, and goes in without tracking on Make Edit. Images
   pasted from the web keep their URLs: a clipboard with HTML on it, such as an image copied in a
   browser, is left to the HTML.
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at

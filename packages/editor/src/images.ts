@@ -34,6 +34,7 @@ import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
 import {
   answeredAlready,
+  askRawEdit,
   askUntrackedEdit,
   runOf,
   untrackedAnswerAnnotation,
@@ -47,6 +48,7 @@ import {
   refusedEditEffect,
   trackingField,
 } from './tracked/typing.ts';
+import { viewModeField } from './tracked/field.ts';
 import { treeThrough } from './blocks/structure.ts';
 
 /** Why an image doesn't go where the caret is in code, which would show the link as it is. */
@@ -916,6 +918,15 @@ export function imageSpot(
   const { state } = view;
   const { main } = state.selection;
   const point = at ? textAt(view, at) : null;
+  if (state.field(viewModeField, false) === 'raw') {
+    // A spot the host asks for in Plain while Track Changes is on has no edit to ask about yet: a
+    // pasted or dropped file asks first (`images`), and a spot asked for is none.
+    if (rawIsReadOnly(state)) {
+      notice?.(RAW_READ_ONLY);
+      return null;
+    }
+    return plainSpot(view, plainRange(view, point));
+  }
   // A file dropped on the text lands between blocks, as a block of its own, at the gap that the
   // drop line shows, as an image dragged from the sidebar does (#674, #681): never in the middle of
   // another block.
@@ -939,6 +950,60 @@ export function imageSpot(
         ? { from: main.head, to: main.head }
         : { from: main.from, to: main.to };
   return holdSpot(view, overHold(state, range), notice);
+}
+
+/**
+ * Where a picture goes in Plain, which shows the file's own text (#2326): its Markdown goes in as text
+ * at the caret, replacing the selection as a paste does, or at the text a drop is over. No place is
+ * looked for, no indent written and nothing moved, whatever the line is (an item, a quote, a table
+ * row, a code block).
+ */
+function plainRange(view: EditorView, point: number | null): { from: number; to: number } {
+  const text = view.state.doc.toString();
+  if (point != null) {
+    const at = outsideMarkers(text, point);
+    return { from: at, to: at };
+  }
+  const { main } = view.state.selection;
+  const from = outsideMarkers(text, main.from);
+  const to = outsideMarkers(text, main.to);
+  // An end inside a marker: the link after it, the selection kept (#2431's review).
+  return from !== main.from || to !== main.to ? { from: to, to } : { from, to };
+}
+
+/** A marker comment's opening: an insertion, deletion, substitution, split, highlight, comment,
+ * format change or a closer. */
+const MARKER_START = /^<!--(?:ins|del|sub|split|hl|cmt|fmt)[ \t]|^<!--\//;
+
+/**
+ * `pos`, or, where it is strictly inside a marker comment of a change, beside that comment outside
+ * the mark: before the opener of a mark that holds text (an insertion, a substitution, a highlight,
+ * a comment, a format change), so that the link isn't written into another person's text; after a
+ * closer, a deletion or a split. Inside a ledger, or past the last one, at the end of the body
+ * before it. A link written into either would leave the format unable to read the mark (#2431's
+ * review).
+ */
+function outsideMarkers(text: string, pos: number): number {
+  const parsed = parse(text);
+  for (const ledger of parsed.earlierLedgers) {
+    if (pos > ledger.from && pos < ledger.to) return ledger.from;
+  }
+  // The last ledger to the end of the file.
+  const ledger = parsed.ledgerRange;
+  if (ledger && pos > ledger.from && (pos < ledger.to || text.slice(ledger.to).trim() === '')) {
+    return ledger.from;
+  }
+  const start = text.lastIndexOf('<!--', pos - 1);
+  if (start < 0 || !MARKER_START.test(text.slice(start, start + 12))) return pos;
+  const end = text.indexOf('-->', start + 4);
+  if (end < 0) return pos;
+  if (!(pos > start && pos < end + 3)) return pos;
+  return /^<!--(?:ins|sub|hl|cmt|fmt)[ \t]/.test(text.slice(start, start + 12)) ? start : end + 3;
+}
+
+/** The spot of a picture in Plain (`plainRange`). */
+function plainSpot(view: EditorView, range: { from: number; to: number }): ImageSpot | null {
+  return holdSpot(view, range, undefined, undefined, true);
 }
 
 /**
@@ -1005,18 +1070,23 @@ function outOfHidden(view: EditorView, pos: number): number {
   return pos;
 }
 
+/**
+ * Holds `range` for links to come. In Plain (`plain`), the range as it is: the links go in as text
+ * there, and with Track Changes on they were asked about before the spot was held (`images`).
+ */
 function holdSpot(
   view: EditorView,
   range: { from: number; to: number },
   notice: ((message: string) => void) | undefined,
   wrap?: Wrap,
+  plain = false,
 ): ImageSpot | null {
   const plugin = view.plugin(spots);
   if (!plugin) return null;
   const { state } = view;
   // Where it wouldn't be drawn, or would break the syntax around it, the image goes on its own line
   // after the block it was put in, the nearest place where it is drawn (#1601), and nothing is said.
-  const gap = wrap ? null : pictureGap(state, range.from, range.to);
+  const gap = wrap || plain ? null : pictureGap(state, range.from, range.to);
   if (gap) {
     return holdSpot(view, { from: gap.pos, to: gap.pos }, notice, {
       before: gap.before,
@@ -1024,7 +1094,7 @@ function holdSpot(
       origin: range.from,
     });
   }
-  const reason = refusal(state, range.from, range.to, wrap);
+  const reason = plain ? null : refusal(state, range.from, range.to, wrap);
   if (reason !== null) {
     notice?.(reason);
     return null;
@@ -1152,6 +1222,10 @@ function holdSpot(
               : paths.map(imageLink).join(' '),
           },
           userEvent: 'input.image',
+          // In Plain with Track Changes on, the person made the edit without tracking already.
+          ...(plain && rawIsReadOnly(view.state)
+            ? { annotations: untrackedAnswerAnnotation.of(true) }
+            : {}),
         });
       } finally {
         letGo();
@@ -1274,11 +1348,15 @@ export function images(
   ) => {
     if (!files.length) return false;
     event.preventDefault();
-    // Plain while edits are tracked takes no file: a file holds no text to ask about, so this says why
-    // (the text of a paste or a drop is the sheet's, or `rawEditsRefused`'s where nothing asks).
+    // Plain while edits are tracked asks first, as for the text of a paste or a drop there, and the
+    // picture's Markdown goes in at the caret once the person makes the edit without tracking. Where
+    // nothing asks, Plain is read-only and `rawEditsRefused` has said why.
     if (rawIsReadOnly(view.state)) {
-      // Where nothing asks, `rawEditsRefused` has said it.
-      if (view.state.facet(untrackedAskFacet)) notice?.(RAW_READ_ONLY);
+      const range = plainRange(view, at ? textAt(view, at) : null);
+      askRawEdit(view, (asked) => {
+        const spot = plainSpot(asked, range);
+        if (spot) onImageFiles(files, spot, pasted);
+      });
       return true;
     }
     const spot = imageSpot(view, at, notice);
@@ -1321,9 +1399,12 @@ function fileDragLine(): Extension {
     EditorView.domEventHandlers({
       dragover(event, view) {
         if (!carriesFiles(event) || carriesProjectImage(event)) return false;
-        const near = textAt(view, { x: event.clientX, y: event.clientY })
-          ? nearestGap(view, event.clientY, writable(view.state))
-          : null;
+        // In Plain a file goes in at the text it is dropped on, and no gap is shown.
+        const near =
+          view.state.field(viewModeField, false) !== 'raw' &&
+          textAt(view, { x: event.clientX, y: event.clientY })
+            ? nearestGap(view, event.clientY, writable(view.state))
+            : null;
         const { clientX: x, clientY: y } = event;
         if (near) {
           lineOf(view).show(near.y, near.left, () =>
