@@ -2385,6 +2385,14 @@ function breakAgain(
     // text: their mark stays outside it, as it is (#2478).
     const narrow = breakAgainNarrow(state, there, lead);
     if (narrow) return narrow;
+    // Beside a run of breaks (a third Shift-Return), the whole run, from its first break (m1 of
+    // #2510's review).
+    const run = hardBreakRunAt(state, block, there.to);
+    if (run && (run.from !== there.from || run.to !== there.to)) {
+      const runLead = state.sliceDoc(state.doc.lineAt(run.to).from, run.to);
+      const longer = breakAgainNarrow(state, run, runLead);
+      if (longer) return longer;
+    }
     return {
       ...nothing(state),
       refusal: breakTakesTheirs(state, block.lines.from, block.lines.to),
@@ -2420,7 +2428,9 @@ function breakAgainNarrow(
   }
   if (at >= line.to || state.sliceDoc(at, at + 4) === '<!--') return null;
   if (/[*_~`\\[<!]/.test(state.sliceDoc(at, at + 1))) return null;
-  if (othersIn(state, at, at + 1)) return null;
+  // Not where the letter is in another person's mark, its markers or its text: rejecting their
+  // insertion would take the author's break with it (#2432's guard; m3 of #2510's review).
+  if (othersIn(state, at, at + 1) || inTheirText(state, at)) return null;
   const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
   const end = at + (code > 0xffff ? 2 : 1);
   const old = state.sliceDoc(there.from, at);
@@ -2432,6 +2442,17 @@ function breakAgainNarrow(
     caretAfterText: { from: there.from, text: insert },
   };
   return madeAsIs(state, edit) ? edit : null;
+}
+
+/** Whether the character at `at` is in the text of a mark of someone other than the author. */
+function inTheirText(state: EditorState, at: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  return !!parsed?.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(({ open, close }) => !!close && open.to <= at && close.from > at),
+  );
 }
 
 /** Whether `[from, to)` is in the new text of a replacement of the author's own. */

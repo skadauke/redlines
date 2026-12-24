@@ -132,10 +132,10 @@ describe('a letter or a line break after a hard break’s backslash, in CRLF (#2
           for (const key of ['x', 'line break']) {
             // A line break beside Bo's insertion or deletion stops in front of his mark (#2478).
             // Beside his comment on the line's first word it is refused, as in LF: no write stops
-            // in front of a comment's opener at a line's start (#2478).
+            // in front of a comment's opener at a line's start (#2538).
             const older = key === 'line break' && kind === 'cmt';
             const name = `${where}, ${kind}, ${slashes.length} backslash, ${eols}, ${key}`;
-            (older ? it.fails : it)(`${name}${older ? ' (#2478)' : ''}`, () => {
+            (older ? it.fails : it)(`${name}${older ? ' (#2538)' : ''}`, () => {
               const first = '\r\n';
               const rest = eols === 'crlf' ? '\r\n' : '\n';
               const parts = shape.replace('‸', `${slashes}‸`).replace('W', line).split('⏎');
@@ -190,8 +190,8 @@ describe('a letter after a backslash before a lone CR (#2463)', () => {
 // The same place, with Bo's insertion in the next line and a line break typed after the
 // backslash: before #2478 it widened over the whole next line and took his insertion in. The
 // narrow write stops in front of his mark in LF and CRLF; with a lone CR it is refused, which keeps
-// his mark, and the text typed is lost: an expected failure still (#2478).
-describe('a line break after a backslash before a lone CR, Bo’s insertion below (#2478)', () => {
+// his mark, and the text typed is lost: an expected failure still (#2538).
+describe('a line break after a backslash before a lone CR, Bo’s insertion below (#2538)', () => {
   const marked = `One\\‸\rt<!--ins m2b4-->w<!--/m2b4-->o.\r${ledger('\r').replace('zbb9', 'm2b4')}`;
   it.fails(JSON.stringify(marked.split('\r<!--')[0]), () => {
     const at = marked.indexOf('‸');

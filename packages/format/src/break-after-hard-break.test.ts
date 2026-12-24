@@ -76,3 +76,85 @@ describe('a line break after a hard break’s backslash, their mark in the next 
     );
   });
 });
+
+// I1 of #2510's review: their mark anywhere on the break's line or the next, text typed before the
+// line break, and an entity as the next line's first letter: the same narrow write, their mark
+// outside it. LF and CRLF, the bytes pinned (Ada's ids read as `A1` and `A2`).
+describe('the narrow write wherever their mark is on those lines (#2478, I1)', () => {
+  const rows: [string, string, string, string][] = [
+    [
+      'at the next line’s end',
+      'Prev.⏎⏎One\\‸⏎two<!--ins m2b4-->.<!--/m2b4-->',
+      '⏎',
+      'Prev.⏎⏎One<!--sub A1 \\\\\\nt--><!--split A2-->\\⏎⏎t<!--/A1-->wo<!--ins m2b4-->.<!--/m2b4-->',
+    ],
+    [
+      'later in the next line, x⏎',
+      'Prev.⏎⏎One\\‸⏎two <!--ins m2b4-->bo<!--/m2b4-->.',
+      'x⏎',
+      'Prev.⏎⏎One<!--sub A1 \\\\\\nt-->\\x<!--split A2-->⏎⏎t<!--/A1-->wo <!--ins m2b4-->bo<!--/m2b4-->.',
+    ],
+    [
+      'at the first line’s end, x⏎',
+      'Prev.⏎⏎On<!--ins m2b4-->e<!--/m2b4-->\\‸⏎two.',
+      'x⏎',
+      'Prev.⏎⏎On<!--ins m2b4-->e<!--/m2b4--><!--sub A1 \\\\\\nt-->\\x<!--split A2-->⏎⏎t<!--/A1-->wo.',
+    ],
+    [
+      'after an entity',
+      'Prev.⏎⏎One\\‸⏎&amp;<!--ins m2b4-->w<!--/m2b4-->o.',
+      '⏎',
+      'Prev.⏎⏎One<!--sub A1 \\\\\\n&amp;--><!--split A2-->\\⏎⏎&amp;<!--/A1--><!--ins m2b4-->w<!--/m2b4-->o.',
+    ],
+    [
+      'before a break of two spaces (#2535)',
+      'Prev.⏎⏎One‸  ⏎t<!--ins m2b4-->w<!--/m2b4-->o.',
+      '⏎',
+      'Prev.⏎⏎One<!--sub A1   \\nt--><!--split A2-->⏎  ⏎t<!--/A1--><!--ins m2b4-->w<!--/m2b4-->o.',
+    ],
+    [
+      'before a break of two spaces, x⏎ (#2535)',
+      'Prev.⏎⏎One‸  ⏎two <!--ins m2b4-->bo<!--/m2b4-->.',
+      'x⏎',
+      'Prev.⏎⏎One<!--sub A1   \\nt-->x<!--split A2-->⏎  ⏎t<!--/A1-->wo <!--ins m2b4-->bo<!--/m2b4-->.',
+    ],
+  ];
+  for (const [name, shape, typed, body] of rows) {
+    for (const eol of ['\n', '\r\n']) {
+      it(`${name}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+        const marked = (shape + '⏎' + ledger('m2b4'))
+          .replaceAll('⏎', eol)
+          .replaceAll('\n', eol)
+          .replaceAll('\r\r', '\r');
+        const at = marked.indexOf('‸');
+        const doc = marked.replace('‸', '');
+        const insert = typed.replaceAll('⏎', eol);
+        const file = applyChanges(doc, trackedEdit(doc, { from: at, to: at, insert }, ctx));
+        const off = applyChanges(doc, [{ from: at, to: at, insert }]);
+        const ids = [
+          ...new Set(
+            [...bodyOf(file).matchAll(/<!--(?:sub|split|ins|del) ([a-z0-9]{4})/g)].map(
+              (m) => m[1]!,
+            ),
+          ),
+        ].filter((id) => id !== 'm2b4');
+        let named = bodyOf(file);
+        ids.forEach((id, i) => (named = named.replaceAll(id, `A${i + 1}`)));
+        expect(named).toBe(body.replaceAll('⏎', eol));
+        expect(parse(file).marks.find((mark) => mark.id === 'm2b4')?.entry.by).toBe('bo');
+        expect(bodyOf(file)).not.toMatch(/<!-\\-/);
+        expect(read(newestView(file).text)).toBe(read(newestView(off).text));
+        const accepted = applyChanges(
+          file,
+          acceptAll(file, (m) => m.id !== 'm2b4'),
+        );
+        expect(read(newestView(accepted).text)).toBe(read(newestView(off).text));
+        const rejected = applyChanges(
+          file,
+          rejectAll(file, (m) => m.id !== 'm2b4'),
+        );
+        expect(bodyOf(rejected)).toBe(bodyOf(doc));
+      });
+    }
+  }
+});

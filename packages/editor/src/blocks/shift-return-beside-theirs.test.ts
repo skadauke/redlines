@@ -71,3 +71,79 @@ describe('Shift-Return beside a hard break, the next line starting with emphasis
     ).toEqual(['ins']);
   });
 });
+
+// m1 of #2510's review: beside a run of two breaks (a third Shift-Return), the whole run and the
+// letter are replaced, their mark outside. LF and CRLF, the bytes pinned.
+describe('a third Shift-Return beside a run of breaks, their mark in the paragraph (#2478)', () => {
+  for (const [doc, body] of [
+    [
+      'Prev.⏎⏎One‸\\⏎\\⏎t<ins>w</ins>o.⏎',
+      'Prev.⏎⏎One<!--sub znb9 \\\\\\n\\\\\\nt-->\\⏎\\⏎\\⏎t<!--/znb9--><!--ins zbb9-->w<!--/zbb9-->o.',
+    ],
+    [
+      'Prev.⏎⏎One\\⏎\\⏎‸t<ins>w</ins>o.⏎',
+      'Prev.⏎⏎One<!--sub zrb9 \\\\\\n\\\\\\nt-->\\⏎\\⏎\\⏎t<!--/zrb9--><!--ins zbb9-->w<!--/zbb9-->o.',
+    ],
+    [
+      '- One‸\\⏎  \\⏎  t<ins>w</ins>o.⏎',
+      '- One<!--sub znb9 \\\\\\n  \\\\\\n  t-->\\⏎  \\⏎  \\⏎  t<!--/znb9--><!--ins zbb9-->w<!--/zbb9-->o.',
+    ],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const run = (tc: boolean) =>
+          runScript({
+            name: start,
+            doc: start,
+            keys: ['Shift-Enter'],
+            tc,
+            others: 'bo',
+            expect: {},
+          });
+        const off = run(false);
+        const on = run(true);
+        expect(on.refusals).toEqual([]);
+        const nl = crlf ? '\r\n' : '\n';
+        expect(on.file.slice(0, on.file.indexOf('<!-- redlines')).trimEnd()).toBe(
+          body.replaceAll('⏎', nl),
+        );
+        expect(
+          parse(on.file)
+            .marks.filter(isBo)
+            .map((mark) => mark.kind),
+        ).toEqual(['ins']);
+        expect(read(newestView(on.file).text)).toBe(read(newestView(off.file).text));
+        checkInvariants(on);
+      });
+    }
+  }
+});
+
+// m3 of #2510's review: where the next line's letter is in the text of another person's insertion
+// or substitution, the narrow write is not tried (rejecting theirs would take the author's break
+// with it): the editor asks, as #2432 has it, and the file stays as it was.
+describe('Shift-Return beside a hard break inside their insertion or substitution: asked', () => {
+  for (const doc of [
+    'Prev.⏎⏎One<ins>X‸\\⏎two</ins>.⏎',
+    'Prev.⏎⏎One<ins>X\\⏎‸two</ins>.⏎',
+    'Prev.⏎⏎One<sub o>X\\⏎‸two</sub>.⏎',
+    'Prev.⏎⏎On<ins>e‸\\⏎t</ins>wo <ins>q</ins>.⏎',
+  ]) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const on = runScript({
+          name: start,
+          doc: start,
+          keys: ['Shift-Enter'],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
+        expect(on.refusals.length).toBe(1);
+        expect(on.file).toBe(on.start);
+      });
+    }
+  }
+});

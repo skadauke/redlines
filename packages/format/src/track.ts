@@ -1750,9 +1750,10 @@ function innerBreaks(tokens: Token[]): boolean {
 }
 
 /**
- * The hard breaks of typed text (a backslash, or two spaces or more, before the line break) where
- * nothing but hard breaks come before them in the change and text comes after them: written as
- * text of the change, not as splits (#2478). A hard break leaves the line in its paragraph, so the
+ * The hard breaks of typed text (a backslash, or two spaces or more, before the line break), from
+ * the change's start up to its first line break that is no hard break, where the change ends in
+ * text: written as text of the change, not as splits (#2478). Text typed between them is passed
+ * over, so a hard break after typed text is made text too. A hard break leaves the line in its paragraph, so the
  * change holds it as it holds the line's text. True when a break was changed.
  */
 function hardBreaksAsText(tokens: Token[]): boolean {
@@ -6527,10 +6528,10 @@ export function trackedEdits(
 }
 
 /**
- * A line break typed right after a hard break's backslash, where the next line's text has a mark
- * after its first letter (#2478): the backslash, the break and that letter are replaced, with the
- * typed text after the backslash, so that the change stops in front of the mark, which stays as
- * it is. The fine write of the edit as typed can't place the opener after the backslash, which
+ * A line break typed right after a hard break's backslash (text typed before it too), where
+ * another person has a mark on the break's line or the next (#2478): the backslash, the break and that line's
+ * first letter (or entity) are replaced, with the typed text after the backslash, so that the
+ * change stops in front of their mark, which stays as it is. The fine write of the edit as typed can't place the opener after the backslash, which
  * would escape it, and the widening would take the whole next line, the mark with it. Undefined
  * where that write is refused, or the edit is any other.
  */
@@ -6544,27 +6545,49 @@ function breakAfterHardBreak(
     return undefined;
   }
   const at = edit.from;
-  if (text[at - 1] !== '\\' || !/^[\r\n]/.test(text.slice(at, at + 1))) return undefined;
+  // Typed after a backslash break, or in front of a break of two spaces or more (#2535).
+  const spaces = / {2,}(?=\r?\n)/y;
+  spaces.lastIndex = at;
+  const twoSpaces = text[at - 1] !== ' ' && spaces.test(text);
+  const backslash = text[at - 1] === '\\' && /^[\r\n]/.test(text.slice(at, at + 1));
+  if (!backslash && !twoSpaces) return undefined;
   // A backslash escaped by another is no hard break.
-  if (/(?<!\\)(?:\\\\)*\\$/.test(text.slice(Math.max(0, at - 64), at - 1))) return undefined;
-  const next = at + (text.startsWith('\r\n', at) ? 2 : 1);
+  if (backslash && /(?<!\\)(?:\\\\)*\\$/.test(text.slice(Math.max(0, at - 64), at - 1))) {
+    return undefined;
+  }
+  const from = backslash ? at - 1 : at;
+  const breakAt = backslash ? at : spaces.lastIndex;
+  const next = breakAt + (text.startsWith('\r\n', breakAt) ? 2 : 1);
   const start = next + (/^[ \t>]*/.exec(text.slice(next, lineEnd(text, next)))?.[0].length ?? 0);
   const letter = text.codePointAt(start);
-  if (letter === undefined || /[\s*_~`\\[!<&]/.test(String.fromCodePoint(letter))) return undefined;
-  const end = start + (letter > 0xffff ? 2 : 1);
-  // Only where a mark starts right after the letter, and none covers any of it.
-  if (!text.startsWith('<!--', end)) return undefined;
+  if (letter === undefined || /[\s*_~`\\[!<]/.test(String.fromCodePoint(letter))) return undefined;
+  // The first letter, or an entity whole (`&amp;`).
+  const entity = /^&(?:#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z][a-zA-Z\d]{0,31});/.exec(
+    text.slice(start, start + 40),
+  );
+  if (letter === 0x26 && !entity) return undefined;
+  const end = start + (entity ? entity[0].length : letter > 0xffff ? 2 : 1);
+  // Only where another person has a mark on the break's line or the next, and no mark covers
+  // any of what is replaced.
   const parsed = parse(text);
+  const lineFrom = lineStart(text, from);
+  const lineTo = lineEnd(text, next);
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some((segment) => segment.open.from >= lineFrom && segment.open.from <= lineTo),
+  );
+  if (!theirs) return undefined;
   const covered = parsed.marks.some((mark) =>
     mark.segments.some(
-      (segment) => segment.open.from < end && (segment.close?.to ?? segment.open.to) > at - 1,
+      (segment) => segment.open.from < end && (segment.close?.to ?? segment.open.to) > from,
     ),
   );
   if (covered) return undefined;
   try {
     return editsWidening(
       text,
-      [{ from: at - 1, to: end, insert: `\\${edit.insert}${text.slice(at, end)}` }],
+      [{ from, to: end, insert: `${text.slice(from, at)}${edit.insert}${text.slice(at, end)}` }],
       ctx,
       false,
     );
