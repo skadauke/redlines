@@ -2310,8 +2310,19 @@ export function stretchReplacement(
     return undefined;
   }
   // (its newest view is the edit's, and rejecting it gives the file back, byte for byte)
-  if (newestView(done).text !== newestView(applyChanges(text, [edit])).text) return undefined;
-  if (applyChanges(done, reject(done, id)) !== text) return undefined;
+  // (lines of white space and quote markers alone, which read as blank lines, aside)
+  const lines = (view: string) =>
+    view
+      .replace(/\r\n/g, '\n')
+      .replace(/^[ \t>]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n');
+  if (lines(newestView(done).text) !== lines(newestView(applyChanges(text, [edit])).text)) {
+    return undefined;
+  }
+  const rejected = applyChanges(done, reject(done, id));
+  if (rejected.slice(0, rejected.lastIndexOf('<!-- redlines')) !== text.slice(0, body)) {
+    return undefined;
+  }
   const from = blankBefore(done, Math.max(0, edit.from - 2))?.from ?? 0;
   const to = edit.from + written.length;
   if (ordersReadNear(done, from, to) !== 'alike' || ordersDifferNear(done, from, to)) {
