@@ -132,8 +132,12 @@ describe('a letter or a line break after a hard break’s backslash, in CRLF (#2
           for (const key of ['x', 'line break']) {
             // A line break beside Bo's mark widens over the whole next line and takes his mark in
             // (his insertion or deletion), or is refused (his comment on the line's first word), as
-            // in LF: the older fold, which #2478 fixes.
-            const older = key === 'line break' && kind !== 'none';
+            // in LF: the older fold, which #2478 fixes. In a paragraph, beside his insertion or
+            // deletion, the narrower write of #2483 (`keptOut`) keeps it out.
+            const older =
+              key === 'line break' &&
+              kind !== 'none' &&
+              !(where === 'para' && (kind === 'ins' || kind === 'del'));
             const name = `${where}, ${kind}, ${slashes.length} backslash, ${eols}, ${key}`;
             (older ? it.fails : it)(`${name}${older ? ' (#2478)' : ''}`, () => {
               const first = '\r\n';
