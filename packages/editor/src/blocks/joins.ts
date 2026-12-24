@@ -11,6 +11,7 @@
 // a join for the format and not a deletion "together with other text".
 
 import { deleteCharBackward } from '@codemirror/commands';
+import type { EditorView } from '@codemirror/view';
 import { deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -2746,7 +2747,8 @@ function inFrontOfText(state: EditorState, block: Block, head: number): KeyEdit 
     },
   };
   // (Where lang-markdown's key does nothing, CodeMirror's own deletes the character before.)
-  if (!deleteMarkupBackward(target)) deleteCharBackward(target);
+  // (`deleteCharBackward` reads only the state and dispatches, as a state command does.)
+  if (!deleteMarkupBackward(target)) deleteCharBackward(target as unknown as EditorView);
   const tr = made as Transaction | null;
   if (!tr || tr.changes.empty) return null;
   const changes: ChangeSpec[] = [];
