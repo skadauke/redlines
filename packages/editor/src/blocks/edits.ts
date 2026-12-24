@@ -13,6 +13,7 @@ import {
   EditorSelection,
   type EditorState,
   type Line,
+  type Text,
 } from '@codemirror/state';
 import type { FormatOp, MarkRange } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
@@ -1373,7 +1374,16 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
   const caret = at + insert.length;
   let merged = false;
   changes.push({ from: at, insert });
-  if (!(!outside && isAlertLine(state, block)) && !blankAfter(state, last)) {
+  // Right above a line that starts an HTML block, a person's comment among them, the empty
+  // paragraph needs no blank line under it: that line ends the paragraph typed in it, as Markdown
+  // reads it. Written there,
+  // the blank line would part the quote from the line below with a change that takes in another
+  // person's pending change in the quote (#2417).
+  if (
+    !(!outside && isAlertLine(state, block)) &&
+    !blankAfter(state, last) &&
+    !htmlBelow(doc, last)
+  ) {
     // The block below is right under this one: the empty paragraph gets a blank line below it too.
     const next = neighbours(state, block).next;
     const below = next ? blankOf(continuation(state, next)) : '';
@@ -1688,6 +1698,19 @@ function lazyStart(next: string, syntax: number, cont: string): string | null {
   if (!blank.startsWith(own)) return null;
   if (BLOCK_START.test(next.slice(syntax))) return null;
   return `${blank.slice(own.length)}\n${cont}`;
+}
+
+/** Whether the line under `line` starts an HTML block that ends a paragraph (`ENDS_PARAGRAPH`: a
+ * person's comment, `<?`, `<!` and a letter, CDATA, a block tag), and is not a marker of a pending
+ * change, which is hidden. */
+function htmlBelow(doc: Text, line: Line): boolean {
+  if (line.number >= doc.lines) return false;
+  const next = doc.line(line.number + 1).text;
+  return (
+    ENDS_PARAGRAPH.test(next) &&
+    next.trimStart().startsWith('<') &&
+    !MARKER_START.test(next.trimStart())
+  );
 }
 
 /** Return in the middle of a block's text: two blocks of its kind, the caret at the second's start. */
