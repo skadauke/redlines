@@ -28,6 +28,7 @@
 // What cannot be put anywhere is refused with the code `no-legal-placement`; a change that would put
 // its markers inside code or an HTML comment, where nothing would read them, with `inside-code`.
 
+import { keptOut } from './kept-out.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import { offFenceColumn, withoutFenceStarts } from './div-ends.ts';
 import { isAlignPayload } from './format-ops.ts';
@@ -1932,6 +1933,25 @@ function coverBreaks(
       // a heading does, is written as before), and what is above is words, not another block's
       // line (a comment, a fence, a definition, a rule, front matter).
       const underEnd = from <= found.start ? underlineOfBreak(plan.text, found.start) : undefined;
+      // (A replacement from the line above, clamped at the end of the body in front of the spaces
+      // that end the underline, is the same range: the spaces are the text's end, #2427. Only where
+      // the typed text ends on the retyped underline's line: past it, its breaks would be splits
+      // inside the replacement, and the one after the underline would end the heading. Where the
+      // write then reads otherwise, it is written wide, as before: `trackedEdits`.)
+      if (
+        !underlineClampOff &&
+        typed !== '' &&
+        !/(?:^|\n)[ \t>]*(?:=+|-+)[ \t]*\r?\n/.test(typed) &&
+        underEnd !== undefined &&
+        to < underEnd &&
+        to === bodyEnd(plan) &&
+        /^[ \t]*$/.test(plan.text.slice(to, underEnd)) &&
+        from > lineStart(plan.text, from) &&
+        textLike(plan.text.slice(lineStart(plan.text, found.start), found.start))
+      ) {
+        to = underEnd;
+        underlineClampUsed = true;
+      }
       if (
         underEnd !== undefined &&
         to === underEnd &&
@@ -5804,13 +5824,15 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
     `This edit would leave ${words.pair}, so it can't be tracked.`,
     'no-legal-placement',
   );
-  // Two splits of the author's, one of them made by the edit, the one depending on the other:
-  // written again with the breaks between the typed lines as text (`breaksAsText`).
+  // Two splits of the author's, one of them made by the edit, the one depending on the other; or a
+  // split the edit made that depends on another person's change (lines pasted into their item,
+  // #2024): written again with the breaks between the typed lines as text (`breaksAsText`).
   const own = (id: string) => plan.ledger.marks[id]?.by === plan.ctx.author.handle;
   if (
-    own(depends.split) &&
-    own(depends.other) &&
-    (plan.created.includes(depends.split) || plan.created.includes(depends.other))
+    (own(depends.split) &&
+      own(depends.other) &&
+      (plan.created.includes(depends.split) || plan.created.includes(depends.other))) ||
+    (own(depends.split) && plan.created.includes(depends.split) && !own(depends.other))
   ) {
     ownBreaksDepend.add(error);
   }
@@ -6517,18 +6539,42 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const writeWith = (made: EditContext) =>
-    edits.some((edit) => offFenceColumn(text, edit))
-      ? withoutFenceStarts(() => editsWidening(text, edits, made, true))
-      : editsWidening(text, edits, made, true);
+  const writeOnce = (on: string, asked: readonly TextChange[], made: EditContext) =>
+    asked.some((edit) => offFenceColumn(on, edit))
+      ? withoutFenceStarts(() => editsWidening(on, asked, made, true))
+      : editsWidening(on, asked, made, true);
+  // The ids the write draws, for the same insertion at another place to draw again (#2448).
+  const recorded = recordIds(ctx);
+  // A replacement that `coverBreaks` took to the end of a setext underline at the body's end
+  // (#2427) is checked, in every write tried here: where the file then reads otherwise, it is
+  // written as before, wide, with the same ids.
+  const writeOf = (on: string, asked: readonly TextChange[], made: EditContext): TrackedEdits => {
+    let written: TrackedEdits;
+    let used: boolean;
+    underlineClampUsed = false;
+    try {
+      written = writeOnce(on, asked, made);
+      used = underlineClampUsed;
+    } finally {
+      underlineClampUsed = false;
+    }
+    if (!used || !readsOtherOnce(on, written.changes)) return written;
+    const off = underlineClampOff;
+    underlineClampOff = true;
+    try {
+      return writeOnce(on, asked, recorded.replay());
+    } finally {
+      underlineClampOff = off;
+      underlineClampUsed = false;
+    }
+  };
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
-      const recorded = recordIds(ctx);
       written = frontChecked(
         text,
-        () => writeWith(recorded.ctx),
-        () => writeWith(recorded.replay()),
+        () => writeOf(text, edits, recorded.ctx),
+        () => writeOf(text, edits, recorded.replay()),
       );
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
@@ -6539,7 +6585,9 @@ export function trackedEdits(
     return besideGrid(
       text,
       ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      leadWrittenAsNothing(text, edits, ctx, written) ??
+        keptOut(text, edits, ctx, written, writeOf, () => recorded.replay()) ??
+        written,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
@@ -8722,6 +8770,12 @@ function splitsIndent(after: string): number {
 
 /** A change next to another mark, written as typed, reads otherwise in some order of decisions. */
 class ReadsOtherwise extends Error {}
+
+/** Whether `coverBreaks` took a replacement to the end of a setext underline at the body's end
+ * (#2427) in the write being made, and whether it may: `trackedEdits` writes again without it where
+ * that write reads otherwise. */
+let underlineClampUsed = false;
+let underlineClampOff = false;
 
 function editsOnce(
   text: string,
