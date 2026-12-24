@@ -40,7 +40,7 @@ import {
   scaffold,
 } from './blocks.ts';
 import { blankAfter, blankBefore } from './blank-lines.ts';
-import { excerptOf } from './excerpt.ts';
+import { excerptOf, type Excerpt } from './excerpt.ts';
 import { leadKept } from './lead-kept.ts';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
@@ -2799,13 +2799,12 @@ function quoteTracked(
   // their own marks: every check reads the file many times over, and the quote's write never
   // reaches past its blocks (#2423's round 3: a key in a 0.5 MB file took 2.5 s, Shift-Tab 14 s).
   const parsed = parse(text);
-  const part = excerptOf(text, parsed, [{ ...range, insert: '' }]);
+  const part = excerpts
+    ? excerptOf(text, parsed, [{ ...range, insert: '' }], { blocks: 3 })
+    : undefined;
   if (!part) return quoteTrackedIn(text, range, on, ctx, deeper);
   const own = parse(part.text);
-  const small = applyChanges(
-    part.text,
-    setLedger(part.text, normalizeLedger(part.text, own.ledger)),
-  );
+  const small = smallOf(part, own);
   const done = quoteTrackedIn(
     small,
     { from: part.toExcerpt(range.from), to: part.toExcerpt(range.to) },
@@ -2819,12 +2818,13 @@ function quoteTracked(
   if (done.markIds.some((id) => ids.has(id) && !own.ledger.marks[id])) {
     return quoteTrackedIn(text, range, on, ctx, deeper);
   }
-  const smallLedger = parse(small).ledgerRange?.from ?? small.length;
-  const body = done.changes
-    .filter((change) => change.from < smallLedger)
-    .map((change) => ({ ...change, from: part.toFile(change.from), to: part.toFile(change.to) }));
+  // The blocks' change: the excerpt's blocks before and after the write, to the line breaks in
+  // front of the ledger, which the file's own ledger write sets (the writer can give the end of
+  // the body and the new ledger as one change).
+  const after = applyChanges(small, done.changes);
+  const body = blocksChange(part, small, after);
   // The file's ledger, with the entries the write gave its new and changed marks (and people).
-  const written = parse(applyChanges(small, done.changes)).ledger;
+  const written = parse(after).ledger;
   const marks = { ...parsed.ledger.marks };
   for (const id of [...done.markIds, ...done.extendedIds]) {
     const entry = written.marks[id];
@@ -2843,6 +2843,80 @@ function quoteTracked(
     normalizeLedger(bodyAfter, { ...parsed.ledger, people, marks }),
   ).map((change) => ({ ...change, from: change.from - delta, to: change.to - delta }));
   return { ...done, changes: [...body, ...ledgerChanges] };
+}
+
+/**
+ * The change of an excerpt's blocks that a write on its short file (`small`, giving `after`) makes,
+ * in the whole file's offsets: the blocks before and after, each to the line breaks in front of its
+ * ledger, their common start and end left out. None where they are the same.
+ */
+function blocksChange(part: Excerpt, small: string, after: string): TextChange[] {
+  const end = (t: string) => blocksEndOf(t, parse(t).ledgerRange?.from ?? t.length);
+  const a = small.slice(0, end(small));
+  const b = after.slice(0, end(after));
+  let lo = 0;
+  while (lo < a.length && lo < b.length && a[lo] === b[lo]) lo++;
+  let hi = 0;
+  while (
+    hi < a.length - lo &&
+    hi < b.length - lo &&
+    a[a.length - 1 - hi] === b[b.length - 1 - hi]
+  ) {
+    hi++;
+  }
+  if (lo === a.length - hi && lo === b.length - hi) return [];
+  return [
+    {
+      from: part.toFile(lo),
+      to: part.toFile(a.length - hi),
+      insert: b.slice(lo, b.length - hi),
+    },
+  ];
+}
+
+/**
+ * An excerpt with a ledger of its own marks only. Where it keeps none, its blocks and one line
+ * break, with no ledger, as a short file of them is: a ledger with no entries is taken out, and the
+ * line breaks it leaves would be the end of the body that a write takes in.
+ */
+function smallOf(part: Excerpt, own: Parsed): string {
+  const ledger = normalizeLedger(part.text, own.ledger);
+  const eol = part.text.includes('\r\n') ? '\r\n' : '\n';
+  if (Object.keys(ledger.marks).length === 0 && ledger.comments.length === 0) {
+    return part.text.slice(0, blocksEndOf(part.text, part.ledgerAt)) + eol;
+  }
+  return applyChanges(part.text, setLedger(part.text, ledger));
+}
+
+/** Where an excerpt's blocks end: before the line breaks in front of its ledger at `ledgerAt`. */
+function blocksEndOf(text: string, ledgerAt: number): number {
+  let end = ledgerAt;
+  while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
+  return end;
+}
+
+/** Whether a quote level in a long file is written on the blocks around the range alone. */
+let excerpts = true;
+
+/** `run` with every quote level written on the whole file, until what it returns settles: for the
+ * tests that hold the two alike (#2423's round 3). */
+export function withoutQuoteExcerpts<T>(run: () => T): T {
+  const was = excerpts;
+  excerpts = false;
+  let result: T;
+  try {
+    result = run();
+  } catch (error) {
+    excerpts = was;
+    throw error;
+  }
+  if (result instanceof Promise) {
+    return result.finally(() => {
+      excerpts = was;
+    }) as T;
+  }
+  excerpts = was;
+  return result;
 }
 
 /** `quoteTracked` on the file as it is given. */
@@ -4090,31 +4164,25 @@ export function untrackedFormat(
 ): TextChange[] {
   // A quote level in a long file: made on the blocks around the range alone, as `quoteTracked`
   // writes it (#2423's round 3), with the file's ledger kept but for the entries of marks it ends.
-  if (op.kind === 'quote') {
+  if (op.kind === 'quote' && excerpts) {
     const parsed = parse(text);
-    const part = excerptOf(text, parsed, [{ ...range, insert: '' }]);
+    const part = excerptOf(text, parsed, [{ ...range, insert: '' }], { blocks: 3 });
     if (part) {
-      const own = parse(part.text);
-      const small = applyChanges(
-        part.text,
-        setLedger(part.text, normalizeLedger(part.text, own.ledger)),
-      );
-      const smallLedger = parse(small).ledgerRange?.from ?? small.length;
+      const small = smallOf(part, parse(part.text));
       const made = untrackedFormat(
         small,
         { from: part.toExcerpt(range.from), to: part.toExcerpt(range.to) },
         op,
         ctx,
       );
-      const body = made
-        .filter((change) => change.from < smallLedger)
-        .map((change) => ({
-          ...change,
-          from: part.toFile(change.from),
-          to: part.toFile(change.to),
-        }));
+      const after = applyChanges(small, made);
+      const body = blocksChange(part, small, after);
       // The ledger is written again only where the edit changed the excerpt's (a mark it ends).
-      if (!made.some((change) => change.to > smallLedger)) return body;
+      const ledgerOf = (t: string) => {
+        const range = parse(t).ledgerRange;
+        return range ? t.slice(range.from) : '';
+      };
+      if (ledgerOf(small) === ledgerOf(after)) return body;
       const bodyAfter = applyChanges(text, body);
       let delta = 0;
       for (const change of body) delta += change.insert.length - (change.to - change.from);

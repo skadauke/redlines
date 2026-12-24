@@ -116,13 +116,13 @@ describe.skipIf(!process.env['REDLINES_COST'])('a quote one level deeper, its co
     }, 120_000);
     // One quote of 2,000 lines is one block, which no excerpt makes shorter: Bo's mark costs the
     // Epic's own write of the unit and its tries to keep his mark out (#2411), four of them, before
-    // the key asks; 2.1× the same quote with no mark in the slot run (#2194 has the Epic's cost).
-    it(`a quote of 2,000 lines: asked, nothing folded, at most 3× the quote with no mark${eol}`, () => {
+    // the key asks; 2.1× (1.7× in CRLF) the same quote with no mark in the slot run (#2194).
+    it(`a quote of 2,000 lines: asked, nothing folded, at most 2.5× the quote with no mark${eol}`, () => {
       const { ms, after } = timed(2000, crlf);
       expect(after).toBeNull();
       const none = timed(2000, crlf, false);
       expect(none.after).not.toBeNull();
-      expect(ms).toBeLessThan(none.ms * 3 + 20);
+      expect(ms).toBeLessThan(none.ms * 2.5 + 20);
     }, 120_000);
   }
 });

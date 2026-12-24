@@ -4,7 +4,8 @@
 // of the file stands with its entry, and the new marks' entries are in the file's ledger.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { trackedFormat, untrackedFormat } from './formatting.ts';
+import { excerptOf } from './excerpt.ts';
+import { trackedFormat, untrackedFormat, withoutQuoteExcerpts } from './formatting.ts';
 import { parse } from './parse.ts';
 import { ada, context } from './test-helpers.ts';
 import type { FormatOp } from './formatting.ts';
@@ -71,32 +72,142 @@ describe('a quote level in a long file: on its blocks alone, as in a short one',
     for (const tracking of [true, false]) {
       for (const [name, op] of OPS) {
         const label = `${name}, Track Changes ${tracking ? 'on' : 'off'}${crlf ? ', CRLF' : ''}`;
-        it(label, () => {
-          const mid = 70;
-          const { long, short } = files(140, mid, crlf);
-          const big = written(long, mid, op, tracking);
-          const small = written(short, mid, op, tracking);
-          if (small.startsWith('refused')) {
-            expect(big, label).toBe(small);
-            return;
-          }
-          expect(sectionOf(big, mid), label).toBe(sectionOf(small, mid));
-          const read = parse(big);
-          expect(read.warnings, label).toEqual([]);
-          const before = parse(long);
-          const standing = new Set(read.marks.map((mark) => mark.id));
-          // Every mark outside the section stands (in it, the bytes are the short file's: Quote on
-          // takes Bo's insertion into its replacement there too, the Epic's write); every mark has
-          // its entry, and each new one is Ada's.
-          const inSection = sectionOf(long, mid);
-          for (const mark of before.marks.filter((m) => !inSection.includes(m.id))) {
-            expect(standing.has(mark.id), label).toBe(true);
-          }
-          for (const mark of read.marks) expect(read.ledger.marks[mark.id], label).toBeDefined();
-          for (const mark of read.marks.filter((m) => !before.ledger.marks[m.id])) {
-            expect(read.ledger.marks[mark.id]?.by, label).toBe('ada');
-          }
-        });
+        it(
+          label,
+          () => {
+            const mid = 50;
+            const { long, short } = files(100, mid, crlf);
+            const big = written(long, mid, op, tracking);
+            const small = written(short, mid, op, tracking);
+            if (small.startsWith('refused')) {
+              expect(big, label).toBe(small);
+              return;
+            }
+            expect(sectionOf(big, mid), label).toBe(sectionOf(small, mid));
+            // And the whole file the same as the whole-file path writes it.
+            expect(big, label).toBe(withoutQuoteExcerpts(() => written(long, mid, op, tracking)));
+            const read = parse(big);
+            expect(read.warnings, label).toEqual([]);
+            const before = parse(long);
+            const standing = new Set(read.marks.map((mark) => mark.id));
+            // Every mark outside the section stands (in it, the bytes are the short file's: Quote on
+            // takes Bo's insertion into its replacement there too, the Epic's write); every mark has
+            // its entry, and each new one is Ada's.
+            const inSection = sectionOf(long, mid);
+            for (const mark of before.marks.filter((m) => !inSection.includes(m.id))) {
+              expect(standing.has(mark.id), label).toBe(true);
+            }
+            for (const mark of read.marks) expect(read.ledger.marks[mark.id], label).toBeDefined();
+            for (const mark of read.marks.filter((m) => !before.ledger.marks[m.id])) {
+              expect(read.ledger.marks[mark.id]?.by, label).toBe('ada');
+            }
+          },
+          120_000,
+        );
+      }
+    }
+  }
+});
+
+describe('a quote level in a long file, beside marks of two people and across the excerpt’s edge', () => {
+  /** The long file with section `mid`'s intro and list changed by `edit`. */
+  const edited = (crlf: boolean, edit: (text: string) => string) => {
+    const { long } = files(100, 50, false);
+    const text = edit(long);
+    return crlf ? text.replaceAll('\n', '\r\n') : text;
+  };
+  const cy = (text: string, id: string) =>
+    text
+      .replace('marks:\n', `marks:\n  ${id}: {by: cy, at: 2026-10-13T22:40Z}\n`)
+      .replace('people:\n', 'people:\n  cy: {name: Cy}\n');
+  for (const crlf of [false, true]) {
+    for (const tracking of [true, false]) {
+      for (const [name, op] of OPS) {
+        const label = `${name}, Track Changes ${tracking ? 'on' : 'off'}${crlf ? ', CRLF' : ''}`;
+        it(`${label}: Bo's insertion in the paragraph above, Cy's deletion in the list below`, () => {
+          const text = edited(crlf, (long) => {
+            const at = long.indexOf('## Section 50\n');
+            const next = long.indexOf('## Section 51\n');
+            const mid = long
+              .slice(at, next)
+              .replace('Intro words', 'Intro <!--ins bzz7-->more <!--/bzz7-->words')
+              .replace('- item one', '- item <!--del czz7 one-->');
+            return cy(long.slice(0, at) + mid + long.slice(next), 'czz7').replace(
+              'marks:\n',
+              'marks:\n  bzz7: {by: bo, at: 2026-10-13T22:40Z}\n',
+            );
+          });
+          expect(parse(text).warnings, label).toEqual([]);
+          expect(written(text, 50, op, tracking), label).toBe(
+            withoutQuoteExcerpts(() => written(text, 50, op, tracking)),
+          );
+        }, 120_000);
+        for (const start of [48, 40]) {
+          it(`${label}: Bo's insertion from section ${start} into the quote's section`, () => {
+            const text = edited(crlf, (long) => {
+              const from = long.indexOf('Intro words', long.indexOf(`## Section ${start}\n`));
+              const to = long.indexOf('\n\n## Section 50\n');
+              // Bo's insertion holds whole blocks, from that section's intro to the end of section 49.
+              return (
+                long.slice(0, from) +
+                `<!--ins bzz7-->\n${long.slice(from, to)}<!--/bzz7-->` +
+                long.slice(to)
+              ).replace('marks:\n', 'marks:\n  bzz7: {by: bo, at: 2026-10-13T22:40Z}\n');
+            });
+            expect(parse(text).warnings, label).toEqual([]);
+            const at = text.indexOf('> Quote line one', text.indexOf('## Section 50')) + 3;
+            const part = excerptOf(text, parse(text), [{ from: at, to: at, insert: '' }], {
+              blocks: 3,
+            });
+            // The excerpt holds the whole of Bo's mark, or there is none and the file is read whole.
+            const open = text.indexOf('<!--ins bzz7-->');
+            const close = text.indexOf('<!--/bzz7-->');
+            if (part) {
+              expect(part.toExcerpt(open), label).toBeGreaterThanOrEqual(0);
+              expect(part.toFile(part.toExcerpt(close)), label).toBe(close);
+              expect(part.text.includes('<!--ins bzz7-->'), label).toBe(true);
+            }
+            if (start === 40) expect(part, label).toBeUndefined();
+            expect(written(text, 50, op, tracking), label).toBe(
+              withoutQuoteExcerpts(() => written(text, 50, op, tracking)),
+            );
+          }, 120_000);
+        }
+      }
+    }
+  }
+});
+
+// The excerpt's write once lost the blank line after its last block: a change of the line breaks
+// in front of its ledger was taken for one of its body (#2423's round 3, found by the differential
+// of the row grid run both ways).
+describe('a quote level in a long file, its excerpt ending a block after the quote', () => {
+  const filler = Array.from(
+    { length: 200 },
+    (_, k) => `Filler paragraph ${k} with plain words in it, and more words.`,
+  ).join('\n\n');
+  const body = `${filler}\n\nIntro text here.\n\n> Cotton wicks\n> burn slow today.\n>\n> Oil lamps glow.\n\nAfter text here.\n\n${filler}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n-->\n`;
+  for (const crlf of [false, true]) {
+    for (const tracking of [true, false]) {
+      for (const [name, op] of OPS) {
+        const label = `${name}, Track Changes ${tracking ? 'on' : 'off'}${crlf ? ', CRLF' : ''}`;
+        it(
+          label,
+          () => {
+            const text = crlf ? body.replaceAll('\n', '\r\n') : body;
+            const at = text.indexOf('Cotton') + 1;
+            const run = () => {
+              const changes = tracking
+                ? trackedFormat(text, { from: at, to: at }, op, context(ada, IDS)).changes
+                : untrackedFormat(text, { from: at, to: at }, op, { author: ada });
+              return applyChanges(text, changes);
+            };
+            const after = run();
+            expect(after, label).toContain(`After text here.${crlf ? '\r\n\r\n' : '\n\n'}Filler`);
+            expect(after, label).toBe(withoutQuoteExcerpts(run));
+          },
+          120_000,
+        );
       }
     }
   }
