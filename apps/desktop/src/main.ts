@@ -2773,17 +2773,26 @@ async function runOnboarding(): Promise<void> {
 const TRY_CHANGE = 'b4qd';
 
 /**
- * The new text of a substitution, drawn right after its struck text (which may be drawn inside a
- * widget of its own), or null.
+ * Every part of a change as it is drawn: the struck text, which carries the change's id, and the
+ * new text of a substitution, found by where it is in the file.
  */
-function addedAfter(struck: HTMLElement): HTMLElement | null {
-  let at: Element = struck;
-  while (!at.nextElementSibling && at.parentElement && !at.parentElement.matches('.cm-line')) {
-    at = at.parentElement;
-  }
-  const next = at.nextElementSibling;
-  if (!(next instanceof HTMLElement)) return null;
-  return next.classList.contains('rl-ins') ? next : next.querySelector<HTMLElement>('.rl-ins');
+function changeParts(id: string): HTMLElement[] {
+  const struck = [...document.querySelectorAll<HTMLElement>(`.cm-content [data-mark="${id}"]`)];
+  const mark = editor.getParsed().marks.find((each) => each.id === id);
+  if (!mark?.segments.length) return struck;
+  const from = mark.segments[0]!.content.from;
+  const to = mark.segments.at(-1)!.content.to;
+  const added = [...document.querySelectorAll<HTMLElement>('.cm-content .rl-ins')].filter(
+    (part) => {
+      try {
+        const at = editor.view.posAtDOM(part);
+        return at >= from && at < to;
+      } catch {
+        return false;
+      }
+    },
+  );
+  return [...struck, ...added];
 }
 
 /**
@@ -2834,15 +2843,8 @@ async function runWelcomeTour(): Promise<void> {
     anchors: {
       pen: () => [...document.querySelectorAll<HTMLElement>('[data-tour="pen"]')],
       views: () => [...document.querySelectorAll<HTMLElement>('[data-tour="views"]')],
-      // Every part of the change: a substitution is its struck text, which carries the change's
-      // id, and its new text, drawn right after it.
-      change: () =>
-        [
-          ...document.querySelectorAll<HTMLElement>(`.cm-content [data-mark="${TRY_CHANGE}"]`),
-        ].flatMap((struck) => {
-          const added = addedAfter(struck);
-          return added ? [struck, added] : [struck];
-        }),
+      // Every part of the change: a substitution is its struck text and its new text.
+      change: () => changeParts(TRY_CHANGE),
     },
     keys: {
       nextChange: (() => {
