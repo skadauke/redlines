@@ -2438,9 +2438,11 @@ goes with Track Changes off, after the break the caret is at, also inside a run.
 in front of a break of two spaces, where another person has a mark on the break's line or the
 next, is written the same way, by any writer: the break and the next line's first letter (an
 entity whole) are replaced, and the typed text goes before the break in the new text (#2535).
-Both only where the old break is inside one paragraph, the next line its own, with the same quote
-marks, starting no block (a heading, an item, a quote, a fence, a table, HTML, a rule), and, in a
-quote or an item, where every line the typed text makes carries the container's marks: a change
+Both only where the old break is inside one paragraph (not an ATX heading's line, whose backslash
+is no break, nor a setext heading's text or a table's header row), the next line its own, with the
+same quote marks, starting no block (a heading, an item, a quote, a fence, a table, HTML, a rule),
+where no line the typed text makes starts a block either, and, in a quote or an item, where every
+line the typed text makes carries the container's marks and more than them: a change
 across a block's end, or a line out of the container, would leave one of its marks, decided alone,
 with a line that neither view has. Elsewhere the edit is written as before. Hard breaks typed before
 text in one change, where a split there would depend on another split, are written as text of

@@ -6577,18 +6577,49 @@ function breakAfterHardBreak(
   const ownLead =
     /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*/.exec(text.slice(lineFrom, from))?.[0] ?? '';
   if (quotes(nextLead) !== quotes(ownLead)) return undefined;
-  if (
+  const startsBlock = (line: string) =>
     /^(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~|<|\||=+[ \t]*$|(?:[-*_][ \t]*){3,}$)/.test(
-      nextLine.slice(nextLead.length),
-    )
+      line,
+    );
+  if (startsBlock(nextLine.slice(nextLead.length))) return undefined;
+  // The break's own block is a paragraph (C1′ of #2510's third review): not an ATX heading's line,
+  // nor the text of a setext heading, nor a table's header row, whose underline or delimiter row
+  // comes after it before the paragraph's next blank line.
+  if (/^#{1,6}(?:[ \t]|$)/.test(text.slice(lineFrom + ownLead.length, from))) return undefined;
+  for (let at = next; at < text.length;) {
+    const end = lineEnd(text, at);
+    const line = text.slice(at, end).replace(/^[ \t>]*/, '');
+    if (line.trim() === '') break;
+    if (
+      /^(?:=+|-+)[ \t]*$/.test(line) ||
+      (/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line) && line.includes('|'))
+    ) {
+      return undefined;
+    }
+    at = end + (text.startsWith('\r\n', end) ? 2 : 1);
+  }
+  // No line the typed text makes starts a block (m1′ of the same review): a heading, an item, a
+  // quote, a fence or a rule typed after the break would end the paragraph there.
+  if (
+    edit.insert
+      .split(/\r?\n/)
+      .slice(1)
+      .some((line) => {
+        // Past the container's own marks: a quote mark beyond them starts a quote.
+        const own = line.startsWith(nextLead) ? line.slice(nextLead.length) : line.trimStart();
+        return startsBlock(own) || own.startsWith('>');
+      })
   ) {
     return undefined;
   }
   // Every line the typed text makes inside a quote or an item carries its marks (I2 of the same
-  // review): a blank line typed there would leave a line out of the container where one split is
-  // rejected alone.
+  // review): a blank line typed there, or one of only its marks (I2′ of the third), would leave a
+  // line out of the container where one split is rejected alone.
   const inner = edit.insert.split(/\r?\n/).slice(1, -1);
-  if (ownLead.length > 0 && inner.some((line) => !line.startsWith(nextLead) || line === '')) {
+  if (
+    ownLead.length > 0 &&
+    inner.some((line) => !line.startsWith(nextLead) || /^[ \t>]*$/.test(line))
+  ) {
     return undefined;
   }
   const start = next + nextLead.length;

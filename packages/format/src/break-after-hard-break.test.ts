@@ -257,3 +257,108 @@ describe('a line break by a hard break before another block, or a blank line in 
     }
   }
 });
+
+// C1′ and I2′ of #2510's third review: the narrow write only where the break's own block is a
+// paragraph (not an ATX heading's line, nor a setext heading's text), and, in a quote or an item,
+// not where a typed line holds only its marks. Elsewhere the edit is written as at the Epic: every
+// row is the Epic's write, byte for byte.
+describe('a line break after a backslash in a heading, or a quote line of only its marks', () => {
+  const rows: readonly (readonly [string, string, string])[] = [
+    // [the file, ‸ the caret; what is typed; the body after, as at the Epic]
+    [
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo.\n',
+      '\n',
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\\n\ntwo.',
+    ],
+    [
+      'One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n==\n',
+      '\n\n> ',
+      'One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n\n> \ntwo<!--/zbb9-->\n==',
+    ],
+    [
+      '> One <!--ins m2b4-->b<!--/m2b4-->\\‸\n> two\n',
+      '\n> \n',
+      '> One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\n> two-->\\\n> \n\n> two<!--/zbb9-->',
+    ],
+    [
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n',
+      '\n\n',
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\\n\n\ntwo',
+    ],
+    [
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n',
+      '\nx',
+      '# One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\-->\\\nx<!--/zbb9-->\ntwo',
+    ],
+    [
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n',
+      '\n> ',
+      '# One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n> \ntwo<!--/zbb9-->',
+    ],
+    [
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n',
+      '\n  ',
+      '# One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n  \ntwo<!--/zbb9-->',
+    ],
+    [
+      '# One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n',
+      '\n> \n> ',
+      '# One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n> \n> \ntwo<!--/zbb9-->',
+    ],
+    [
+      'One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n==\n',
+      '\n> \n> ',
+      'One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n> \n> \ntwo<!--/zbb9-->\n==',
+    ],
+    [
+      'One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n==\n',
+      '\n>   \n>   ',
+      'One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n>   \n>   \ntwo<!--/zbb9-->\n==',
+    ],
+    [
+      'One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n==\n',
+      '\n>\n> ',
+      'One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n>\n> \ntwo<!--/zbb9-->\n==',
+    ],
+    [
+      'One <!--ins m2b4-->b<!--/m2b4-->\\‸\ntwo\n==\n',
+      '\n>\n>   ',
+      'One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\ntwo-->\\\n>\n>   \ntwo<!--/zbb9-->\n==',
+    ],
+    [
+      '> - One <!--ins m2b4-->b<!--/m2b4-->\\‸\n> two\n',
+      '\n> \n> ',
+      '> - One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\n> two-->\\\n> \n> \n> two<!--/zbb9-->',
+    ],
+    [
+      '> - One <!--ins m2b4-->b<!--/m2b4-->\\‸\n> two\n',
+      '\n> \n',
+      '> - One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\n> two-->\\\n> \n\n> two<!--/zbb9-->',
+    ],
+    [
+      '> - One <!--ins m2b4-->b<!--/m2b4-->\\‸\n> two\n',
+      '\n>   \n>   ',
+      '> - One <!--ins m2b4-->b<!--/m2b4--><!--sub zbb9 \\\\\\n> two-->\\\n>   \n>   \n> two<!--/zbb9-->',
+    ],
+  ];
+  for (const [shape, typed, body] of rows) {
+    for (const crlf of [false, true]) {
+      it(`${JSON.stringify(shape)}, ${JSON.stringify(typed)}${crlf ? ', CRLF' : ''}`, () => {
+        const nl = crlf ? '\r\n' : '\n';
+        const start = (shape.replace('‸', '') + ledger('m2b4')).replaceAll('\n', nl);
+        const at = shape.replaceAll('\n', nl).indexOf('‸');
+        const insert = typed.replaceAll('\n', nl);
+        const file = applyChanges(start, trackedEdit(start, { from: at, to: at, insert }, ctx));
+        const written = bodyOf(file);
+        expect(written.includes('\r\n') || !crlf).toBe(true);
+        expect(
+          written
+            .replaceAll('\r\n', '\n')
+            .replace(/(?<=<!--(?:sub |\/))(?!m2b4)[a-z\d]{4}/g, 'zbb9'),
+        ).toBe(body);
+        expect(parse(file).marks.find((mark) => mark.id === 'm2b4')?.entry.by).toBe('bo');
+        expectEachLineOldOrNew(start, file);
+      });
+    }
+  }
+});

@@ -246,3 +246,48 @@ describe('Shift-Return beside a hard break inside their insertion or substitutio
     }
   }
 });
+
+// m1′ of #2510's third review: in a setext heading, or before a table's delimiter row, the narrow
+// write is not taken, and the edit is written as at the Epic, byte for byte. That write folds Bo's
+// insertion into the author's substitution: #2583, pinned here so that its fix is seen.
+describe('Return in a setext heading, or Shift-Return before a table row: as at the Epic (#2583)', () => {
+  const rows: readonly (readonly [string, readonly Step[], string])[] = [
+    [
+      'Prev.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎Next.⏎',
+      ['Enter'],
+      'Prev.⏎⏎<!--sub zcb9 One\\\\\\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o.\\n==\\n-->⏎⏎One\\⏎==⏎⏎⏎two.⏎==⏎<!--/zcb9-->⏎Next.⏎⏎',
+    ],
+    [
+      'Prev.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎Next.⏎',
+      ['Enter', { type: 'x' }],
+      'Prev.⏎⏎<!--sub zcb9 One\\\\\\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o.\\n==\\n-->⏎⏎One\\⏎==⏎⏎x⏎two.⏎==⏎<!--/zcb9-->⏎Next.⏎⏎',
+    ],
+    [
+      'Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎',
+      ['Shift-Enter'],
+      'Prev.⏎⏎<!--sub zcb9 One  \\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o \\| b-->⏎⏎One\\⏎  ⏎two | b<!--/zcb9-->⏎- | -⏎⏎Next.⏎⏎',
+    ],
+    [
+      'Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎',
+      ['Shift-Enter', { type: 'x' }],
+      'Prev.⏎⏎<!--sub zcb9 One  \\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o \\| b-->⏎⏎One\\⏎x  ⏎two | b<!--/zcb9-->⏎- | -⏎⏎Next.⏎⏎',
+    ],
+    [
+      'Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎',
+      ['Shift-Enter', 'Shift-Enter', { type: 'x' }],
+      'Prev.⏎⏎<!--sub zcb9 One  \\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o \\| b-->⏎⏎One\\⏎  ⏎  x⏎two | b<!--/zcb9-->⏎- | -⏎⏎Next.⏎⏎',
+    ],
+  ];
+  for (const [doc, keys, body] of rows) {
+    for (const crlf of [false, true]) {
+      it(`${doc}, ${JSON.stringify(keys)}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const on = runScript({ name: start, doc: start, keys, tc: true, others: 'bo', expect: {} });
+        expect(on.refusals.length).toBe(0);
+        const written = on.file.slice(0, on.file.indexOf('<!-- redlines'));
+        expect(written.includes('\r\n')).toBe(crlf);
+        expect(written.replaceAll('\r\n', '\n')).toBe(body.replaceAll('⏎', '\n'));
+      });
+    }
+  }
+});
