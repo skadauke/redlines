@@ -560,11 +560,17 @@ The window, on the desktop:
   Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
   list of that kind, or turn the selected items into another kind, with Track Changes on and off,
   as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
-  run. A conversion the block commands can't make (in a table cell, in Plain while tracking) is
+  run. A conversion the block commands can't make (in a table cell; in Plain every command of the palette but Edit is grayed, §5.3) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
-  waits on them, and a command run from a stale item still gets the format's real answer.
+  waits on them, and a command run from a stale item still gets the format's real answer. Code is
+  grayed, with the format's words, where the selection is a picture, a linked picture or an
+  autolink and nothing else: it would show the Markdown in place of the picture or the link (#2083).
+  The gray is read from the syntax tree, never from a write of the format, so a selection of a
+  whole long file costs no more than its nodes (#2322). Over a link with text Code goes in the
+  link's text, which reads as code and stays a link; text beside a whole picture or autolink takes
+  the code, and the picture or the link is left as it is.
   Table (#552) is in the bar only with the caret in a
   table. Its header says where the caret is or what is selected ("Table · Row 2, column 2", "Row 3
   selected", "2 columns selected", "Whole table selected"). Its menu is two sides, Row and Column,
@@ -655,12 +661,16 @@ The window, on the desktop:
   next level, in a replacement of the author's around the change before it. Over another person's
   change or comment in what that change replaces (the whole inner quote, and the block above where
   their change ends at its edge), which it would hold in its old text, it writes the join it always
-  did, so that their change stays theirs and live. Where another person's mark or comment is in
-  what the key writes, between the block above and the end of the outermost item or quote (an item
-  right under a paragraph), and Backspace at the start of its text would hold it in one
-  replacement's old text, it writes the replacement so that it ends before their mark, or starts
-  after it, which keeps it live and theirs (#2413); where no such write reads alike (on the
-  file's first line), it asks to make the edit without tracking (#2405).
+  did, so that their change stays theirs and live. Wherever Backspace at the start of an item's
+  text or in a quote (in front of a heading's `#` in one too) would hold another person's mark or
+  comment in the old text of the replacement it writes, wherever in the file that write reaches (the
+  next item, the paragraph after the quote, #2451), it writes the replacement so that it ends before
+  their mark, at the end of the block's line where their mark is further on, or starts after it,
+  which keeps it live and theirs (#2413); where no such write reads alike, it asks to make the
+  edit without tracking (#2405), and Make Edit makes the key's edit as Track Changes off would. In
+  front of a heading's `#` on the file's first line no such write reads alike (the format replaces
+  the heading's text alone, which leaves the quote mark, or the whole quote or list), so the key
+  asks there.
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
@@ -1160,7 +1170,15 @@ the view any of them shows (a look saved there as Simple opens in Redlines' simp
 menu also previews the original (every change rejected) and one person's changes alone (everyone
 else's rejected). The previews are read-only. Plain can be edited while Track Changes is off; while it
 is on, or locked on, typing in Plain asks first, because Redlines can't mark a change there: a sheet
-offers to make the edit without tracking, as Word does (§5.4).
+offers to make the edit without tracking, as Word does (§5.4). Plain is text only (#2356): typing
+there is plain text (no list, heading or pair is completed as it is typed), and no command runs
+there but Find and Replace, the outline, the toolbar and Review Changes, which goes to Redlines
+first. Every other one is grayed, tracked or not, in the menus, the palette and at its key, with
+one reason, "Plain is the file's own text. Switch to Clean or Redlines for this.": the Format,
+Paragraph, Insert and Table menus, the picture commands, comments, highlights, Ask, Accept and
+Reject, and Accept All Changes and Stop Tracking. The registry asks it first, for every command,
+so that a command added later is closed there too. A review bar left open from Redlines closes
+when Plain is shown.
 
 ### 5.4 Track Changes
 
@@ -1226,7 +1244,9 @@ mode has no counterpart in the desktop app.
   and note say so in a gray line, "Also holds 2 pending changes by Bo Chen", and Accept asks first,
   every time and with Cancel the default: "Claude's change also holds 2 pending changes by Bo Chen.
   Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?"
-  (#2325). Accepting several changes at once asks once. Reject never asks, and neither do the
+  (#2325). The review bar moves on to the next change only once the person answers Accept; after
+  Cancel it stays on the change, with the keyboard in the bar (#2193). Accepting several changes at
+  once asks once. Reject never asks, and neither do the
   person's own changes held, the change's author's, or changes accepted in the same step. Accept
   All Changes and Stop Tracking asks the same with a selection, where it accepts only the changes
   the selection touches; with a caret it accepts every change, theirs too, and doesn't ask. With
@@ -2228,7 +2248,8 @@ Export as PDF are built.
   changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
   was put; put on an item's bullet, at the start of the item's text; else after the blocks their
   change reaches into, else in front of them, and a notice says where it went and whose change
-  kept it there. Where only a write without tracking leaves theirs whole, the person is asked
+  kept it there, naming the block it went after or in front of (the list, the table, the quote, the
+  code block, the heading, the text; #2191). Where only a write without tracking leaves theirs whole, the person is asked
   first, in words that name whose change it is and where the picture goes, and before the picture
   is saved, so that Cancel leaves no file behind. With Track Changes off nothing is asked: the
   plain write is judged the same way, and where no place leaves theirs whole it goes where it was

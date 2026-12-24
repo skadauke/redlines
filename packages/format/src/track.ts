@@ -85,6 +85,8 @@ import { wholeCharacters } from './characters.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
+import { GRID_THEIRS, besideGrid } from './grid-beside.ts';
+import { untrackedEdit } from './untracked.ts';
 import {
   addPerson,
   assertNoMarkup,
@@ -1000,14 +1002,16 @@ export function theirsInTheWayOf(error: EditError): boolean {
 /**
  * Whether a tracked edit's refusal is another person's pending change in its way, which the person is
  * asked to accept (#1601, the audit's accept question), never asked to make without tracking: their
- * line break taken in or changed with other text, or changes of theirs that the edit would hide in
- * code.
+ * line break taken in or changed with other text, changes of theirs that the edit would hide in
+ * code, or, beside a grid table, a change of theirs that only a replacement could take in and the
+ * edit made without tracking would lose (#2289).
  */
 export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
-    error.message === THEIR_BREAK_CHANGED
+    error.message === THEIR_BREAK_CHANGED ||
+    error.message === GRID_THEIRS
   );
 }
 
@@ -6245,7 +6249,14 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
-    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    return besideGrid(
+      text,
+      ctx,
+      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      () => edits,
+      () =>
+        edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
+    );
   });
 }
 
