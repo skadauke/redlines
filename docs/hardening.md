@@ -628,7 +628,10 @@ after it, micromark reads it as its newest view, and the stretch from the block 
 text in every order (`ordersReadNear`, `ordersDifferNear`). The callers (`formatting.ts`,
 `table-widen.ts`) keep that write only where it folds no pending change or comment of the person's
 own into its old text either (`foldsOwn`, #2186): rejecting the change alone would lose it.
-`block-theirs-out.test.ts` holds it against the writes before it.
+`block-theirs-out.test.ts` holds it against the writes before it. A key whose write would hold
+them tries the same insertion where it gives the same text and then the unit alone, held by the
+same checks and by the original view's being unchanged (`keptOut` in `kept-out.ts`, #2383, #2448);
+`callout-theirs-out.test.ts` holds it against the writes before it.
 
 Also not held:
 
