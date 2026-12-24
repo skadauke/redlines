@@ -108,8 +108,10 @@ test('the first run’s window: the welcome, the three questions and the offer, 
   // 2. Your agent.
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
   await expect(sheet.locator('select')).toBeVisible();
-  // The card focuses the select itself, and WebKit draws its ring or not as its timing falls (the
-  // runner's pictures differ): leave and enter it by key, which always draws the ring.
+  // The card focuses the select itself once the agents are found, and WebKit draws its ring or not
+  // as its timing falls (the runner's pictures differ): leave and enter it by key, which always
+  // draws the ring.
+  await expect(sheet.locator('select')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await expect(sheet.locator('select')).toBeFocused();
@@ -150,6 +152,10 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
   await begin(page);
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
+  await expect(
+    sheet.getByRole('button', { name: 'Continue' }),
+    'Continue waits until the agents are found (#2351)',
+  ).toBeEnabled();
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
   const box = sheet.getByRole('checkbox', { name: 'Quick Look preview' });
@@ -186,6 +192,10 @@ for (const [query, said] of [
     await begin(page);
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
     await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
+    await expect(
+      sheet.getByRole('button', { name: 'Continue' }),
+      'Continue waits until the agents are found (#2351)',
+    ).toBeEnabled();
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
     await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
     await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
@@ -246,6 +256,28 @@ test('Skip Setup ends the first run from the welcome, and says it was skipped', 
   expect(await page.evaluate(() => localStorage.getItem('redlines.welcome-result'))).toContain(
     'skipped',
   );
+});
+
+test('the first run’s window hides what is hidden, whatever its display (#2351)', async ({
+  page,
+}) => {
+  await open(page, '/welcome.html');
+  await begin(page);
+  // The agents' screen hides its list, its choice and the skill's row until the agents are found:
+  // each has a display of its own (grid, flex), which the window's `[hidden]` rule must beat.
+  const shown = await page.evaluate(() => {
+    const sheet = document.querySelector('.rl-onb')!;
+    return ['rl-onb-agents', 'rl-onb-pick', 'rl-onb-install'].map((name) => {
+      const el = document.createElement('div');
+      el.className = name;
+      el.hidden = true;
+      sheet.append(el);
+      const display = getComputedStyle(el).display;
+      el.remove();
+      return `${name}: ${display}`;
+    });
+  });
+  expect(shown).toEqual(['rl-onb-agents: none', 'rl-onb-pick: none', 'rl-onb-install: none']);
 });
 
 test('every screen shows whole in the first run’s window, nothing scrolls, Skip Setup leads its buttons (#1323, #2350, #2351)', async ({
