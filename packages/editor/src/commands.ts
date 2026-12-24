@@ -38,7 +38,15 @@ function plainOnlyReason(id: string): string {
  * text, typed as text: every other command (formatting, blocks, tables, pictures, inserting,
  * comments, Ask, deciding a change) is grayed there, tracked or not, for the one reason below.
  */
-const PLAIN_COMMANDS = ['edit.', 'find.', 'outline.', 'toolbar.', 'review.start'];
+const PLAIN_COMMANDS = [
+  'edit.',
+  'find.',
+  'outline.',
+  'toolbar.',
+  'review.start',
+  'review.next',
+  'review.previous',
+];
 
 /** Why a command can't run in Plain. */
 export const IN_PLAIN = "Plain is the file's own text. Switch to Clean or Redlines for this.";
