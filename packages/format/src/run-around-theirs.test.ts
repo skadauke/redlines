@@ -8,7 +8,8 @@ import { applyChanges } from './changes.ts';
 import { trackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { expectSound } from './oracle.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { parse } from './parse.ts';
+import { ada, bodyOf, context, file, problemsOf } from './test-helpers.ts';
 
 const IDS = ['zbb9', 'zcb9', 'zdb9'];
 const FORMATS: [string, FormatOp, string][] = [
@@ -56,6 +57,8 @@ describe('a format run around another person’s whole insertion at its edge (#2
             )
             .replaceAll('\n', nl);
           expect(bodyOf(after).trimEnd()).toBe(expected);
+          // No ledger entry of his is lost (#2598).
+          expect(problemsOf(parse(after))).toEqual(problemsOf(parse(text)));
           expectSound(name, after);
         });
 });
@@ -90,4 +93,27 @@ describe('cut as before where their insertion has a space against it (#2591)', (
       'P <!--fmt zbb9 +bold-->**1**<!--/zbb9--> <!--ins k3x9--><!--fmt zbb9 +bold-->**2**<!--/zbb9--><!--/k3x9--> q.',
     );
   });
+});
+
+// His marks far from the edit, in a paragraph before it and one after it: their entries stay
+// (#2598).
+describe('his marks far from the edit keep their entries (#2591)', () => {
+  it('Bold around his insertion, between his paragraphs', () => {
+    const text = file(
+      `Alpha <!--ins m7w2-->new<!--/m7w2--> one.\n\nP 1${INS} q.\n\nOmega <!--del q4tc old--> two.`,
+      { m7w2: 'bo', k3x9: 'bo', q4tc: 'bo' },
+    );
+    const from = text.indexOf('1<!--ins k3x9');
+    const to = text.indexOf('<!--/k3x9-->') + 12;
+    const after = applyChanges(
+      text,
+      trackedFormat(text, { from, to }, FORMATS[0]![1], context(ada, IDS)).changes,
+    );
+    const read = parse(after);
+    for (const id of ['m7w2', 'k3x9', 'q4tc'])
+      expect(read.marks.find((mark) => mark.id === id)?.entry.by).toBe('bo');
+    expect(problemsOf(read)).toEqual(problemsOf(parse(text)));
+    expect(bodyOf(after)).toContain(`<!--fmt zbb9 +bold-->**1${INS}**<!--/zbb9-->`);
+    expectSound('far', after);
+  }, 60_000);
 });
