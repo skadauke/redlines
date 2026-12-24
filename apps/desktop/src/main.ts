@@ -2773,11 +2773,30 @@ async function runOnboarding(): Promise<void> {
 const TRY_CHANGE = 'b4qd';
 
 /**
+ * Set in the page's storage, which every window shares, when the tour is to run in the window of
+ * Welcome to Redlines, because the window Try It was pressed in holds the person's text (#2351).
+ * The window that shows the document takes it, once, within a minute.
+ */
+const TOUR_PENDING = 'redlines.tour-pending';
+
+/** Runs the tour here if another window asked for it and this window shows Welcome to Redlines. */
+function takePendingTour(): void {
+  const asked = Number(localStorage.getItem(TOUR_PENDING));
+  if (!asked || !controller.state.demo) return;
+  localStorage.removeItem(TOUR_PENDING);
+  if (Date.now() - asked < 60_000) void runWelcomeTour();
+}
+addEventListener('storage', (event) => {
+  if (event.key === TOUR_PENDING && event.newValue) takePendingTour();
+});
+
+/**
  * The tour (#2351): Welcome to Redlines in this window, and a card for each of making a change,
  * switching views and back, and accepting or rejecting Bo's change, each waiting for it, then the
  * last card.
  */
 async function runWelcomeTour(): Promise<void> {
+  const reviewWasOpen = review.isBarOpen();
   // The first run's window was in front: the tour is in this one.
   if (isTauri)
     await getCurrentWindow()
@@ -2785,15 +2804,36 @@ async function runWelcomeTour(): Promise<void> {
       .catch(() => {});
   await runTour({
     container: app,
-    // An untouched first window takes the document; a window that has one keeps it. The plain
-    // page's sample gives way to it, for a look at the cards.
+    // An untouched first window takes the document. A window that holds the person's text keeps
+    // it: the document opens in a window of its own, which runs the tour (`takePendingTour`). The
+    // plain page's sample gives way to it, for a look at the cards.
     openWelcome: async () => {
-      if (controller.untouched || !isTauri) await showWelcomeDocument();
+      if (controller.state.demo) return true;
+      if (controller.untouched || !isTauri) {
+        await showWelcomeDocument();
+        return true;
+      }
+      localStorage.setItem(TOUR_PENDING, String(Date.now()));
+      await openWelcomeDocument();
+      return false;
     },
     anchors: {
-      pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
-      views: () => document.querySelector<HTMLElement>('[data-tour="views"]'),
-      change: () => document.querySelector<HTMLElement>(`.cm-content [data-mark="${TRY_CHANGE}"]`),
+      pen: () => [...document.querySelectorAll<HTMLElement>('[data-tour="pen"]')],
+      views: () => [...document.querySelectorAll<HTMLElement>('[data-tour="views"]')],
+      // Every part of the change: a substitution is its struck and its new text.
+      change: () => [
+        ...document.querySelectorAll<HTMLElement>(`.cm-content [data-mark="${TRY_CHANGE}"]`),
+      ],
+    },
+    keys: {
+      nextChange: (() => {
+        const key = shortcutBook.keyOf('Review/Next Change');
+        return key ? displayKey(key) : null;
+      })(),
+    },
+    // Review Changes, if a step opened it, is closed for the last card.
+    tidy: () => {
+      if (!reviewWasOpen && review.isBarOpen()) review.closeBar();
     },
     watch: (changed) => {
       tourWatchers.add(changed);
@@ -3299,8 +3339,9 @@ if (isTauri) {
     // The window About Redlines opened: the notices, as a document to read (#1597).
     await showAcknowledgements();
   } else if (start.welcome) {
-    // The window Help › Welcome to Redlines opened (#2351).
+    // The window Help › Welcome to Redlines opened (#2351), and the tour, if Try It asked for it.
     await showWelcomeDocument();
+    takePendingTour();
   } else if (start.session && start.path !== null) {
     // Another window on a document: its text is the session's, which the window's leader gives.
     controller.followSession(start.path);

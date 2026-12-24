@@ -322,7 +322,7 @@
   transform: rotate(225deg);
 }
 
-/* With nothing to point at (the palette, which opens in the middle of the window): no arrow. */
+/* With nothing to point at (the last card, or a change that is gone): in the middle, no arrow. */
 .rl-tour-card-free::before {
   display: none;
 }
@@ -393,4 +393,21 @@
 
 .rl-tour-card-last .rl-sheet-buttons {
   justify-content: center;
+}
+
+/* The keys of the card's buttons while the keys are in the document (#2351). */
+.rl-tour-keys {
+  margin-top: 8px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+/* Words for a screen reader only: the card as it comes, and a view's tick that was seen. */
+.rl-tour-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

@@ -400,12 +400,24 @@ test('the tour, by the keyboard alone: a change, the views and back, Bo’s chan
   await expect(page.locator('[data-tour="views"]')).toHaveClass(/rl-tour-target/);
   await shot('4b-views');
   for (const key of ['Alt+Meta+1', 'Alt+Meta+3', 'Alt+Meta+2']) await page.keyboard.press(key);
-  await expect(card.locator('.rl-tour-tick.is-seen')).toHaveText(['Clean', 'Plain', 'Redlines']);
+  await expect(card.locator('.rl-tour-tick.is-seen')).toHaveText([
+    'Clean, seen',
+    'Plain, seen',
+    'Redlines, seen',
+  ]);
   await shot('4b-views-done');
 
-  // 3. Bo's change, pointed at: the first change from the top, accepted in Review Changes by A.
+  // 3. Bo's change, both its parts ringed, the card under its paragraph and the keyboard way named:
+  // the first change from the top, accepted in Review Changes by A.
   await expect(card).toHaveAttribute('aria-label', 'Accept or reject');
-  await expect(page.locator('.rl-tour-target')).toHaveCount(1);
+  await expect(card).toContainText('or press ⌥⌘] and then A');
+  const parts = page.locator('.cm-content [data-mark="b4qd"]');
+  expect(await parts.count()).toBeGreaterThan(1);
+  await expect(page.locator('.rl-tour-target')).toHaveCount(await parts.count());
+  const lowest = Math.max(
+    ...(await parts.evaluateAll((all) => all.map((part) => part.getBoundingClientRect().bottom))),
+  );
+  expect((await card.boundingBox())!.y).toBeGreaterThan(lowest);
   await shot('4c-decide');
   await page.keyboard.press('Meta+ArrowUp');
   await page.keyboard.press('Alt+Meta+BracketRight');
@@ -413,9 +425,16 @@ test('the tour, by the keyboard alone: a change, the views and back, Bo’s chan
   await expect(review).toContainText('Replaced “every edit” with “each change”');
   await page.keyboard.press('a');
   await expect(card.locator('.rl-tour-done')).toBeVisible();
+  // The change is gone from the page: the card stands in the middle, not in a corner.
+  await expect(card).toHaveClass(/rl-tour-card-free/);
+  await page.screenshot({
+    path: test.info().outputPath(`shots/onboarding-4c-decided-${look}.png`),
+  });
 
-  // 4. Done, in the middle of the window, takes the keys.
+  // 4. Done, in the middle of the window, takes the keys; Review Changes, which the step opened, is
+  // put away.
   await expect(card).toHaveAttribute('aria-label', 'You’re all set');
+  await expect(review).toBeHidden();
   await expect(card.getByRole('button', { name: 'Done' })).toBeFocused();
   const box = (await card.boundingBox())!;
   const size = page.viewportSize()!;
@@ -437,4 +456,54 @@ test('the tour ends with Esc from the document, and Next goes on without waiting
   await page.locator('.cm-content').focus();
   await page.keyboard.press('Escape');
   await expect(page.locator('.rl-tour-card')).toHaveCount(0);
+});
+
+test('the tour by ⌥⌘Return, as a screen reader hears it (#2351)', async ({ page }) => {
+  await open(page, '/?onboarding');
+  const card = page.locator('.rl-tour-card');
+  const spoken = page.locator('.rl-tour-spoken[aria-live="polite"]');
+  await expect(card).toHaveAttribute('aria-label', 'Make a change');
+  await expect(spoken).toContainText('Make a change, 1 of 4. Track Changes is on.');
+  await expect(card.locator('.rl-tour-keys')).toHaveText('⌥⌘↩ Next · Esc Skip Tour');
+  // The keys are in the document, and ⌥⌘Return presses Next there.
+  await expect(page.locator('.cm-content')).toBeFocused();
+  await page.keyboard.press('Alt+Meta+Enter');
+  await expect(card).toHaveAttribute('aria-label', 'Switch views');
+  await expect(spoken).toContainText('Switch views, 2 of 4.');
+  await page.keyboard.press('Alt+Meta+Enter');
+  await expect(spoken).toContainText('or press ⌥⌘] and then A.');
+  await page.keyboard.press('Alt+Meta+Enter');
+  await expect(card.getByRole('button', { name: 'Done' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card).toHaveCount(0);
+  await expect(spoken).toHaveCount(0);
+});
+
+test('the tour’s third card by the mouse: the change’s hover card is over the tour’s card (#2351)', async ({
+  page,
+}) => {
+  await open(page, '/?onboarding');
+  const card = page.locator('.rl-tour-card');
+  await expect(card).toHaveAttribute('aria-label', 'Make a change');
+  await page.keyboard.press('Alt+Meta+Enter');
+  await page.keyboard.press('Alt+Meta+Enter');
+  await expect(card).toHaveAttribute('aria-label', 'Accept or reject');
+  const change = page.locator('.cm-content [data-mark="b4qd"]').last();
+  await change.hover();
+  const hover = page
+    .locator('.cm-tooltip-hover')
+    .filter({ has: page.getByRole('button', { name: 'Accept' }) });
+  const accept = hover.getByRole('button', { name: 'Accept' });
+  await expect(accept).toBeVisible();
+  // What is drawn on top at the middle of Accept is the hover card: the tour's card (z-index 410)
+  // is under CodeMirror's hover card wherever the two meet.
+  const box = (await accept.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.cm-tooltip-hover'),
+    [box.x + box.width / 2, box.y + box.height / 2],
+  );
+  expect(onTop).toBe(true);
+  await accept.click();
+  await expect(card.locator('.rl-tour-done')).toContainText('Decided');
+  await expect(card).toHaveAttribute('aria-label', 'You’re all set', { timeout: 5000 });
 });
