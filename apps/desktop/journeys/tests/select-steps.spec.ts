@@ -65,9 +65,10 @@ test.describe('select by steps @editing', () => {
     // In a table, the cell's text and then the table, as ⌘A did before, then on outward.
     await j.caretAfter('12');
     await j.press('Meta+a');
-    await expect(j.page.locator('.rl-sel')).toHaveCount(1);
+    expect((await selected(j)).editor).toBe('12');
     await j.press('Meta+a');
-    await expect(j.page.locator('.rl-sel')).toHaveCount(6);
+    // The whole table, drawn as selected cells: the header's two and the row's two.
+    await expect(j.page.locator('.rl-sel')).toHaveCount(4);
     await j.shot('table');
     await j.press('Meta+a');
     expect((await selected(j)).editor.startsWith('# Harbor office')).toBe(true);
