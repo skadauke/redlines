@@ -36,11 +36,25 @@ const NEXT = /`+|<!--|\n/g;
  * is made of them. Any indentation is read as a fence, also four spaces, which CommonMark reads as
  * indented code: the scan reads code either way, and so finds no marker there. */
 const FENCE_OPEN =
-  /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*|[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\n]*)/y;
+  /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*|[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])(?:[ ]{1,4}|[ ]{0,3}\t))+>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\n]*)/y;
 
 /** The list markers in front of a quote marker at the start of a fence's line (`- > `), and the
  * column where their item's content starts: the quote, and every line of it, stand there. */
-const ITEM_BEFORE_QUOTE = /^[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?=>)/;
+const ITEM_BEFORE_QUOTE = /^[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])(?:[ ]{1,4}|[ ]{0,3}\t))+(?=>)/;
+
+/** The columns where the content of each list item in `items` starts (`ITEM_BEFORE_QUOTE`'s
+ * match), outermost first. */
+function itemColumns(items: string): number[] {
+  const out: number[] = [];
+  const marker = /([ ]*)([-*+]|\d{1,9}[.)])([ \t]+)/y;
+  let column = 0;
+  for (let found = marker.exec(items); found; found = marker.exec(items)) {
+    column += (found[1] ?? '').length + (found[2] ?? '').length;
+    column += columns(found[3] ?? '', column);
+    out.push(column);
+  }
+  return out;
+}
 const FENCE_CLOSE = /^([ \t>]*)(`{3,}|~{3,})[ \t]*\r?$/;
 
 /** What stands in front of a fence on its line: how many quote markers, how far the fence is
@@ -56,6 +70,9 @@ interface FenceLead {
   /** Where the fence stands in a quote that starts a list item (`- > `): the column the item's
    * content starts at. A line with text left of it is outside the item, and so the quote. */
   item?: number;
+  /** With `item`: the columns where the content of each list item on the line starts, outermost
+   * first (`item` is the last). */
+  within?: number[];
 }
 
 /** A line's quote markers and the rest of it, measured in columns after them. */
@@ -107,8 +124,11 @@ function fenceLead(prefix: string): Omit<FenceLead, 'content'> {
   // other lines have there.
   const items = ITEM_BEFORE_QUOTE.exec(prefix)?.[0];
   if (items !== undefined) {
-    const item = columns(items.replace(/[^ \t]/g, ' '), 0);
-    return { ...fenceLead(`${' '.repeat(item)}${prefix.slice(items.length)}`), item };
+    const within = itemColumns(items);
+    const item = within.at(-1) ?? 0;
+    // A line that starts at the left edge stands in no container but its own.
+    if (/^\S/.test(items)) within.unshift(0);
+    return { ...fenceLead(`${' '.repeat(item)}${prefix.slice(items.length)}`), item, within };
   }
   const { depth, rest, base } = afterQuotes(prefix);
   return {
@@ -147,6 +167,97 @@ function containerContent(
     if (indent === 0 && content === undefined) break;
   }
   return 0;
+}
+
+/** Where a fence in a quote with only spaces before it stands (`quotedItemAbove`): the columns
+ * where the content of the items that hold it starts, outermost first, and whether the line is no
+ * fence but indented code, four columns or more past the content of the innermost. */
+interface QuotedItem {
+  within: number[];
+  indented: boolean;
+}
+
+/**
+ * For a fence on the line at `start` in a quote with only spaces before it (`  > ````): the list
+ * items that hold it, from a line above that opened a quote in an item (`- > `), every line between
+ * standing in a quote. A line between that is left of an item's content has ended that item.
+ * Undefined where there is no such line.
+ */
+function quotedItemAbove(text: string, start: number, body: number): QuotedItem | undefined {
+  const own = text.slice(start, lineEndAt(text, start));
+  if (!/^ +>/.test(own)) return undefined;
+  const ownLead = columns(own, 0);
+  let low = ownLead;
+  let first = true;
+  let emptyAbove = false;
+  for (let lines = 0, at = start; lines < 200 && at > body; lines++) {
+    const top = at >= 2 ? text.lastIndexOf('\n', at - 2) + 1 : 0;
+    const line = text.slice(top, at - 1).replace(/\r$/, '');
+    at = top;
+    if (first) emptyAbove = /^[ \t]*>[ \t>]*$/.test(line);
+    first = false;
+    const items = ITEM_BEFORE_QUOTE.exec(line)?.[0];
+    if (items !== undefined) {
+      // (An ordered item that can't interrupt the paragraph above is that paragraph's text.)
+      if (!opensBlock(text, top, items, body)) return undefined;
+      const all = itemColumns(items);
+      if (/^\S/.test(items)) all.unshift(0);
+      const within = all.filter((column) => column <= low);
+      const container = within.at(-1);
+      if (container === undefined) return undefined;
+      if (ownLead < container + 4) return { within, indented: false };
+      // Four columns or more in, after an empty quote line (no paragraph open to take it as a lazy
+      // line): indented code in the item. After text, a lazy line, read as it was.
+      return emptyAbove && lines > 0 ? { within, indented: true } : undefined;
+    }
+    if (!/^ *>/.test(line)) return undefined;
+    low = Math.min(low, columns(line, 0));
+  }
+  return undefined;
+}
+
+/**
+ * After a fence in a quote that starts a list item, which ends at `end`: the lines right under it
+ * that stand four columns or more past the content of the quote, or of the item they stand in
+ * (`within`, or the left edge), are indented code, which no paragraph is open to take them as lazy lines (CommonMark). Where they end.
+ */
+function indentedAfter(text: string, end: number, opened: FenceLead): number {
+  const within = opened.within ?? [];
+  const item = opened.item ?? 0;
+  let at = end;
+  let open = within;
+  // Past lines of quote markers alone, which are empty quotes and leave no paragraph open (and
+  // close the items whose content starts right of them).
+  let next = end;
+  while (next < text.length) {
+    const lineEnd = lineEndAt(text, next + 1);
+    const line = text.slice(next + 1, lineEnd).replace(/\r$/, '');
+    if (line.trim() === '') return at;
+    next = lineEnd;
+    const lead = columns(line, 0);
+    if (/^[ \t]*>[ \t>]*$/.test(line)) {
+      open = open.filter((column) => column <= lead);
+      continue;
+    }
+    // In a quote, four columns or more past where its content starts: indented code in it. In the
+    // fence's own quote its content may start after a list marker; a quote that starts anew in an
+    // item that holds the fence's has none.
+    const quoted = afterQuotes(line);
+    if (quoted.depth > 0 && quoted.rest.trim() !== '') {
+      const own = quoted.depth === opened.depth && lead >= item && lead < item + 4;
+      const holder = open.filter((column) => column <= lead).at(-1);
+      const inside = own || (holder !== undefined && lead < holder + 4);
+      if (inside && columns(quoted.rest, quoted.base) >= (own ? opened.content : 0) + 4) {
+        at = next;
+        continue;
+      }
+    }
+    // The container the line stands in: the innermost item whose content starts at or left of it.
+    const container = open.filter((column) => column <= lead).at(-1);
+    if (container === undefined || lead < container + 4) return at;
+    at = next;
+  }
+  return at;
 }
 
 /**
@@ -502,8 +613,33 @@ function scanText(
         opensBlock(text, at, fence[1] ?? '', body)
       ) {
         const lead = fenceLead(fence[1] ?? '');
-        const opened = { ...lead, content: containerContent(text, at, lead, body) };
-        const end = fenceEnd(text, run, opened, at + fence[0].length);
+        const above = lead.within ? undefined : quotedItemAbove(text, at, body);
+        if (above?.indented) {
+          // No fence: a line of indented code in an item, and those under it.
+          const lineEnd = lineEndAt(text, at);
+          const opened = {
+            ...lead,
+            content: 0,
+            within: above.within,
+            item: above.within.at(-1) ?? 0,
+          };
+          const end = indentedAfter(text, lineEnd, opened);
+          verbatim.push({ from: at, to: end, kind: 'fence' });
+          at = end;
+          continue;
+        }
+        // A quote at the left edge stands in no container: as an item's quote at column 0 (a fence
+        // four columns or more into it is indented code, read as a fence as before).
+        const edge = lead.depth > 0 && text[at] === '>' && lead.indent < 4 ? [0] : undefined;
+        const within = lead.within ?? above?.within ?? edge;
+        const item = within?.at(-1);
+        const opened = {
+          ...lead,
+          content: containerContent(text, at, lead, body),
+          ...(within && item !== undefined ? { item, within } : {}),
+        };
+        const closed = fenceEnd(text, run, opened, at + fence[0].length);
+        const end = within ? indentedAfter(text, closed, opened) : closed;
         verbatim.push({ from: at, to: end, kind: 'fence' });
         at = end;
         continue;
@@ -617,8 +753,12 @@ function fenceEnd(text: string, run: string, opened: FenceLead, from: number): n
     const line = text.slice(start, lineEnd).replace(/\r$/, '');
     const { depth, rest, base } = afterQuotes(line);
     if (depth < opened.depth) return end;
-    if (opened.item !== undefined && line.trim() !== '' && columns(line, 0) < opened.item) {
-      return end;
+    // In a quote that starts a list item, a line with text left of the item's content is outside
+    // the item, and one whose `>` stands four columns or more into it is indented code in the item
+    // (CommonMark): either way the quote, and the fence in it, end there.
+    if (opened.item !== undefined && line.trim() !== '') {
+      const lead = columns(line, 0);
+      if (lead < opened.item || lead >= opened.item + 4) return end;
     }
     if (opened.content > 0 && rest.trim() !== '' && columns(rest, base) < opened.content)
       return end;
