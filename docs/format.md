@@ -4475,10 +4475,10 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   typed at its opener, on either side of the deleted text, goes behind the opener and its carrier,
   at the start of the next block's text (`Before.⏎⏎<!--del k3x9 pw-->⏎⏎After.`, `x` typed after
   `pw`, gives `Before.⏎⏎<!--del k3x9 pw-->⏎⏎xAfter.`): past an item's marker and a task's box, a
-  heading's `#`s and a quote's `>`s. In front of any other block's syntax (a fence, a table, a rule,
-  HTML, indented code) the text would change that block, and is not yet placed so (#2565). In front of the opener it would end the
-  carrier's reach and join the paragraphs, and rejecting the deletion would bring its text back in
-  the paragraph after (#2547). Text is never typed between a split and its break: it goes in front of
+  heading's `#`s and a quote's `>`s. In front of the opener it would end the carrier's reach and
+  join the paragraphs, and rejecting the deletion would bring its text back in the paragraph after
+  (#2547). In front of any other block's syntax (a fence, a table, a rule, HTML, indented code) the
+  text would change that block, and it is not yet placed so (#2565). Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part
   the break, which rejecting the split could then read otherwise: the edit is refused until the
   split is decided, or made with Track Changes on (§3.4), where your own split is typed again with
