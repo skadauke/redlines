@@ -3,7 +3,8 @@
 // (the drop line's blue) stands where the text would land and the first words go with the pointer;
 // letting go inside the selection, or Escape, moves nothing, and a press that doesn't move is a
 // click, which puts the caret there. Plain has none of it: there a press is CodeMirror's own, whose
-// drag moves the file's text as it is.
+// drag moves the file's text as it is. With ⌥ held at the drop the text is copied there instead, as
+// on the Mac: its newest text, typed in, tracked with Track Changes on (`copyText`).
 //
 // The move is the text's deletion where it stood and its insertion where it lands, in one step to
 // undo. With Track Changes on it is written as a cut and a paste are (a deletion and an insertion, or
@@ -108,6 +109,8 @@ export const DROP_CARET_THEME = EditorView.baseTheme({
     boxShadow: '0 0 0 1px var(--rl-drop, rgba(10, 100, 255, 0.45))',
   },
   '&.rl-text-dragging, &.rl-text-dragging .cm-content': { cursor: 'default' },
+  // ⌥ held: the drop copies, as the Mac shows it.
+  '&.rl-text-copying, &.rl-text-copying .cm-content': { cursor: 'copy' },
   '.rl-text-drag-ghost': {
     position: 'fixed',
     zIndex: '20',
@@ -147,7 +150,18 @@ function plainOf(text: string): string {
 const CONTENT_KINDS = new Set(['ins', 'sub', 'fmt']);
 
 /** The inline formats whose two markers a moved piece must take both of, or neither. */
-const FORMATS = new Set(['Emphasis', 'StrongEmphasis', 'Strikethrough', 'InlineCode', 'Link']);
+const FORMATS = new Set([
+  'Emphasis',
+  'StrongEmphasis',
+  'Strikethrough',
+  'InlineCode',
+  'Link',
+  // An inline HTML element the editor draws: its opening and closing tags (`<b>`, `</b>`; `<sub>`,
+  // `</sub>`; `<sup>`, `</sup>`), as a format's two marks.
+  'HtmlElement',
+  'Subscript',
+  'Superscript',
+]);
 
 /** Where text with markers in it can't land: code. (A block that starts with a marker parses as an
  * HTML block, so that is no sign of raw HTML; the ledger is left out by its range.) */
@@ -191,6 +205,20 @@ interface Read {
   to: number;
   markers: Span[] | undefined;
 }
+
+/** Inline HTML read whole (#2460), each alone: a piece that stops inside one takes it in. A tag
+ * (`<br>`, `<wbr>`, and the tags of an element the editor doesn't draw, as `<u>`, which are taken
+ * one by one, not as a pair), an HTML comment and an entity (`&amp;`). The tags of an element the
+ * editor draws are a format's (`FORMATS`). */
+const INLINE_HTML = new Set([
+  'HTMLTag',
+  'HtmlBreak',
+  'HtmlWbr',
+  'HtmlDropped',
+  'HtmlChip',
+  'Comment',
+  'Entity',
+]);
 
 /** Blocks the editor's tree reads as HTML or a comment, which a line that starts with a marker is. */
 const MARKER_LED = new Set(['HTMLBlock', 'CommentBlock']);
@@ -350,6 +378,9 @@ export function textMovePlan(
       for (const node of readNodes(state, parsed, range.from, range.to, FORMATS)) {
         if (node.markers && cuts(range, node.markers)) changed = take(node) || changed;
       }
+      for (const node of readNodes(state, parsed, range.from, range.to, INLINE_HTML)) {
+        if (cuts(range, [node])) changed = take(node) || changed;
+      }
     }
   };
   widen(false);
@@ -393,7 +424,7 @@ function nameOf(parsed: Parsed, mark: MarkRange): string {
  * them, or take their comment away.
  */
 function foldedBy(before: EditorState, after: EditorState): string[] {
-  if (after.doc.eq(before.doc)) return [];
+  if (after.doc === before.doc) return [];
   const me = before.facet(authorFacet)?.handle;
   const was = before.field(parsedField, false) ?? parse(before.doc.toString());
   const now = after.field(parsedField, false) ?? parse(after.doc.toString());
@@ -551,12 +582,6 @@ export function moveText(view: EditorView, plan: TextMovePlan, at: number): bool
     });
     return true;
   }
-  // Written by the tracked layer, which may write it otherwise than asked (a widened replacement):
-  // the moved text is found again in the newest view, and selected there.
-  const before = newestView(state.doc.toString());
-  const viewFrom = before.map.fromSource(plan.from);
-  const viewTo = before.map.fromSource(plan.to);
-  const viewAt = before.map.fromSource(at);
   const tr = state.update({ ...move, userEvent: 'move.drop', scrollIntoView: true });
   // Where the tracked write would fold another person's change into the mover's (a widened
   // replacement that takes it in), the text is moved as the file has it, after the question:
@@ -590,7 +615,15 @@ export function moveText(view: EditorView, plan: TextMovePlan, at: number): bool
     if (fine) return moveText(view, raw, place);
   }
   view.dispatch(tr);
-  if (view.state.doc.eq(state.doc) || !view.state.field(trackingField, false)) return true;
+  // (Whether the text changed is read from the edit: comparing the two texts costs the file's size.)
+  if (!tr.docChanged || !view.state.field(trackingField, false)) return true;
+  // Written by the tracked layer, which may write it otherwise than asked (a widened replacement):
+  // the moved text is found again in the newest view, and selected there. Read only with Track
+  // Changes on, which alone needs it: the newest view costs the size of the file (#2460).
+  const before = newestView(state.doc.toString());
+  const viewFrom = before.map.fromSource(plan.from);
+  const viewTo = before.map.fromSource(plan.to);
+  const viewAt = before.map.fromSource(at);
   const after = newestView(view.state.doc.toString());
   const landed = viewAt > viewTo ? viewAt - (viewTo - viewFrom) : viewAt;
   const length = viewTo - viewFrom;
@@ -599,6 +632,39 @@ export function moveText(view: EditorView, plan: TextMovePlan, at: number): bool
       selection: EditorSelection.single(
         after.map.toSource(landed, 1),
         after.map.toSource(landed + length, -1),
+      ),
+      userEvent: 'select',
+    });
+  }
+  return true;
+}
+
+/**
+ * Copies the plan's text to `at`, as a drag with ⌥ held does on the Mac: its newest text, inserted
+ * there as typed text is, tracked with Track Changes on; another person's marks in it are not
+ * copied, and the text where it was stays as it is. False where nothing is written.
+ */
+export function copyText(view: EditorView, plan: TextMovePlan, at: number): boolean {
+  const { state } = view;
+  const insert = plainOf(state.sliceDoc(plan.from, plan.to));
+  if (!insert || (at > plan.from && at < plan.to)) return false;
+  const tr = state.update({
+    changes: { from: at, insert },
+    selection: EditorSelection.single(at, at + insert.length),
+    userEvent: 'input.drop',
+    scrollIntoView: true,
+  });
+  view.dispatch(tr);
+  if (!tr.docChanged) return false;
+  if (!view.state.field(trackingField, false)) return true;
+  // Written with its markers: the copy is found in the newest view, and selected there, as a move.
+  const viewAt = newestView(state.doc.toString()).map.fromSource(at);
+  const after = newestView(view.state.doc.toString());
+  if (after.text.slice(viewAt, viewAt + insert.length) === insert) {
+    view.dispatch({
+      selection: EditorSelection.single(
+        after.map.toSource(viewAt, 1),
+        after.map.toSource(viewAt + insert.length, -1),
       ),
       userEvent: 'select',
     });
@@ -650,7 +716,7 @@ export function startTextDrag(view: EditorView, event: MouseEvent): boolean {
     doc.removeEventListener('keydown', onKey, true);
     win?.removeEventListener('blur', abandon);
     scroll.stop();
-    view.dom.classList.remove('rl-text-dragging');
+    view.dom.classList.remove('rl-text-dragging', 'rl-text-copying');
     ghost?.remove();
     ghost = null;
     if (at !== null) show(null);
@@ -672,6 +738,7 @@ export function startTextDrag(view: EditorView, event: MouseEvent): boolean {
       view.dom.classList.add('rl-text-dragging');
       ghost = ghostOf(view, plan.insert);
     }
+    view.dom.classList.toggle('rl-text-copying', e.altKey);
     if (ghost) {
       ghost.style.left = `${e.clientX + GHOST_OFFSET}px`;
       ghost.style.top = `${e.clientY + GHOST_OFFSET}px`;
@@ -679,7 +746,7 @@ export function startTextDrag(view: EditorView, event: MouseEvent): boolean {
     follow();
     scroll.move(e.clientX, e.clientY);
   };
-  const onUp = () => {
+  const onUp = (e: MouseEvent) => {
     const target = at;
     finish();
     if (!view.state.doc.eq(pressed)) return;
@@ -691,7 +758,9 @@ export function startTextDrag(view: EditorView, event: MouseEvent): boolean {
       return;
     }
     if (target === null) return;
-    moveText(view, plan, target);
+    // ⌥ held at the drop copies the text, and leaves it where it was (#2460).
+    if (e.altKey) copyText(view, plan, target);
+    else moveText(view, plan, target);
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;

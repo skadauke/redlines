@@ -206,6 +206,8 @@ export function listLines(doc: Text, end = doc.length): [number, number, number,
   let inList = false;
   let blank = false;
   let callout = false;
+  // In a quote, whether its lines are a list's: an indented one is an item's, and hangs (#2505).
+  let quotedList = false;
   let pos = 0;
   let front = doc.lines > 1 && /^---[ \t]*$/.test(doc.line(1).text);
   let line = 0;
@@ -221,18 +223,25 @@ export function listLines(doc: Text, end = doc.length): [number, number, number,
     if (FENCE.test(text)) fenced = !fenced;
     if (fenced || FENCE.test(text)) continue;
     const quoted = QUOTED.exec(text)?.[0];
-    if (!quoted) callout = false;
+    if (!quoted) {
+      callout = false;
+      quotedList = false;
+    }
     if (BLANK.test(text)) {
       blank = true;
       continue;
     }
     if (quoted) {
       if (blank) inList = false;
-      blank = false;
       const rest = text.slice(quoted.length);
       if (/^\[!/.test(rest)) callout = true;
+      const marker = MARKER.exec(rest)?.[0];
+      const indent = /^[ \t]*/.exec(rest)![0];
+      if (marker) quotedList = true;
+      else if (blank && !indent) quotedList = false;
+      blank = false;
       if (callout || OTHER.test(rest)) continue;
-      const lead = MARKER.exec(rest)?.[0] ?? '';
+      const lead = marker ?? (quotedList ? indent : '');
       const quotes = quoted.split('>').length - 1;
       found.push([at, cols(lead), rest.slice(lead.length).replace(UNDRAWN, '').length, quotes]);
       continue;
@@ -371,6 +380,45 @@ function median(values: number[]): number | null {
 }
 
 /**
+ * A column of the lists' indentation and a quote's indent in px, read from the lines drawn in
+ * `content`, else the theme's for the text's `fontSize` and `scale`. An item's line in a quote
+ * (#2505) is neither's: its padding is the quote's and the item's hang together.
+ */
+export function indentsOf(
+  content: HTMLElement,
+  fontSize: number,
+  scale: number,
+): { mono: number; quote: number } {
+  // A column of indentation: a drawn line's, which says it in px and in columns, else the theme's
+  // (`.rl-hang`, 0.6em of the text).
+  let mono = fontSize * 0.6;
+  // Not an item's line in a quote, whose padding is the quote's too (#2505).
+  const hung = content.querySelector<HTMLElement>(
+    ':scope > .cm-line.rl-hang:not(.rl-box-in-item):not(.rl-quote)',
+  );
+  if (hung) {
+    const shown = getComputedStyle(hung);
+    const columns = parseFloat(shown.getPropertyValue('--rl-hang'));
+    const px = parseFloat(shown.paddingLeft);
+    if (columns > 0 && px > 0) mono = px / columns;
+  }
+  // A quote's indent: a drawn quote's padding and rule, else the theme's (`.rl-quote`: 18px at the
+  // text's scale, and a rule of 2), which is the same: a guess that differs from the drawn one
+  // would count every line anew each time a quote came into the window or left it (#1972).
+  let quote = 18 * scale + 2;
+  // Not an item's line in a quote, whose padding is its hang's too (#2505).
+  const quoted = content.querySelector<HTMLElement>(
+    ':scope > .cm-line.rl-quote:not(.rl-callout):not(.rl-hang)',
+  );
+  if (quoted) {
+    const shown = getComputedStyle(quoted);
+    const px = (parseFloat(shown.paddingLeft) || 0) + (parseFloat(shown.borderLeftWidth) || 0);
+    if (px > 0) quote = px;
+  }
+  return { mono, quote };
+}
+
+/**
  * What the lines of lists are counted with in `view`, read from the page: the letters CodeMirror
  * counts in a row, the column, a column of indentation and a row's height. Undefined where nothing
  * is laid out.
@@ -385,27 +433,11 @@ function wrapOf(view: EditorView): Wrap | undefined {
     (parseFloat(style.paddingRight) || 0);
   const letter = view.defaultCharacterWidth;
   if (!(width > 0 && column > 0 && letter > 0)) return undefined;
-  // A column of indentation: a drawn line's, which says it in px and in columns, else the theme's
-  // (`.rl-hang`, 0.6em of the text).
-  let mono = (parseFloat(style.fontSize) || 16) * 0.6;
-  const hung = content.querySelector<HTMLElement>(':scope > .cm-line.rl-hang:not(.rl-box-in-item)');
-  if (hung) {
-    const shown = getComputedStyle(hung);
-    const columns = parseFloat(shown.getPropertyValue('--rl-hang'));
-    const px = parseFloat(shown.paddingLeft);
-    if (columns > 0 && px > 0) mono = px / columns;
-  }
-  // A quote's indent: a drawn quote's padding and rule, else the theme's (`.rl-quote`: 18px at the
-  // text's scale, and a rule of 2), which is the same: a guess that differs from the drawn one
-  // would count every line anew each time a quote came into the window or left it (#1972).
-  const scale = parseFloat(style.getPropertyValue('--rl-text-scale')) || 1;
-  let quote = 18 * scale + 2;
-  const quoted = content.querySelector<HTMLElement>(':scope > .cm-line.rl-quote:not(.rl-callout)');
-  if (quoted) {
-    const shown = getComputedStyle(quoted);
-    const px = (parseFloat(shown.paddingLeft) || 0) + (parseFloat(shown.borderLeftWidth) || 0);
-    if (px > 0) quote = px;
-  }
+  const { mono, quote } = indentsOf(
+    content,
+    parseFloat(style.fontSize) || 16,
+    parseFloat(style.getPropertyValue('--rl-text-scale')) || 1,
+  );
   return { perRow: Math.max(5, width / letter), column, mono, quote, line: view.defaultLineHeight };
 }
 

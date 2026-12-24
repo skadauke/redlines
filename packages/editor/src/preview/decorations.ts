@@ -74,6 +74,42 @@ function inTable(node: SyntaxNode): boolean {
   return false;
 }
 
+/** How many quotes hold `node` (alerts too), as `>`s at the start of its lines: 0 outside one. */
+function quotesHolding(node: SyntaxNode): number {
+  let quotes = 0;
+  for (let up = node.parent; up; up = up.parent) if (up.name === 'Blockquote') quotes++;
+  return quotes;
+}
+
+/** Whether a quote that holds `node` is itself in a list item (`- a` then `  > - b`). */
+function quoteInItem(node: SyntaxNode): boolean {
+  let quoted = false;
+  for (let up = node.parent; up; up = up.parent) {
+    if (up.name === 'Blockquote') quoted = true;
+    else if (quoted && up.name === 'ListItem') return true;
+  }
+  return false;
+}
+
+/** The start of a line's `>`s, one pattern for each count of quotes. */
+const QUOTE_PREFIXES = new Map<number, RegExp>();
+
+/**
+ * Where a line of a list item starts after the `>`s (and the one space after each) of the `quotes`
+ * quotes that hold the item, which the quotes hide (#2505): the line's start outside a quote, and
+ * undefined on a line without them all (a lazy line).
+ */
+function afterQuotes(line: Line, quotes: number): number | undefined {
+  if (quotes <= 0) return line.from;
+  let pattern = QUOTE_PREFIXES.get(quotes);
+  if (!pattern) {
+    pattern = new RegExp(`^(?:[ \\t]{0,3}>[ \\t]?){${quotes}}`);
+    QUOTE_PREFIXES.set(quotes, pattern);
+  }
+  const prefix = pattern.exec(line.text);
+  return prefix ? line.from + prefix[0].length : undefined;
+}
+
 /** How many lists hold a list item, its own included. */
 function listDepth(node: SyntaxNode): number {
   let depth = 0;
@@ -178,6 +214,8 @@ interface LineStyle {
   hang?: number;
   /** The monospace columns the line's leading whitespace is drawn as wide as, if it is indented. */
   indent?: number;
+  /** Where that whitespace starts: after the `>`s of the quotes that hold a list item (#2505). */
+  indentFrom?: number;
   /** The monospace columns a box in a list item starts at, the item's text's: a callout's, a code
    * block's or a quote's. */
   box?: number;
@@ -277,10 +315,19 @@ class Builder {
    * A line inside a list item: its leading whitespace is set in the monospace font, so nesting
    * shows, and its wrapped lines hang at `hang` monospace columns, where its text starts.
    */
-  indent(line: Line, hang: number, indent: number = hang): void {
+  indent(line: Line, hang: number, indent: number = hang, from: number = line.from): void {
     const style = this.style(line);
     style.hang = hang;
     style.indent = indent;
+    if (from !== line.from) style.indentFrom = from;
+  }
+
+  /** A line of a block in a quoted list item that keeps no hang of the item's: code, a quote. */
+  unindent(line: Line | { from: number }): void {
+    const style = this.style(line);
+    style.hang = undefined;
+    style.indent = undefined;
+    style.indentFrom = undefined;
   }
 
   /**
@@ -302,11 +349,13 @@ class Builder {
   /**
    * The monospace columns at which the text of the list item that holds `node` starts, as drawn,
    * where `node` is a block directly in it, one that starts a line of its own (#1551). Undefined
-   * for a block outside a list, and for an item that draws no hang of its own: one in a quote.
+   * for a block outside a list, and for a block in an item in a quote, whose box stays at the
+   * quote's text (the item's paragraphs and pictures hang, #2505).
    */
   itemTextColumn(node: SyntaxNode): number | undefined {
     const item = node.parent;
     if (item?.name !== 'ListItem') return undefined;
+    if (quotesHolding(item)) return undefined;
     const { doc } = this.state;
     const line = doc.lineAt(node.from);
     // The item's first line holds its marker, and a block that starts there is drawn with it.
@@ -319,20 +368,20 @@ class Builder {
    * The leading whitespace of a list line, in the monospace font, drawn `cols` columns wide: its
    * source's width is scaled to it (the font size of a space is its width).
    */
-  private drawIndent(line: Line, cols: number): void {
-    const to = spaceAfter(line, line.from);
-    const source = columns(line, line.from, to);
-    if (to <= line.from) return;
+  private drawIndent(line: Line, cols: number, from: number = line.from): void {
+    const to = spaceAfter(line, from);
+    const source = columns(line, from, to);
+    if (to <= from) return;
     const attributes: Record<string, string> =
       source === cols ? {} : { style: `font-size: ${cols / source}em` };
-    this.push(Decoration.mark({ class: 'rl-indent', attributes }).range(line.from, to));
+    this.push(Decoration.mark({ class: 'rl-indent', attributes }).range(from, to));
   }
 
   finish(): DecorationSet {
-    for (const [from, { classes, hang, indent, box }] of this.lines) {
+    for (const [from, { classes, hang, indent, indentFrom, box }] of this.lines) {
       if (hang) classes.add('rl-hang');
       if (box) classes.add('rl-box-in-item');
-      if (indent !== undefined) this.drawIndent(this.state.doc.lineAt(from), indent);
+      if (indent !== undefined) this.drawIndent(this.state.doc.lineAt(from), indent, indentFrom);
       if (!classes.size) continue;
       const spec = { class: [...classes].join(' ') };
       const style = [hang ? `--rl-hang: ${hang}` : '', box ? `--rl-box: ${box}` : ''];
@@ -520,12 +569,19 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
   const cols = marker ? columns(line, mark.from, boxEnd) : Math.max(LEVEL_COLS, drawn.length + 1);
   const start = (listDepth(node) - 1) * LEVEL_COLS;
   const hang = start + cols;
-  const textCol = columns(line, line.from, content);
+  // In a quote the item hangs after the quote's `>`s as it does at the margin (#2505). In an alert
+  // or a callout, whose lines are a box, and in a quote that is itself in an item (whose lines
+  // start with the item's indentation before their `>`s), it draws no hang of its own, as before.
+  const quotes = quotesHolding(node);
+  const callout = quotes > 0 && quotesAround(state, node).length < quotes;
+  const lead = callout || (quotes > 0 && quoteInItem(node)) ? undefined : afterQuotes(line, quotes);
+  const textCol = columns(line, lead ?? line.from, content);
   b.lineClass(line, 'rl-li');
-  const plain = /^[ \t]*$/.test(line.text.slice(0, mark.from - line.from));
+  const plain =
+    lead !== undefined && /^[ \t]*$/.test(line.text.slice(lead - line.from, mark.from - line.from));
   if (plain) {
     // A task's text starts after its box, so its wrapped lines hang there.
-    b.indent(line, hang, start);
+    b.indent(line, hang, start, lead);
   }
   // A task's source shows while the caret is on its marker, as a list marker's does; a selection
   // over it leaves the bullet, the number and the box as they are drawn (#668).
@@ -574,10 +630,13 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
   // Continuation lines hang at their own indentation; nested items set their own below.
   b.eachLine(node.from, node.to, (next, first) => {
     if (first) return;
+    // In a quote, a line's place is counted after the quote's `>`s; a lazy line, without them, and
+    // a line of an alert or a callout, from the line's start.
+    const from = (plain && quotes > 0 && afterQuotes(next, quotes)) || next.from;
     // A continuation line keeps its place relative to the item's text.
-    const at = columns(next, next.from, spaceAfter(next, next.from));
+    const at = columns(next, from, spaceAfter(next, from));
     // A lazy one, at the margin, stays there.
-    b.indent(next, plain && at > 0 ? Math.max(0, hang + at - textCol) : at);
+    b.indent(next, plain && at > 0 ? Math.max(0, hang + at - textCol) : at, undefined, from);
   });
 }
 
@@ -699,12 +758,15 @@ function codeBlock(b: Builder, node: SyntaxNode): void {
   // Runs after any list item around the block, so it can take back that item's hang, and start the
   // box where the item's text does, as a callout's does (#1551).
   const box = b.itemTextColumn(node);
+  // In an item in a quote, the code keeps the quote's column, as it did before #2505.
+  const inQuotedItem = node.parent?.name === 'ListItem' && quotesHolding(node) > 0;
   b.eachLineStart(node.from, node.to, (line, first, last) => {
     b.lineClass(line, 'rl-codeblock');
     if (first) b.lineClass(line, 'rl-codeblock-first');
     if (last) b.lineClass(line, 'rl-codeblock-last');
     b.unhang(line);
     if (box) b.boxLine(line, box);
+    else if (inQuotedItem) b.unindent(line);
   });
   // Fences, with the language, show while the selection is in the block.
   const shown = revealsSource(b.state, node.from, node.to);
@@ -904,9 +966,12 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           quoteAt.set(node.from, quotes.length);
           quotes.push({ from: node.from, to: node.to, chain, parent: holder ?? -1 });
           const depth = Math.min(chain.length, QUOTE_DEPTHS);
+          // A quote in an item in a quote keeps the outer quote's column, as before #2505.
+          const inQuotedItem = node.parent?.name === 'ListItem' && around.length > 0;
           b.eachLine(node.from, node.to, (line) => {
             b.lineClass(line, 'rl-quote');
             if (box) b.boxLine(line, box);
+            else if (inQuotedItem) b.unindent(line);
             if (depth > 1) b.depthClass(line, depth);
           });
         }
