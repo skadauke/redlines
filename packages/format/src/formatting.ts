@@ -2558,18 +2558,26 @@ function formatOrWidenedOnce(
     // gives what Track Changes off writes: one that leaves a line of its own after a fence, once
     // accepted, would add a blank line at each toggle, and the write from before #2477 is made
     // (`narrowerOrAsBefore`).
-    if (narrowerMovePlanned() && !acceptsAsUntracked(text, range, op, done)) throw error;
+    if (narrowerMovePlanned() && !acceptsAsUntracked(text, range, op, done, ctx)) throw error;
     return done;
   }
 }
 
 /** Whether accepting `done`'s own marks gives the file Track Changes off writes for `op`. */
-function acceptsAsUntracked(text: string, range: Range, op: FormatOp, done: TrackedEdits) {
+function acceptsAsUntracked(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  done: TrackedEdits,
+  ctx: EditContext,
+): boolean {
   let untracked: string;
   try {
     untracked = applyChanges(text, untrackedFormat(text, range, op));
   } catch {
-    return true;
+    // Where Track Changes off has no write here, the replacement is kept only where it holds no
+    // other person's pending change: else accepting it would accept theirs (#2480's review).
+    return !takesInOthers(text, done.changes, ctx.author.handle);
   }
   let accepted = applyChanges(text, done.changes);
   for (const id of done.markIds) accepted = applyChanges(accepted, accept(accepted, id));

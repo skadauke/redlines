@@ -1217,6 +1217,8 @@ export function narrowerOrAsBefore<T>(run: () => T, again: () => T = run): T {
     return run();
   } catch (error) {
     if (!(error instanceof EditError) || !narrowerPlanned) throw error;
+    // The retry is what the Epic wrote: nothing in it was planned by a move (#2480's review).
+    narrowerPlanned = false;
     return withoutNarrowerMove(again);
   } finally {
     narrowerDepth--;
@@ -2599,8 +2601,10 @@ export function blockUndo(
       throw refused(LOST);
     for (const at of lines) {
       if (isBlank(text, at)) continue;
-      // A narrower marker moved them out: they move back in (#2477).
+      // A narrower marker moved them out: they move back in (#2477). A line short of the narrow
+      // marker's text (typed after the change, at the item's end) never moved, and stays.
       if (shift < 0) {
+        if (columnsOf(text.slice(at, lineEnd(text, at))) < columnOf(container)) continue;
         changes.push({ from: at, to: at, insert: ' '.repeat(-shift) });
         continue;
       }

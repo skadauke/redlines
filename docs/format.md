@@ -1162,7 +1162,12 @@ away.
   b`, `- a⏎  - b`), so that toggling never walks a sublist into code. A line without those spaces
   (a lazy line at the margin, a line indented with a tab) keeps every line where it stands, as
   before; and where no write that moves them reads alike, they stand where they are, as before.
-  Tracked, where the fence that ends them takes no closer, they stand where they are too: the
+  Tracked, the move is written only where Track Changes off would write it too, or, where it has
+  no write, where the replacement holds no other person's pending change: else they stand where
+  they are, as before, and another person's change under the item stays theirs and live (#2480).
+  Rejecting moves back only the lines at the narrow marker's text or further in: a line typed
+  after the change at the item's end, short of it (`- c`), stays where it was typed. Tracked,
+  where the fence that ends them takes no closer, they stand where they are too: the
   item's replacement, accepted, would leave a line of its own after the fence, one blank line more
   at each toggle (#2189). A quote under the item moves with its text both ways, as a sublist does,
   with a wider marker as with a narrower one. A `was=column=N` wider than the item's marker now is new (#2477): a Redlines from

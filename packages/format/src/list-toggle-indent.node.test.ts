@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { acceptAll, rejectAll } from './decide.ts';
+import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { withoutNarrowerMove } from './format-blocks.ts';
 import type { BlockType } from './format-ops.ts';
@@ -9,7 +9,9 @@ import { trackedFormat, untrackedFormat } from './formatting.ts';
 import { readHtml } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
-import { ada, context } from './test-helpers.ts';
+import { payloadMarksOf } from './payload-marks.ts';
+import { ada, bo, context } from './test-helpers.ts';
+import { trackedEdit } from './track.ts';
 
 /**
  * A list item toggled between Numbered and Bulleted, one to six times (#2477), with the Epic's write
@@ -208,6 +210,94 @@ describe('a list item toggled between Numbered and Bulleted, at the Epic and now
       expect(tally.drift, 'files not given back after six toggles').toBeLessThanOrEqual(
         tally.epicDrift,
       );
+      const out = process.env['REDLINES_TALLY'];
+      if (out) appendFileSync(out, `${JSON.stringify(tally)}\n`);
+    },
+    fuzzTimeout(600_000, 40),
+  );
+});
+
+type Class = 'sound' | 'wrong' | 'fold' | 'refused';
+
+/** One tracked toggle of `doc`, Ada's, classed against Bo's mark `k3x9`: `fold` where accepting
+ * Ada's change decides his, or his mark is gone or in a payload. */
+function classOf(doc: string, to: BlockType): { cls: Class; text: string } {
+  let written: string;
+  try {
+    written = applyChanges(
+      doc,
+      trackedFormat(doc, at(doc), { kind: 'block', to }, context(ada, ['m2bd', 'n8fx', 'p7qd']))
+        .changes,
+    );
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return { cls: 'refused', text: error.message };
+  }
+  const read = parse(written);
+  const bos = read.marks.some((mark) => mark.id === 'k3x9');
+  const inPayload = payloadMarksOf(read).some((found) => found.mark.id === 'k3x9');
+  let accepted = written;
+  for (const mark of read.marks) {
+    if (mark.id === 'k3x9' || !parse(accepted).marks.some((m) => m.id === mark.id)) continue;
+    accepted = applyChanges(accepted, accept(accepted, mark.id));
+  }
+  if (!bos || inPayload || !parse(accepted).marks.some((mark) => mark.id === 'k3x9')) {
+    return { cls: 'fold', text: written };
+  }
+  let rejected = written;
+  for (const mark of read.marks) {
+    if (mark.id === 'k3x9' || !parse(rejected).marks.some((m) => m.id === mark.id)) continue;
+    rejected = applyChanges(rejected, reject(rejected, mark.id));
+  }
+  const sound =
+    read.warnings.length === 0 &&
+    reading(applyChanges(written, acceptAll(written))) ===
+      reading(applyChanges(doc, acceptAll(doc))) &&
+    rejected.trimEnd() === doc.trimEnd();
+  return { cls: sound ? 'sound' : 'wrong', text: written };
+}
+
+describe("another person's mark under the item, at the Epic and now (#2480's review)", () => {
+  it(
+    'never folds his mark where the Epic kept it, nor refuses where the Epic wrote',
+    () => {
+      const tally: Record<string, number> = {};
+      const bad: string[] = [];
+      for (let seed = 1; seed <= fuzzCount(40); seed++) {
+        const random = seeded(seed * 71 + 5);
+        const plain = listDocument(random);
+        // Bo's insertion before a word of a line under the item.
+        const eol = plain.includes('\r\n') ? '\r\n' : '\n';
+        const lines = plain.split(eol);
+        const under = lines.slice(1).findIndex((line) => /\w/.test(line));
+        if (under < 0) continue;
+        const line = lines[under + 1]!;
+        const offset = lines.slice(0, under + 1).join(eol).length + eol.length;
+        const word = /[a-z]+/.exec(line);
+        if (!word) continue;
+        const where = offset + word.index;
+        let doc: string;
+        try {
+          doc = applyChanges(
+            plain,
+            trackedEdit(plain, { from: where, to: where, insert: 'new ' }, context(bo, ['k3x9'])),
+          );
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+          continue;
+        }
+        if (!parse(doc).marks.some((mark) => mark.id === 'k3x9')) continue;
+        const to: BlockType = /^\s*\d/.test(doc) ? 'ul' : 'ol';
+        const base = withoutNarrowerMove(() => classOf(doc, to));
+        const head = classOf(doc, to);
+        const pair = `${base.cls}→${head.cls}`;
+        tally[pair] = (tally[pair] ?? 0) + 1;
+        const label = `seed ${seed} ${pair}: ${JSON.stringify(doc)}`;
+        if (base.cls === 'sound' && head.cls !== 'sound') bad.push(label);
+        if (head.cls === 'fold' && base.cls !== 'fold') bad.push(label);
+        if (head.cls === 'refused' && base.cls !== 'refused') bad.push(label);
+      }
+      expect(bad, 'sound → else, → fold, or a new refusal').toEqual([]);
       const out = process.env['REDLINES_TALLY'];
       if (out) appendFileSync(out, `${JSON.stringify(tally)}\n`);
     },

@@ -9,7 +9,9 @@ import { asOlderReader } from './format-blocks.ts';
 import { readHtml } from './micromark-read.ts';
 import type { BlockType } from './format-ops.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
-import { ada, bodyOf, context } from './test-helpers.ts';
+import { parse } from './parse.ts';
+import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
+import { trackedEdit } from './track.ts';
 
 const at = (text: string) => {
   const i = text.indexOf('a');
@@ -134,4 +136,62 @@ describe('a list item toggled between Numbered and Bulleted (#2477)', () => {
       expect(applyChanges(written, reject(written, 'm2bd')), 'rejected here').toBe(numbered);
     });
   }
+});
+
+describe("another person's change under the item (#2480's review)", () => {
+  /** `text` with Bo's tracked insertion of `new ` before `word`. */
+  const bos = (text: string, word: string) => {
+    const i = text.indexOf(word);
+    return applyChanges(
+      text,
+      trackedEdit(text, { from: i, to: i, insert: 'new ' }, context(bo, ['k3x9'])),
+    );
+  };
+  const body = (text: string) => bodyOf(text).trimEnd();
+
+  it.each([
+    [
+      'in a fence under the item',
+      bos('1. a\n   ```\n   b\n   ```\n', 'b'),
+      '- <!--fmt m2bd was=ol-->\n  a<!--/m2bd-->\n   <!--sub k3x9 \\x60\\x60\\x60\\n   b\\n   \\x60\\x60\\x60-->\n\n   ```\n   new b\n   ```\n   <!--/k3x9-->',
+    ],
+    [
+      'in a quote under the item',
+      bos('1. alpha one\n   > beta two\n   > gamma three\n', 'gamma'),
+      '- <!--fmt m2bd was=ol-->\n  alpha one<!--/m2bd-->\n   > beta two<!--sub k3x9 \\n   > -->\n   > new <!--/k3x9-->gamma three',
+    ],
+  ])(
+    '%s: his change stays his and live; the lines stand, as the Epic wrote',
+    (_name, doc, wanted) => {
+      const after = on(doc, 'ul');
+      expect(body(after)).toBe(wanted);
+      expect(
+        parse(after)
+          .marks.map((mark) => mark.id)
+          .sort(),
+      ).toEqual(['k3x9', 'm2bd']);
+      // Accepting Ada's change leaves Bo's pending.
+      const accepted = applyChanges(after, accept(after, 'm2bd'));
+      expect(parse(accepted).marks.map((mark) => mark.id)).toEqual(['k3x9']);
+      expect(body(applyChanges(after, reject(after, 'm2bd')))).toBe(body(doc));
+    },
+  );
+
+  // The Epic's held replacement (#2325), not refused: the retry of a narrower move is the Epic's
+  // write. The family is on #2189.
+  it("at the start of the item's text: the Epic's write, never refused", () => {
+    const doc = bos('1. a one\n   - beta two\n', 'a one');
+    expect(body(on(doc, 'ul'))).toBe(
+      '<!--sub m2bd 1. <!-\\-ins k3x9-\\->\\n   new <!-\\-/k3x9-\\->a one\\n   - beta two-->\n- new a one\n   - beta two<!--/m2bd-->',
+    );
+  });
+});
+
+describe("Reject of a narrower change moves back only the lines it moved (#2480's review)", () => {
+  it("leaves a line typed short of the marker's text where it is", () => {
+    const doc = file('- <!--fmt m2bd was=ol was=column=3-->\n  a\n  - b\n- c<!--/m2bd-->\n', {
+      m2bd: 'ada',
+    });
+    expect(bodyOf(applyChanges(doc, reject(doc, 'm2bd'))).trimEnd()).toBe('1. a\n   - b\n- c');
+  });
 });
