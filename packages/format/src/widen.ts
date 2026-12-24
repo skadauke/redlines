@@ -1294,7 +1294,9 @@ function tryRung(
     if (
       /^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(last) ||
       endsInDefinition(`${rung.prefix}${now}`) ||
-      (rung.prefix.includes('>') && /^(?: {4}| {0,3}\t)/.test(last))
+      (rung.prefix.includes('>') &&
+        /^(?: {4}| {0,3}\t)/.test(last) &&
+        !theirsInBlock(parsed, ctx, rung))
     ) {
       gaveUp = 'heading-run';
     }
@@ -1574,6 +1576,29 @@ function theirsAt(parsed: Parsed, ctx: EditContext, rung: Rung): 'in' | 'around'
     found = 'around';
   }
   return found;
+}
+
+/**
+ * Whether another person's mark touches the top-level block that holds the unit: the quote whose
+ * prefix the ladder would take, with their mark in its old text (the review of #2542).
+ */
+function theirsInBlock(parsed: Parsed, ctx: EditContext, rung: Rung): boolean {
+  let top: Unit | undefined = rung.units[0];
+  while (top?.parent) top = top.parent;
+  const from = top?.lineFrom ?? rung.lineFrom;
+  const to = Math.max(top?.to ?? rung.to, rung.to);
+  const me = ctx.author.handle;
+  const touching = parsed.marks.filter((mark) =>
+    mark.segments.some(
+      (segment) => segment.open.from < to && (segment.close?.to ?? segment.open.to) > from,
+    ),
+  );
+  if (touching.some((mark) => mark.entry.by !== me)) return true;
+  // Theirs in the old text of a substitution there (`payloadMarksOf`).
+  const ids = new Set(touching.map((mark) => mark.id));
+  return payloadMarksOf(parsed).some(
+    (found) => ids.has(found.chain[0]?.owner ?? '') && found.mark.entry.by !== me,
+  );
 }
 
 /**
