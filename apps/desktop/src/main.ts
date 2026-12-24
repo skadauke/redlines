@@ -4,6 +4,7 @@
 // this window's document. Each window runs all of this for its own document, and `windows.ts` is
 // what they do together; the updates are the app's, and the window shows them (`updates.ts`).
 
+import { EditorView } from '@codemirror/view';
 import { createAcpProvider } from '@redlines/agent-acp';
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
@@ -2872,6 +2873,21 @@ async function runWelcomeTour(): Promise<void> {
         .marks.filter((mark) => mark.entry.by === author.handle && mark.kind !== 'cmt').length,
     view: () => editor.getUiState().view,
     undecided: () => editor.getParsed().marks.some((mark) => mark.id === TRY_CHANGE),
+    othersChanges: () =>
+      editor
+        .getParsed()
+        .marks.filter((mark) => mark.entry.by !== author.handle && mark.kind !== 'cmt').length,
+    // Right before the change, which Next Change goes to from there; from its start it would go
+    // to the change after it.
+    toChange: () => {
+      const first = editor.getParsed().marks.find((mark) => mark.id === TRY_CHANGE)?.segments[0];
+      if (!first) return;
+      const at = Math.max(0, first.open.from - 1);
+      editor.view.dispatch({
+        selection: { anchor: at },
+        effects: EditorView.scrollIntoView(at, { y: 'center' }),
+      });
+    },
     name: () => author.name,
     restoreFocus: () => editor.focus(),
   });

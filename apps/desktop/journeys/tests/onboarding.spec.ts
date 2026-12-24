@@ -390,8 +390,24 @@ test('the tour, by the keyboard alone: a change, the views and back, Bo’s chan
   await expect(page.locator('[data-tour="pen"]')).toHaveClass(/rl-tour-target/);
   await expect(page.locator('.cm-content')).toBeFocused();
   await shot('4a-change');
-  await page.keyboard.press('Meta+ArrowDown');
-  await page.keyboard.type(' Hi.');
+  // Typed where a person might, between Bo’s first change and the next: the third card’s keys go
+  // to the change it points at from there too.
+  const reject = await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector('.cm-content')!, 4);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent!.indexOf('accept or reject');
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at + 'accept or reject'.length - 1);
+      range.setEnd(node, at + 'accept or reject'.length);
+      const box = range.getBoundingClientRect();
+      return { x: box.right - 1, y: box.top + box.height / 2 };
+    }
+    return null;
+  });
+  expect(reject).not.toBeNull();
+  await page.mouse.click(reject!.x, reject!.y);
+  await page.keyboard.type(' Hi');
   await expect(card.locator('.rl-tour-done')).toContainText('That’s your change');
   await shot('4a-change-done');
 
@@ -408,7 +424,7 @@ test('the tour, by the keyboard alone: a change, the views and back, Bo’s chan
   await shot('4b-views-done');
 
   // 3. Bo's change, both its parts ringed, the card under its paragraph and the keyboard way named:
-  // the first change from the top, accepted in Review Changes by A.
+  // the caret put before it, so that the card’s keys, as it says them, accept it.
   await expect(card).toHaveAttribute('aria-label', 'Accept or reject');
   await expect(card).toContainText('or press ⌥⌘] and then A');
   // Its struck text and its new text, both ringed.
@@ -421,7 +437,6 @@ test('the tour, by the keyboard alone: a change, the views and back, Bo’s chan
   );
   expect((await card.boundingBox())!.y).toBeGreaterThan(lowest);
   await shot('4c-decide');
-  await page.keyboard.press('Meta+ArrowUp');
   await page.keyboard.press('Alt+Meta+BracketRight');
   const review = page.getByRole('dialog', { name: 'Review changes' });
   await expect(review).toContainText('Replaced “every edit” with “each change”');

@@ -7,6 +7,7 @@ import {
   runWelcome,
   TOUR_GO_ON_MS,
   TOUR_NEXT_KEY,
+  TOUR_SPEAK_MS,
   type TourDeps,
   type TourView,
   type WelcomeDeps,
@@ -15,6 +16,8 @@ import {
 afterEach(() => document.body.replaceChildren());
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Until a card's words are in the spoken region. */
+const spokenTick = () => new Promise((resolve) => setTimeout(resolve, TOUR_SPEAK_MS));
 
 function setup(over: Partial<WelcomeDeps> = {}) {
   const container = document.createElement('div');
@@ -685,7 +688,7 @@ describe('the tour: four cards, three of them waiting for what they ask (#2351)'
       anchor.dataset['anchor'] = key;
       container.append(anchor);
     }
-    const world = { own: 0, view: 'redlines' as TourView, undecided: true };
+    const world = { own: 0, others: 3, view: 'redlines' as TourView, undecided: true };
     const watchers = new Set<() => void>();
     const deps: TourDeps = {
       container,
@@ -703,6 +706,8 @@ describe('the tour: four cards, three of them waiting for what they ask (#2351)'
       ownChanges: () => world.own,
       view: () => world.view,
       undecided: () => world.undecided,
+      othersChanges: () => world.others,
+      toChange: vi.fn(),
       name: () => 'Ada Lovelace',
       restoreFocus: vi.fn(),
     };
@@ -770,7 +775,9 @@ describe('the tour: four cards, three of them waiting for what they ask (#2351)'
     expect(container.querySelector('[data-anchor="change"]')?.classList).toContain(
       'rl-tour-target',
     );
-    happen({ undecided: false });
+    // The caret is put before the change, and the change in view, for the keys.
+    expect(deps.toChange).toHaveBeenCalledOnce();
+    happen({ undecided: false, others: 2 });
     await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
 
     // 4. The last card, in the middle, takes the keys for Done.
@@ -816,6 +823,26 @@ describe('the tour: four cards, three of them waiting for what they ask (#2351)'
     expect(title()).toBe('You’re all set');
   });
 
+  it('goes on when the person decides another change than the one it points at', async () => {
+    vi.useFakeTimers();
+    const { deps, click, title, card, happen } = tour();
+    void runTour(deps);
+    await vi.advanceTimersByTimeAsync(0);
+    click('Next');
+    click('Next');
+    expect(title()).toBe('Accept or reject');
+    // Typing adds the person's own changes: no decision.
+    happen({ own: 2 });
+    expect(card()?.querySelector('.rl-tour-done')).toBeNull();
+    // ⌥⌘] from elsewhere went to another of Bo's changes, which was accepted.
+    happen({ others: 2 });
+    expect(card()?.querySelector('.rl-tour-done')?.textContent).toBe(
+      '✓ Decided. The document keeps what you chose.',
+    );
+    await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
+    expect(title()).toBe('You’re all set');
+  });
+
   it('Next on a card whose step is done does not skip the card after it', async () => {
     vi.useFakeTimers();
     const { deps, click, title, happen } = tour();
@@ -848,6 +875,7 @@ describe('the tour by the keyboard and a screen reader (#2351)', () => {
       ownChanges: () => 0,
       view: () => 'redlines',
       undecided: () => true,
+      othersChanges: () => 3,
       name: () => 'Ada',
       restoreFocus: vi.fn(),
       ...deps,
@@ -864,6 +892,10 @@ describe('the tour by the keyboard and a screen reader (#2351)', () => {
     const { container, deps, title, spoken } = tour();
     const ended = runTour(deps);
     await tick();
+    // The region is in the page, empty, before the card's words are put in it.
+    expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
+    expect(spoken()).toBe('');
+    await spokenTick();
     expect(spoken()).toContain('Make a change, 1 of 4. Track Changes is on.');
     expect(spoken()).toContain(`${TOUR_NEXT_KEY} for Next, Esc to skip the tour.`);
     expect(container.querySelector('.rl-tour-keys')?.textContent).toBe(
@@ -871,6 +903,7 @@ describe('the tour by the keyboard and a screen reader (#2351)', () => {
     );
     press({ key: 'Enter', altKey: true, metaKey: true });
     expect(title()).toBe('Switch views');
+    await spokenTick();
     expect(spoken()).toContain('Switch views, 2 of 4.');
     // ⌥Return alone is the editor's.
     press({ key: 'Enter', altKey: true });
@@ -937,6 +970,24 @@ describe('the tour by the keyboard and a screen reader (#2351)', () => {
     open = false;
     changed();
     expect(card.classList).toContain('rl-tour-card-free');
+  });
+
+  it('points at the change once it is drawn, as it scrolls into view', async () => {
+    const { container, deps, change } = tour();
+    change.remove();
+    change.getBoundingClientRect = () => new DOMRect(100, 100, 50, 20);
+    void runTour(deps);
+    await tick();
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    const card = container.querySelector<HTMLElement>('.rl-tour-card')!;
+    // Not drawn when the card came: in the middle.
+    expect(card.classList).toContain('rl-tour-card-free');
+    // Drawn as the document scrolls to it.
+    container.append(change);
+    document.dispatchEvent(new Event('scroll'));
+    expect(card.classList).not.toContain('rl-tour-card-free');
+    expect(change.classList).toContain('rl-tour-target');
   });
 
   it('shows nothing here when Welcome to Redlines opened in a window of its own', async () => {

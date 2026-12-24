@@ -99,6 +99,16 @@ export interface TourDeps {
   view(): TourView;
   /** Whether the change the third card points at is still to be accepted or rejected. */
   undecided(): boolean;
+  /**
+   * How many changes by others the document holds: the third card also goes on when the person
+   * decides another one than it points at, so that it never waits for good.
+   */
+  othersChanges(): number;
+  /**
+   * Puts the caret right before the change the third card points at, and scrolls it into view, so
+   * that Next Change goes to it, wherever the person typed.
+   */
+  toChange?(): void;
   /** The person's name, which their changes are signed with. */
   name(): string;
   /** Puts away what the tour's steps opened (Review Changes), as the last card shows. */
@@ -184,6 +194,8 @@ function isNextKey(event: KeyboardEvent): boolean {
 
 /** How long a card shows that its step is done before the next card comes. */
 export const TOUR_GO_ON_MS = 1200;
+/** How long after a card comes its words are put in the spoken region: after the page has it. */
+export const TOUR_SPEAK_MS = 100;
 
 /** A line of text, with each word between `**` in a `<strong>`. */
 function rich(text: string): (string | HTMLElement)[] {
@@ -528,7 +540,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         }
         if (
           !save ||
-          !agentsFound.some((agent) => agent.id in SKILL_FOLDERS) ||
+          !agentsFound.some((agent) => Object.hasOwn(SKILL_FOLDERS, agent.id)) ||
           !answers.skill ||
           deps.agentsUnavailable
         ) {
@@ -603,7 +615,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
           // With one agent there is nothing to choose: it answers.
           pick.hidden = all.length < 2;
           // Only Claude and Codex take the skill: with neither found there is nothing to offer.
-          const takers = all.filter((agent) => agent.id in SKILL_FOLDERS);
+          const takers = all.filter((agent) => Object.hasOwn(SKILL_FOLDERS, agent.id));
           skill.item.hidden = !!deps.agentsUnavailable || !takers.length;
           // Where the skill is written, for the agents found.
           const folders = takers.map((agent) => SKILL_FOLDERS[agent.id]!);
@@ -815,7 +827,10 @@ export async function runTour(deps: TourDeps): Promise<void> {
     let at = 0;
     let stopWatching: () => void = () => {};
     let goOn: ReturnType<typeof setTimeout> | undefined;
+    let speak: ReturnType<typeof setTimeout> | undefined;
     // What a screen reader says as each card comes, since the keys stay in the document (#2351).
+    // The region is in the page, empty, before anything is said in it: one made and filled at once
+    // is not always read.
     const spoken = el('div', 'rl-tour-spoken');
     spoken.setAttribute('aria-live', 'polite');
     deps.container.append(spoken);
@@ -824,12 +839,14 @@ export async function runTour(deps: TourDeps): Promise<void> {
     };
     const leave = () => {
       clearTimeout(goOn);
+      clearTimeout(speak);
       stopWatching();
       stopWatching = () => {};
       ring(false);
       targets = [];
       card?.remove();
       window.removeEventListener('resize', place);
+      document.removeEventListener('scroll', place, true);
     };
     const end = () => {
       leave();
@@ -861,7 +878,8 @@ export async function runTour(deps: TourDeps): Promise<void> {
      * drawn (a part of a change that is gone, or not drawn, gives no place).
      */
     const shown = (): readonly HTMLElement[] => {
-      if (key !== 'done' && targets.some((target) => !target.isConnected)) {
+      // Not drawn when the card came (scrolled out of the drawn part), or drawn anew since.
+      if (key !== 'done' && (!targets.length || targets.some((target) => !target.isConnected))) {
         ring(false);
         targets = deps.anchors[key]().filter((target) => target.isConnected);
         ring(true);
@@ -953,11 +971,18 @@ export async function runTour(deps: TourDeps): Promise<void> {
       cardEl.append(count, title, text, progress, ...(hint ? [hint] : []), buttons);
       deps.container.append(cardEl);
       card = cardEl;
+      // The change in view, with the caret before it, for the keys the card names.
+      if (item.key === 'change') deps.toChange?.();
       targets = last ? [] : deps.anchors[item.key as Exclude<TourKey, 'done'>]();
       ring(true);
       place();
       window.addEventListener('resize', place);
-      spoken.textContent = `${item.title}, ${at + 1} of ${TOUR.length}. ${words.replaceAll('**', '')}${hint ? ` ${TOUR_NEXT_KEY} for Next, Esc to skip the tour.` : ''}`;
+      // The card follows what it points at as the document scrolls.
+      document.addEventListener('scroll', place, true);
+      const say = `${item.title}, ${at + 1} of ${TOUR.length}. ${words.replaceAll('**', '')}${hint ? ` ${TOUR_NEXT_KEY} for Next, Esc to skip the tour.` : ''}`;
+      speak = setTimeout(() => {
+        spoken.textContent = say;
+      }, TOUR_SPEAK_MS);
 
       /** The step is done: a line that says so, read as it comes, and the next card. */
       const said = (strong: string, rest: string) => {
@@ -1003,8 +1028,11 @@ export async function runTour(deps: TourDeps): Promise<void> {
         };
         stopWatching = deps.watch(look);
       } else if (item.key === 'change') {
+        const before = deps.othersChanges();
+        // Bo's change, or another that the person decided instead: the card goes on either way.
         const decided = () => {
-          if (deps.undecided() || progress.childElementCount) return;
+          if (progress.childElementCount) return;
+          if (deps.undecided() && deps.othersChanges() >= before) return;
           said('Decided', '. The document keeps what you chose.');
         };
         stopWatching = deps.watch(decided);
