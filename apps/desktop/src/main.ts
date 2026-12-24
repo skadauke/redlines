@@ -2773,6 +2773,20 @@ async function runOnboarding(): Promise<void> {
 const TRY_CHANGE = 'b4qd';
 
 /**
+ * The new text of a substitution, drawn right after its struck text (which may be drawn inside a
+ * widget of its own), or null.
+ */
+function addedAfter(struck: HTMLElement): HTMLElement | null {
+  let at: Element = struck;
+  while (!at.nextElementSibling && at.parentElement && !at.parentElement.matches('.cm-line')) {
+    at = at.parentElement;
+  }
+  const next = at.nextElementSibling;
+  if (!(next instanceof HTMLElement)) return null;
+  return next.classList.contains('rl-ins') ? next : next.querySelector<HTMLElement>('.rl-ins');
+}
+
+/**
  * Set in the page's storage, which every window shares, when the tour is to run in the window of
  * Welcome to Redlines, because the window Try It was pressed in holds the person's text (#2351).
  * The window that shows the document takes it, once, within a minute.
@@ -2820,10 +2834,15 @@ async function runWelcomeTour(): Promise<void> {
     anchors: {
       pen: () => [...document.querySelectorAll<HTMLElement>('[data-tour="pen"]')],
       views: () => [...document.querySelectorAll<HTMLElement>('[data-tour="views"]')],
-      // Every part of the change: a substitution is its struck and its new text.
-      change: () => [
-        ...document.querySelectorAll<HTMLElement>(`.cm-content [data-mark="${TRY_CHANGE}"]`),
-      ],
+      // Every part of the change: a substitution is its struck text, which carries the change's
+      // id, and its new text, drawn right after it.
+      change: () =>
+        [
+          ...document.querySelectorAll<HTMLElement>(`.cm-content [data-mark="${TRY_CHANGE}"]`),
+        ].flatMap((struck) => {
+          const added = addedAfter(struck);
+          return added ? [struck, added] : [struck];
+        }),
     },
     keys: {
       nextChange: (() => {

@@ -411,9 +411,11 @@ test('the tour, by the keyboard alone: a change, the views and back, Bo’s chan
   // the first change from the top, accepted in Review Changes by A.
   await expect(card).toHaveAttribute('aria-label', 'Accept or reject');
   await expect(card).toContainText('or press ⌥⌘] and then A');
-  const parts = page.locator('.cm-content [data-mark="b4qd"]');
-  expect(await parts.count()).toBeGreaterThan(1);
-  await expect(page.locator('.rl-tour-target')).toHaveCount(await parts.count());
+  // Its struck text and its new text, both ringed.
+  const parts = page.locator('.rl-tour-target');
+  await expect(parts).toHaveCount(2);
+  await expect(parts.nth(0)).toHaveText('every edit');
+  await expect(parts.nth(1)).toHaveText('each change');
   const lowest = Math.max(
     ...(await parts.evaluateAll((all) => all.map((part) => part.getBoundingClientRect().bottom))),
   );
