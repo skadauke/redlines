@@ -571,12 +571,13 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
         [3, 4],
       ] as const) {
         const after = tracked(doc, 'task', from, to);
+        // The bullets under the item move with its marker's text, two columns in (#2477).
         expect(
           bodyOf(after)
             .replaceAll('\r\n', '\n')
             .trimEnd()
             .replace(/[a-z0-9]{4}(?=-->| )/g, 'ID'),
-        ).toBe('<!--sub ID 1. a\\n   - \\n- d-->\n- [ ] a\n   - \n- d<!--/ID-->');
+        ).toBe('<!--sub ID 1. a\\n   - \\n- d-->\n- [ ] a\n  - \n- d<!--/ID-->');
         expectSound(`${from}..${to}`, after);
       }
     }

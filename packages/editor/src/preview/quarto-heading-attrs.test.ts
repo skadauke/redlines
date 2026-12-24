@@ -90,6 +90,19 @@ describe('a heading with attributes in the preview', () => {
     );
   });
 
+  it('draws the chip in the heading of the caret when it is scrolled out of view (#2512)', () => {
+    const editor = editorOf(DOC);
+    // Scrolled to the end, at a large text size: only the last lines are in view, and CodeMirror
+    // still draws the line of the caret, at the top, which is not among them.
+    const end = DOC.indexOf('Setext');
+    Object.defineProperty(editor.view, 'visibleRanges', {
+      get: () => [{ from: end, to: DOC.length }],
+    });
+    editor.view.dispatch({ selection: { anchor: 2 } });
+    expect(chips(editor)).toEqual(['#sec-intro', '#sec-setext']);
+    expect(editor.view.contentDOM.textContent).not.toContain('{#sec-intro}');
+  });
+
   it('is text in a Markdown file', () => {
     const editor = editorOf(DOC, 'gfm');
     expect(chips(editor)).toEqual([]);

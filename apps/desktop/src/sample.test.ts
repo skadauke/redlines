@@ -10,7 +10,7 @@ const people = new Map(parsed.ledger.people.map((person) => [person.handle, pers
 const marksBy = (handle: string, kind: MarkKind) =>
   parsed.marks.filter((mark) => mark.entry.by === handle && mark.kind === kind);
 
-describe('the welcome document (sample.md)', () => {
+describe('the dev page’s sample document (sample.md)', () => {
   it('parses without a warning, so no marker starts a line', () => {
     expect(parsed.warnings).toEqual([]);
   });
