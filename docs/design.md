@@ -2555,11 +2555,12 @@ syntax Markdown needs, and never shows them.
   an empty paragraph (Body does nothing); an empty heading, item, quote or code block stays when
   the caret leaves it, an empty paragraph goes.
 - **Text typed in front of a quote's hidden `>` goes into the quote** (#2419). Where the caret rests
-  at the start of a quote's line, in front of the `>` the view hides, a letter goes where the
-  line's text starts, past the `>`, the spaces and an item's marker. On a blank `>` line between
-  the quote's blocks it is a paragraph of its own there, with blank `>` lines around it, written
-  after the block above; typed on the blank line itself it would join the blocks around it. A
-  blank first line of a quote, and one after an empty item, are left as they are.
+  at the start of a quote's line, in front of the `>` the view hides, a letter goes right after the
+  `>`, or, on an item's line, where the item's text starts, past its marker; so does a letter typed
+  between the `>` and an item's marker. On a blank `>` line between the quote's blocks it is a
+  paragraph of its own there, with blank `>` lines around it, written after the nearest block above;
+  typed on the blank line itself it would join the blocks around it. The quote's first blank lines,
+  and blank lines right after an empty item, are left as they are.
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or

@@ -390,10 +390,16 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   if (!single || !typed || /\n/.test(typed)) return tr;
   const line = start.doc.lineAt(main.head);
   const marks = /^(?: {0,3}>[ \t]?)+/.exec(line.text)?.[0];
-  // Where the line's text starts, past the spaces and the list markers the view draws apart from it.
+  if (!marks) return tr;
+  // Where the line's text starts: past an item's marker and the spaces around it, which the view
+  // draws apart from the text; on a line of text alone, right after the marks, as typing there
+  // writes it.
   const lead = LEAD.exec(line.text)?.[0] ?? '';
-  if (!marks || main.head - line.from >= marks.length) return tr;
-  const text = line.from + lead.length;
+  const item = /(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.test(line.text.slice(marks.length, lead.length));
+  const blankLine = !/\S/.test(line.text.slice(marks.length));
+  const text = line.from + (item ? lead.length : marks.length);
+  // In front of the marks, or in front of an item's marker (`> ‸- item`).
+  if (main.head >= (blankLine ? line.from + marks.length : text)) return tr;
   // A quote's line, and no code's: its `>` marks are syntax, not text.
   const tree = treeThrough(start, line.to);
   let quoted = false;
@@ -404,7 +410,7 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     }
   }
   if (!quoted) return tr;
-  if (/\S/.test(line.text.slice(marks.length))) {
+  if (!blankLine) {
     return {
       changes: { from: text, insert: typed },
       selection: EditorSelection.cursor(text + typed.length),
@@ -417,15 +423,17 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   // blank lines of the quote around it. On the blank line itself it would join the blocks around
   // it into one paragraph. It is written from the end of the line above, so that with Track
   // Changes on it is one insertion after the block above, and the blocks around it are no part of
-  // the change. A blank first line has no line above to write from, and is left as it is (#2419).
-  if (line.number === 1) return tr;
-  // The line above holds text: a block's last line, after which the paragraph is written. After
-  // an empty item, or another blank line, the line is left as it is.
-  const above = start.doc.line(line.number - 1).text;
-  const aboveLead = LEAD.exec(above)?.[0] ?? '';
-  if (!/\S/.test(above.slice(aboveLead.length))) return tr;
+  // the change. Over more blank lines of the quote, it is written after the nearest block above.
+  // A quote whose first lines are blank has no block above to write after, and the line is left as
+  // it is, as after an empty item, which is no block's last line of text (#2419).
+  let n = line.number - 1;
+  while (n >= 1 && /^(?: {0,3}>[ \t]?)+$/.test(start.doc.line(n).text)) n--;
+  if (n < 1) return tr;
+  const above = start.doc.line(n);
+  const aboveLead = LEAD.exec(above.text)?.[0] ?? '';
+  if (!/\S/.test(above.text.slice(aboveLead.length))) return tr;
   const bare = marks.replace(/[ \t]+$/, '');
-  const from = line.from - 1;
+  const from = above.to;
   const insert = `\n${bare}\n${bare} ${typed}`;
   const end = from + insert.length;
   return {

@@ -56,6 +56,7 @@ const SHAPES: Record<string, string> = {
   'Bo’s insertion in the paragraph below':
     '> one\n>\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,
   'a blank line between items': '> - one\n>\n> - two',
+  'two blank lines': '> one <!--ins wq3m-->new<!--/wq3m-->\n>\n> \n> two' + LEDGER,
 };
 
 describe('a letter typed at the start of a blank quote line (#2419)', () => {
@@ -63,8 +64,8 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
     for (const tracking of [true, false]) {
       it(`${name}, Track Changes ${tracking ? 'on' : 'off'}: goes into the quote`, () => {
         const editor = load(doc, tracking);
-        // The first blank line of the quote.
-        const blank = doc.split('\n').findIndex((l) => /^(?:> ?)+$/.test(l));
+        // The last blank line of the quote.
+        const blank = doc.split('\n').findLastIndex((l) => /^(?:> ?)+$/.test(l));
         const line = editor.view.state.doc.line(blank + 1);
         typeAt(editor, line.from, 'x');
         const text = editor.view.state.doc.toString();
@@ -112,10 +113,10 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
     expect(editor.view.state.doc.toString()).toBe('> one\n>\n> x\n>\n> two');
   });
 
-  it('in front of the spaces the view hides, the letter goes where the text starts', () => {
+  it('in front of the marks of a line of text, the letter goes right after them', () => {
     const editor = load('> one\n>   two', false);
     typeAt(editor, editor.view.state.doc.line(2).from, 'x');
-    expect(editor.view.state.doc.toString()).toBe('> one\n>   xtwo');
+    expect(editor.view.state.doc.toString()).toBe('> one\n> x  two');
   });
 
   it('in front of a quote line’s text, the letter goes after the marks', () => {
@@ -129,6 +130,19 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
     typeAt(editor, 0, 'x');
     typeAt(editor, editor.view.state.doc.line(2).from, 'y');
     expect(editor.view.state.doc.toString()).toBe('> 1. xone\n> - [ ] ytwo');
+  });
+
+  it('between the marks and an item’s marker, the letter goes where the item’s text starts', () => {
+    const editor = load('> 1. one\n> - two', false);
+    typeAt(editor, 2, 'x');
+    typeAt(editor, editor.view.state.doc.line(2).from + 3, 'y');
+    expect(editor.view.state.doc.toString()).toBe('> 1. xone\n> - ytwo');
+  });
+
+  it('typing an item’s marker after the marks is left as typed', () => {
+    const editor = load('> ', false);
+    for (const ch of ['-', ' ', 'a']) typeAt(editor, editor.view.state.doc.length, ch);
+    expect(editor.view.state.doc.toString()).toBe('> - a');
   });
 
   it('an empty item’s line is no blank line: the letter goes in the item', () => {
