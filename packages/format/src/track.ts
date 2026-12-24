@@ -2330,9 +2330,15 @@ function prefixPieces(plan: Plan, from: number, to: number): undefined {
 }
 
 /** Whether a write took the blocks for `leavesPrefix` (`prefixCover`), and whether it may. */
-const prefixWritten: { used: boolean; mode: 'blocks' | 'pieces' | 'wide' } = {
+const prefixWritten: {
+  used: boolean;
+  mode: 'blocks' | 'pieces' | 'wide';
+  /** Whether the pieces ended in front of a container's prefix, which they kept. */
+  kept: boolean;
+} = {
   used: false,
   mode: 'blocks',
+  kept: false,
 };
 
 /**
@@ -2359,6 +2365,7 @@ function prefixChecked(
   const once = (mode: 'blocks' | 'pieces' | 'wide', on: string, these: readonly TextChange[]) => {
     prefixWritten.mode = mode;
     prefixWritten.used = false;
+    prefixWritten.kept = false;
     const made = first;
     first = false;
     return run(on, these, made);
@@ -2374,7 +2381,11 @@ function prefixChecked(
     if (!prefixWritten.used) return { mode: undefined, written };
     if (written && eachDecidable(on, written, author)) return { mode: 'blocks' as const, written };
     const pieces = once('pieces', on, these);
-    return readsAsOff(on, these, pieces)
+    // Pieces that kept a container's prefix are new to #2555's third round: kept, as the blocks
+    // are, only where each new mark can be decided alone (a setext heading's underline, else, leaves
+    // a marker at the start of a paragraph's line).
+    const decided = !prefixWritten.kept || eachDecidable(on, pieces, author);
+    return decided && readsAsOff(on, these, pieces)
       ? { mode: 'pieces' as const, written: pieces }
       : { mode: 'wide' as const, written: undefined };
   };
@@ -5757,8 +5768,10 @@ function planEdit(plan: Plan, edit: TextChange): void {
       othersTextWithin(plan, from, asked) &&
       atTopLevel(plan, from) &&
       inPrefix(plan, asked);
-    if (keepPrefix) to = asked;
-    else typed += covered.kept;
+    if (keepPrefix) {
+      to = asked;
+      prefixWritten.kept = true;
+    } else typed += covered.kept;
     lead = covered.lead;
     tail = covered.tail;
     if (covered.retype) {

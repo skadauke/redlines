@@ -267,6 +267,37 @@ describe('a range that ends inside a setext underline', () => {
   }
 });
 
+describe('a setext heading over Bo’s substitution, to a quote’s line (#2555’s third review)', () => {
+  // The pieces that keep the quote's `> ` would leave a marker at the start of a paragraph's line
+  // when Ada's deletion is decided alone: they aren't kept, and the deletion is widened or refused.
+  for (const eol of ['\n', '\r\n']) {
+    for (const write of [trackedEdit, fineEdit]) {
+      it(`${write.name}${eol === '\n' ? '' : ', CRLF'}`, () => {
+        const text = file(
+          'Head <!--sub k3x9 old-->new<!--/k3x9--> words\n===\n\n> Quote new line.',
+          {
+            k3x9: 'bo',
+          },
+        ).replaceAll('\n', eol);
+        let changes: TextChange[];
+        try {
+          changes = write(
+            text,
+            { from: text.indexOf('Head'), to: text.indexOf('> Quote'), insert: '' },
+            context(ada, IDS),
+          );
+        } catch (error) {
+          expect(error).toBeInstanceOf(EditError);
+          return;
+        }
+        const after = applyChanges(text, changes);
+        expect(readsOtherMicromark(text, changes)).toBe(false);
+        expectEachDecidedAlone('setext', text, after);
+      });
+    }
+  }
+});
+
 describe('a CRLF range that ends between a line break’s `\\r` and its `\\n`', () => {
   // No caller makes one. The editor's document has LF line breaks only, and the file's CRLF are put
   // back on the way out (`packages/editor/src/line-breaks.ts`). The agents' tools and the command
