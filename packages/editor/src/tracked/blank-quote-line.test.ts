@@ -523,3 +523,92 @@ describe('under an empty item, the guards of the paragraph written in front of t
       expect(newestView(text).text.split('\n'), text).toContain(below);
     });
 });
+
+// The bytes of the paragraph written under an empty item, LF and CRLF, at either end of the blank
+// line (#2526's review, M2), and where the line below is no paragraph's line at the quote's own
+// column, or a second blank line (C1, M1).
+describe('under an empty item, the bytes written', () => {
+  const BO = '<!--ins wq3m-->new<!--/wq3m-->';
+  const INS = '<!--ins d4nj-->';
+  const OPEN: [string, string, string][] = [
+    ['> - ', '>', '> '],
+    ['> -', '>', '> '],
+    ['> - a\n> -', '>', '> '],
+    ['> 1.', '>', '> '],
+    ['> > -', '> >', '> > '],
+  ];
+  const ROWS: [string, string, number, boolean, boolean, string][] = [];
+  for (const [item, blank, pre] of OPEN)
+    for (const end of [false, true]) {
+      const doc = `${item}\n${blank}\n${pre}two ${BO}`;
+      const at = item.split('\n').length;
+      ROWS.push([
+        `\`${item.replaceAll('\n', '⏎')}\``,
+        doc,
+        at,
+        end,
+        true,
+        `${item}\n${blank}\n${pre}${INS}\n${blank}\n${pre}x<!--/d4nj--><!--split thgm-->\n${blank}\n${pre}two ${BO}`,
+      ]);
+      ROWS.push([
+        `\`${item.replaceAll('\n', '⏎')}\``,
+        doc,
+        at,
+        end,
+        false,
+        `${item}\n${blank}\n${pre}x\n${blank}\n${pre}two ${BO}`,
+      ]);
+    }
+  const BDF = '<!--ins bdf2-->new<!--/bdf2-->';
+  // The line below is an item's content, past the quote's column: written as typed, as on the
+  // Epic, and Bo's insertion stays his.
+  for (const [item, at] of [
+    ['> - ', 1],
+    ['> - a\n>   -', 2],
+    ['> - a\n>   - b\n>   -', 3],
+  ] as const) {
+    const doc = `${item}\n>\n>   two ${BDF}`;
+    const name = `\`${item.replaceAll('\n', '⏎')}\` above \`>   two\``;
+    ROWS.push([name, doc, at, true, false, `${item}\n>x\n>   two ${BDF}`]);
+  }
+  ROWS.push([
+    '`> - ` above `>   two`',
+    `> - \n>\n>   two ${BDF}`,
+    1,
+    true,
+    true,
+    `> - \n>${INS}\n>\n>x<!--/d4nj-->\n>   two ${BDF}`,
+  ]);
+  // Refused, as on the Epic: the empty sub-item's line is made only of formatting symbols.
+  ROWS.push([
+    '`> - a⏎>   -` above `>   two` (refused)',
+    `> - a\n>   -\n>\n>   two ${BDF}`,
+    2,
+    true,
+    true,
+    `> - a\n>   -\n>\n>   two ${BDF}`,
+  ]);
+  ROWS.push([
+    '`> - a⏎>   - b⏎>   -` above `>   two`',
+    `> - a\n>   - b\n>   -\n>\n>   two ${BDF}`,
+    3,
+    true,
+    true,
+    `> - a\n>   - b\n>   -<!--sub d4nj \\n>-->\n>x<!--/d4nj-->\n>   two ${BDF}`,
+  ]);
+  // Two blank lines: the paragraph takes the second's place, one blank line on each side.
+  ROWS.push(['`> -` above two blank lines', '> -\n>\n>\n> two', 1, false, false, '> -\n>\n> x\n>\n> two']);
+  for (const [name, doc, at, end, tc, want] of ROWS)
+    for (const nl of ['\n', '\r\n'])
+      it(`${name}, caret at the ${end ? 'end' : 'start'}, Track Changes ${tc ? 'on' : 'off'}${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+        seed = 11;
+        const ledger = `\n\n<!-- redlines\nversion: 1\nmarks:\n  ${doc.includes('bdf2') ? 'bdf2' : 'wq3m'}: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
+        const editor = load((doc + ledger).replaceAll('\n', nl), tc);
+        const line = editor.view.state.doc.line(at + 1);
+        typeAt(editor, end ? line.to : line.from, 'x');
+        const text = editor.getDoc();
+        expect(text.slice(0, text.indexOf(`${nl}${nl}<!-- redlines`)), text).toBe(
+          want.replaceAll('\n', nl),
+        );
+      });
+});

@@ -524,10 +524,21 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   if (theirs || emptyText) {
     const next = start.doc.lines > line.number ? start.doc.line(line.number + 1) : undefined;
     if (spanning !== undefined || !next?.text.startsWith(bare) || (inItem && !emptyText)) return tr;
-    // Only in front of a paragraph's line of the same quote: an item, a nested quote, a fence, a
-    // table, a heading, a rule, an HTML block or indented code below would lose its syntax to the
-    // letter (#2429's review), and the key is written as typed there.
-    const rest = next.text.slice(bare.length);
+    // Under an empty item, over two blank lines of the quote, the paragraph takes the second one's
+    // place, so that one blank line stays on each side of it (#2526's review).
+    let below = next;
+    const blankBelow =
+      emptyText && /^[ \t]*$/.test(next.text.slice(bare.length)) && next.number < start.doc.lines;
+    if (blankBelow) {
+      below = start.doc.line(next.number + 1);
+      if (!below.text.startsWith(bare)) return tr;
+    }
+    // Only in front of a paragraph's line of the same quote, its text at the quote's own column: an
+    // item, a nested quote, a fence, a table, a heading, a rule, an HTML block, indented code, or a
+    // line of an item's content below would lose its syntax or its item to the letter (#2429's and
+    // #2526's reviews), and the key is written as typed there.
+    const rest = below.text.slice(bare.length);
+    if (!/^ ?\S/.test(rest)) return tr;
     if (
       /^[ \t]*(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3}|~{3}|\||#{1,6}(?:[ \t]|$)|<|(?:[-*_][ \t]*){3,}$)/.test(
         rest,
@@ -538,7 +549,7 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     }
     const point = next.from + bare.length;
     return {
-      changes: { from: point, insert: ` ${typed}\n${bare}\n${bare}` },
+      changes: { from: point, insert: ` ${typed}\n${bare}${blankBelow ? '' : `\n${bare}`}` },
       selection: EditorSelection.cursor(point + 1 + typed.length),
       annotations: [...annotationsOf(tr), caretAfterText(next.from, `${bare} ${typed}`)],
       effects: tr.effects,
