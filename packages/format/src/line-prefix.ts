@@ -18,7 +18,7 @@ import { readHtml } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { encodePayload } from './payload.ts';
 import type { EditContext, MarkEntry, Parsed, TextChange } from './types.ts';
-import { newestView } from './views.ts';
+import { newestView, originalView } from './views.ts';
 
 /** What a prefix substitution wrote: the changes, and the id of its mark. */
 export interface PrefixWrite {
@@ -64,6 +64,21 @@ function laterLinesLazy(
   );
 }
 
+/** Whether the write `after` reads (micromark) as the plain write `plain` of `text` in its newest
+ * view, and as `text` in its oldest. A plain write that can't be applied reads as nothing. */
+function readsAsPlain(text: string, after: string, plain: readonly TextChange[]): boolean {
+  let plainly: string;
+  try {
+    plainly = newestView(applyChanges(text, plain)).text;
+  } catch {
+    return false;
+  }
+  return (
+    readHtml(newestView(after).text) === readHtml(plainly) &&
+    readHtml(originalView(after).text) === readHtml(originalView(text).text)
+  );
+}
+
 /**
  * The substitution of `text.slice(from, to)` by `insert` at the start of a line, written in the
  * prefix's form: the opener alone on the line, after the container's marks the line begins with
@@ -71,6 +86,12 @@ function laterLinesLazy(
  * of the container, then the line again with the new text in front of the old. `from` to `to`
  * holds no marker and stays on the line. Null where the line's start isn't a container's marks
  * alone, where the old text is empty or runs past the line, or where the write can't be placed.
+ *
+ * The write stands for a plain one, and reads (micromark, newest) as it does: by default `insert`
+ * at the start of the line and of every later line of its block, which must be lazy (above). A
+ * caller that writes for fewer lines, such as a quote put on one item of a list with items after
+ * it, names its plain write, `plain`, in the offsets of `text`: then the write's newest view reads
+ * as the plain write's, and its oldest view as `text`'s, or it is not written.
  */
 export function linePrefixWrite(
   text: string,
@@ -79,6 +100,7 @@ export function linePrefixWrite(
   to: number,
   insert: string,
   ctx: EditContext,
+  plain?: readonly TextChange[],
 ): PrefixWrite | null {
   const start = text.lastIndexOf('\n', from - 1) + 1;
   const lead = text.slice(start, from);
@@ -105,7 +127,12 @@ export function linePrefixWrite(
     const read = parse(applyChanges(text, changes));
     const mark = read.marks.find((one) => one.id === id);
     if (!mark || mark.segments.length !== 1 || read.warnings.length > 0) return null;
-    if (!laterLinesLazy(text, parsed, from, insert, lead, applyChanges(text, changes))) return null;
+    const after = applyChanges(text, changes);
+    // Named, the plain write is read in both views: newest, as the plain write; oldest, as before.
+    const reads = plain
+      ? readsAsPlain(text, after, plain)
+      : laterLinesLazy(text, parsed, from, insert, lead, after);
+    if (!reads) return null;
     return { changes, id };
   } catch (error) {
     if (error instanceof EditError) return null;

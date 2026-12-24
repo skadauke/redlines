@@ -11,7 +11,12 @@ import { EditError } from './errors.ts';
 import { trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
-import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
+import {
+  expectEveryOrderRead,
+  expectSound as expectSharedSound,
+  expectWidened as expectSharedWidened,
+  readAs,
+} from './oracle.ts';
 import { parse } from './parse.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
 import { readHtml } from './micromark-read.ts';
@@ -19,9 +24,37 @@ import { payloadMarksOf } from './payload-marks.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
 import { scan } from './scan.ts';
 import { fuzzCount, fuzzTimeout, listDocument, randomDocument, seeded } from './random-docs.ts';
-import { ada, bodyOf, context, expectEachLineOldOrNew, file, thread } from './test-helpers.ts';
+import {
+  ada,
+  bodyOf,
+  context,
+  expectEachLineOldOrNew,
+  file,
+  problemsOf,
+  thread,
+} from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
+
+/** The marks of `text` that read as nobody's: their ledger entry is gone (#2598). */
+const entriesLost = (text: string) =>
+  problemsOf(parse(text)).filter((problem) => problem.startsWith('missing-entry'));
+
+/** Sound (the shared oracle), and no mark of the file without its ledger entry, which the oracle
+ * doesn't read yet (#2598). */
+function expectSound(label: string, text: string): void {
+  expectSharedSound(label, text);
+  expect(entriesLost(text), `${label}: every mark keeps its ledger entry`).toEqual([]);
+}
+
+/** Widened (the shared oracle), and no mark loses its ledger entry in the write (#2598). */
+function expectWidened(...args: Parameters<typeof expectSharedWidened>): string {
+  const [label, before] = args;
+  const after = expectSharedWidened(...args);
+  const lost = entriesLost(after).filter((problem) => !entriesLost(before).includes(problem));
+  expect(lost, `${label}: every mark keeps its ledger entry`).toEqual([]);
+  return after;
+}
 
 /** Ids enough for a write that tries several forms (#2423): a level deeper parted around three marks
  * of a paragraph tries its parts as the edits reach, then to the lines' ends, then the unit, and
@@ -821,7 +854,7 @@ describe('a quote level over random documents', () => {
       { qnxz: 'bo', h86d: 'bo' },
       [],
       3,
-      '<!--sub p5q6 1. beta -->\n\n> 1. beta <!--/p5q6--><!--hl qnxz-->café gamma <!--ins h86d-->delta beta<!--/qnxz--> 42 delta<!--/h86d--> x 42.',
+      '<!--sub k3x9 1. beta -->\n\n> 1. beta <!--/k3x9--><!--hl qnxz-->café gamma <!--ins h86d-->delta beta<!--/qnxz--> 42 delta<!--/h86d--> x 42.',
     ],
     [
       'an item with his comment and his insertion',
@@ -829,7 +862,7 @@ describe('a quote level over random documents', () => {
       { hq42: 'bo' },
       thread('qt8m', 'bo'),
       2,
-      '<!--sub p5q6 - alpha delta -->\n\n> - alpha delta <!--/p5q6--><!--cmt qt8m-->alpha<!--/qt8m--> <!--ins hq42-->café delta<!--/hq42--> beta',
+      '<!--sub k3x9 - alpha delta -->\n\n> - alpha delta <!--/k3x9--><!--cmt qt8m-->alpha<!--/qt8m--> <!--ins hq42-->café delta<!--/hq42--> beta',
     ],
     [
       'a heading, his replacement after its #',
@@ -837,7 +870,7 @@ describe('a quote level over random documents', () => {
       { pnkh: 'bo' },
       [],
       3,
-      '<!--sub p5q6 ## gamma -->\n\n> ## gamma <!--/p5q6--><!--sub pnkh beta-->éclair alpha<!--/pnkh-->',
+      '<!--sub k3x9 ## gamma -->\n\n> ## gamma <!--/k3x9--><!--sub pnkh beta-->éclair alpha<!--/pnkh-->',
     ],
     [
       'an item whose later line is in his insertion, lazy',
@@ -845,7 +878,7 @@ describe('a quote level over random documents', () => {
       { mhgr: 'bo' },
       [],
       2,
-      '<!--sub m2b4 - x -->\n\n> - x <!--/m2b4--><!--ins mhgr-->delta\n  éclair<!--/mhgr-->',
+      '<!--sub k3x9 - x -->\n\n> - x <!--/k3x9--><!--ins mhgr-->delta\n  éclair<!--/mhgr-->',
     ],
     [
       'an alert put one level deeper, its later lines lazy',
@@ -853,7 +886,7 @@ describe('a quote level over random documents', () => {
       { zbw5: 'bo' },
       [],
       22,
-      '<!--sub m2b4 > [!note]-->\n\n> > [!note]<!--/m2b4-->\n> 42 café\n> café <!--ins zbw5-->a-b<!--/zbw5--> x',
+      '<!--sub k3x9 > [!note]-->\n\n> > [!note]<!--/k3x9-->\n> 42 café\n> café <!--ins zbw5-->a-b<!--/zbw5--> x',
     ],
   ];
   it.each(PREFIXED)(
@@ -1519,4 +1552,25 @@ describe("a quote level beside another person's insertion and grid tables (#2423
       }
     }
   }
+});
+
+describe("Quote put on beside another person's marks, theirs far from it too (#2289, #2598)", () => {
+  it('writes the line up to his mark, and every mark of his keeps its entry', () => {
+    const doc = file(
+      'Far <!--ins f4rb-->Bo<!--/f4rb-->.\n\n1. beta <!--hl qnxz-->café<!--/qnxz-->\n\nTail<!--del t4kb gone-->.',
+      { f4rb: 'bo', qnxz: 'bo', t4kb: 'bo' },
+    );
+    const at = doc.indexOf('beta');
+    const written = applyChanges(
+      doc,
+      trackedFormat(doc, { from: at, to: at }, ON, context(ada, ['k3x9', 'm2b4'])).changes,
+    );
+    expect(bodyOf(written)).toBe(
+      'Far <!--ins f4rb-->Bo<!--/f4rb-->.\n\n<!--sub k3x9 1. beta -->\n\n> 1. beta <!--/k3x9--><!--hl qnxz-->café<!--/qnxz-->\n\nTail<!--del t4kb gone-->.',
+    );
+    for (const id of ['f4rb', 'qnxz', 't4kb']) {
+      expect(parse(written).marks.find((mark) => mark.id === id)?.entry.by, id).toBe('bo');
+    }
+    expectSound('far', written);
+  });
 });

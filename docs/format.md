@@ -2127,11 +2127,13 @@ closer. Their mark follows the closer, live:
   line as it was) and leaves their mark untouched.
 - The block's later lines are left as they are: lazy lines of the quote, a paragraph's continuation
   lines or an item's indented lines. So the newest view's bytes differ from what Quote writes with
-  Track Changes off (no `>` on those lines) while it reads the same. The form is used only where
-  every later line of the block is such a lazy line, which the writer checks: the file it writes
-  must read as the change's plain write would. Where a later line wouldn't (a second item, a fence,
-  a heading, a line in a marker), it isn't used, and the change is written another way or asked
-  about (§2.6).
+  Track Changes off (no `>` on those lines) while it reads the same. The writer checks that it reads
+  as the plain write it stands for: by default the insert on every later line of the block, each
+  lazy; a caller that writes for fewer lines names them (a quote put on one item, the next item
+  left as it is). Its newest view must read as that plain write, and its oldest view as the file
+  before. Where it wouldn't (a later line of the block that is a fence, a heading or a line in a
+  marker; the next item, where the plain write takes it in too), it isn't used, and the change is
+  written another way or asked about (§2.6).
 - The form isn't used where the line's start is anything but a container's prefix (a substitution
   there would start mid-line), or where it would leave a marker at a line's start (`- ` alone in
   front of a word makes the item read otherwise). It is kept only where the file reads as its newest
