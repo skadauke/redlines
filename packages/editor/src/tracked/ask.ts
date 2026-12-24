@@ -329,6 +329,8 @@ export function askUntrackedEdit(
   view: EditorView,
   edit: {
     title: string;
+    /** Said under the title, before the line every such question has. */
+    detail?: string;
     changes: readonly { from: number; to: number; insert: string }[];
     userEvent: string;
     annotations: readonly Annotation<unknown>[];
@@ -354,7 +356,10 @@ export function askUntrackedEdit(
   view.dispatch({
     effects: heldEditEffect.of({
       reason: 'untrackable',
-      words: { title: edit.title },
+      words: {
+        title: edit.title,
+        ...(edit.detail ? { detail: `${edit.detail} ${UNTRACKED_DETAILS.untrackable}` } : {}),
+      },
       doc: state.doc,
       changes,
       selection: undefined,
