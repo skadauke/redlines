@@ -86,7 +86,7 @@ import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.t
 import { blockDrag } from './drag.ts';
 import { blockHandle } from './handle.ts';
 import { moveBlocks } from './move.ts';
-import { planTab } from './tab.ts';
+import { planTab, quoteTabAt } from './tab.ts';
 import { picturesOn } from '../picture-line.ts';
 import { quartoCalloutBoxes } from '../preview/quarto-callout.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
@@ -1332,14 +1332,17 @@ const deleteKey = blockKey((view) => {
 const TAB_DOES_NOTHING = new Set(['paragraph', 'heading', 'rule', 'definition']);
 
 /**
- * Tab and Shift-Tab: in a list item the item moves (`planTab`); in a paragraph, a heading or a
- * quote nothing does, and the focus stays in the document, as in a word processor, with Escape and
+ * Tab and Shift-Tab: in a list item the item moves (`planTab`); in a quote's own block (and a
+ * selection from a quoted list's first item) they are the quote's level, which the formatting plugin
+ * changes (`quoteTabAt`, #2388); in a paragraph or a heading nothing does, and the focus stays in the document, as in a word processor, with Escape and
  * then Tab (CodeMirror's `tabFocusMode`, which keydown handles before any key) or ⇧⌥M to leave.
  * The blocks that give Tab a meaning of their own (code, tables, front matter) decline here.
  */
 const tabKey = (outdent: boolean): Command => {
   const key = blockKey((view) => {
     if (view.state.selection.ranges.length > 1) return false;
+    // A quote's level is the formatting plugin's to change (#2388), with Indent and Outdent.
+    if (quoteTabAt(view.state, outdent) !== null) return false;
     // Tab in an item of an HTML list (that has an exact twin) converts the list first (#690), and
     // only when there is an item above to go under (or, for Shift-Tab, a level to leave).
     if (htmlListMoves(view.state, outdent) && convertTwin(view) !== true) return true;

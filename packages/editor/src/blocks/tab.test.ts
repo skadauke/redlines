@@ -454,11 +454,12 @@ describe('Tab elsewhere', () => {
         on: { file: '## One two' },
       },
       {
-        name: 'in a quote: nothing',
+        // Tab in a quote's paragraph takes it a level deeper (#2388, quote-levels.test.ts).
+        name: 'in a quote: a level deeper',
         doc: '> One tw‸o',
         keys: ['Tab'],
-        off: { file: '> One two' },
-        on: { file: '> One two' },
+        off: { file: '> > One two' },
+        on: { newest: '> > One two', original: '> One two' },
       },
     ]),
   );

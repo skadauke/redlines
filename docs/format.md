@@ -1303,6 +1303,31 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   above as a heading (`> a⏎===`): its first mark is escaped (`\===`), and it stays text. The type
   line of an alert (`> [!NOTE]`) is its quote's syntax and goes with it, where the alert is at the
   top level and its first block is among the blocks.
+- *Deeper* (Tab in a quote, and Indent there, #2388). The quote is the innermost one that holds
+  all of the range, and the blocks are its own that the range touches (of a list at either end, its
+  items). Each of their lines gets one more `>` and a space after what the quote and its containers
+  take of it (`> a` is `> > a`, `- > a` is `- > > a`), `>` alone on a blank line of theirs
+  (`>` is `> >`); a tab that indents a line is written as the spaces it stands for, but in fenced
+  code, and one right after a `>` stood for the quote's optional space first, so it is that space
+  and the rest (`>⇥⇥x`, indented code, is `> >` and seven spaces: `x` stays two columns into its
+  code). The type line of an alert (`> [!NOTE]`) stays at its level, and the alert's text goes
+  deeper under it: a quote in the alert, not a nested alert, which would be text. A lazy line stays as it is: it goes on the paragraph it went on. A blank line of the quote is
+  written between the blocks and a line of the quote with text right before or after them, which
+  would otherwise go on the deeper quote's paragraph or start in it. Nothing is written where six
+  quotes hold the blocks already: the levels the theme draws. Shallower is *Off*, above. Tracked,
+  it is a replacement where no change of kind can say it, below: of the blocks alone, its opener on
+  a line of the quote of its own above them (§3.3, `> <!--sub k3x9 Two.-->⏎>⏎> > Two.<!--/k3x9-->`).
+  Neither it nor *Off*, tracked, ever writes a replacement that holds a pending mark (#2423). Where
+  the blocks hold one, the replacement is parted around it: it ends before the mark and opens again
+  after it, the mark left where it stands and live, and each part's old and new text are the lines'
+  text on its side of the mark, the line breaks inside a paragraph held in the one replacement, with
+  no split, since they are no block break and the old text has them (`> <!--sub p5q6 Cotton
+  wicks\n> burn -->⏎>⏎> > Cotton wicks⏎> > burn <!--/p5q6--><!--ins m2bd-->slow<!--/m2bd--> today.`,
+  Bo's insertion after Ada's change).
+  Where no parting reads right (a mark across the lines' starts, a list's line before the blocks),
+  the write of the unit that leaves another person's marks out is taken (§3.12), and where none is
+  either, the person is asked whether to make the change without tracking, the question naming
+  whose pending change it can't keep apart.
 - *In a table's cell* Quote takes the table: a table is one of the blocks a quote holds, so the
   command is never grayed there.
 - *On an empty line* (as Return leaves one) it writes the quote's `> ` there, as typing it does

@@ -1149,3 +1149,63 @@ export function failsFirstWithout(
   }
   return false;
 }
+
+/**
+ * Each new mark of a write (in `after`, not in `before`; no comment), decided alone, accepted and
+ * rejected, then the rest of the new marks in every order of decisions: every line of the newest
+ * view reads as that line's old text (the newest view of `before`) or its new text (the newest view
+ * of `after` with every new mark accepted), never a third. A split that the writer put inside a
+ * paragraph and that is rejected alone joins two lines' words, which neither version has: every
+ * order of all the marks together can read alike while such a line is wrong (#2423's round 2).
+ * Lines of quote marks and white space alone are not compared.
+ */
+export function expectEachLineOldOrNew(label: string, before: string, after: string): void {
+  const known = new Set(parse(before).marks.map((mark) => mark.id));
+  const fresh = parse(after)
+    .marks.filter((mark) => !known.has(mark.id) && mark.kind !== 'cmt')
+    .map((mark) => mark.id);
+  if (fresh.length === 0) return;
+  const linesOf = (file: string) =>
+    newestView(file)
+      .text.replace(/\r\n/g, '\n')
+      .split('\n')
+      .filter((line) => !/^[\s>]*$/.test(line))
+      .map((line) => line.trimEnd());
+  let accepted = after;
+  for (const id of fresh) accepted = decidedAlone(accepted, id, accept);
+  const allowed = new Set([...linesOf(before), ...linesOf(accepted)]);
+  const orders = (ids: string[]): string[][] =>
+    ids.length <= 1
+      ? [ids]
+      : ids.flatMap((id, i) =>
+          orders([...ids.slice(0, i), ...ids.slice(i + 1)]).map((rest) => [id, ...rest]),
+        );
+  for (const first of fresh) {
+    for (const decide of [accept, reject]) {
+      const one = decidedAlone(after, first, decide);
+      const rest = fresh.filter((id) => id !== first);
+      // (Every order for a few marks; past four, the marks in turn.)
+      const sequences = rest.length <= 3 ? orders(rest) : [rest];
+      for (const sequence of sequences) {
+        for (let mask = 0; mask < 1 << sequence.length; mask++) {
+          let text = one;
+          sequence.forEach((id, i) => {
+            text = decidedAlone(text, id, mask & (1 << i) ? accept : reject);
+          });
+          for (const line of linesOf(text)) {
+            expect(
+              allowed.has(line),
+              `${label}: ${first} ${decide === accept ? 'accepted' : 'rejected'} alone, then ${sequence.join(' ')} (${mask}): the line ${JSON.stringify(line)} is neither old nor new`,
+            ).toBe(true);
+          }
+        }
+      }
+    }
+  }
+}
+
+/** `text` with mark `id` decided, where it is still a mark of it. */
+function decidedAlone(text: string, id: string, decide: typeof accept): string {
+  if (!parse(text).marks.some((mark) => mark.id === id)) return text;
+  return applyChanges(text, decide(text, id));
+}

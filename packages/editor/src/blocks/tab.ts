@@ -8,6 +8,8 @@
 // `planTab` decides by the block at the caret and returns null where it isn't in a list item, so
 // that the keys of other kinds of block (code, tables) can be tried beside it.
 
+import { syntaxTree } from '@codemirror/language';
+import type { SyntaxNode } from '@lezer/common';
 import { type ChangeSpec, EditorSelection, type EditorState } from '@codemirror/state';
 import {
   accept,
@@ -26,6 +28,7 @@ import { type Item, itemsAround, type KeyEdit, nothing } from './edits.ts';
 import { openBlock, recordField } from './open.ts';
 import { readsWorse } from './read-check.ts';
 import { type Block, blockAt } from './structure.ts';
+import { takesCodeKeys } from './code.ts';
 import { pushAll } from '../many.ts';
 
 /** The innermost list item that a paragraph block is in, with the text position that stands for it. */
@@ -553,6 +556,72 @@ function closeBlankAbove(
   if (!own) return null;
   const gone = { from: blank.from, to: doc.line(line.number).from, insert: '' };
   return [gone, ...changes].sort((a, b) => a.from - b.from);
+}
+
+/** The most quotes a block is held by that Tab makes a deeper one for (the format's `QUOTE_LEVELS`). */
+const QUOTE_LEVELS = 6;
+export const QUOTE_DEEPEST = 'A quote holds six levels at most.';
+
+/** Why Tab can't change the level on an alert's type line: a nested alert is no alert (#2423). */
+export const QUOTE_ALERT_TYPE =
+  "An alert's type line stays at its level: put the caret in the alert's text to quote it deeper.";
+
+/** An alert's type line, `[!NOTE]`, after the quote's markers. */
+const ALERT_TYPE = /^[ \t]*(?:>[ \t]?)+[ \t]*\[![A-Za-z]+\][ \t]*$/;
+
+/**
+ * Where Tab and Shift-Tab (and Indent and Outdent) change a quote's level (#2388), the level they
+ * change: `deeper` (a quote one level deeper, inside the innermost quote), `shallower` (the innermost
+ * quote taken off, as Quote does: at the first level the quote goes), `deepest` (six quotes hold the
+ * blocks already: Tab says so), `alert-type` (on an alert's type line, which a deeper level would
+ * make text: Tab says so), or null where they are a list's, a code block's, a table's or nothing's.
+ * They are the quote's where the selection starts in a block that a quote holds directly (a
+ * paragraph, a heading), and one quote holds its end too (#2423). In a list item they are the
+ * list's, as outside a quote: the item moves a list level, and the quote's level stays. From the
+ * menu (`menu`), Indent and Outdent are the quote's also where the selection holds the whole of a
+ * list that a quote holds directly.
+ */
+export function quoteTabAt(
+  state: EditorState,
+  outdent: boolean,
+  menu = false,
+): 'deeper' | 'shallower' | 'deepest' | 'alert-type' | null {
+  const { selection } = state;
+  if (selection.ranges.length > 1) return null;
+  const { from, to, empty } = selection.main;
+  const block = blockAt(state, from);
+  if (!block) return null;
+  // Code, math, HTML and tables take Tab as their own, or not at all, as outside a quote.
+  if (takesCodeKeys(block) || block.kind === 'table') return null;
+  const inner = block.containers.at(-1);
+  const quotes = block.containers.filter((container) => container.kind === 'quote').length;
+  let held = inner?.kind === 'quote';
+  if (!held && menu && !empty && inner?.kind === 'item') held = wholeListInQuote(state, from, to);
+  if (!held) return null;
+  // One quote holds the selection's end too: else nothing would change.
+  let quote: SyntaxNode | null = syntaxTree(state).resolveInner(from, 1);
+  while (quote && quote.name !== 'Blockquote') quote = quote.parent;
+  if (!quote || to > quote.to) return null;
+  if (!outdent && ALERT_TYPE.test(state.doc.lineAt(from).text)) return 'alert-type';
+  if (outdent) return 'shallower';
+  return quotes >= QUOTE_LEVELS ? 'deepest' : 'deeper';
+}
+
+/** Whether `from`–`to` holds all of a list that a quote holds directly, from its first item's marker
+ * or text to its last line. */
+function wholeListInQuote(state: EditorState, from: number, to: number): boolean {
+  let list: SyntaxNode | null = syntaxTree(state).resolveInner(from, 1);
+  while (list && list.name !== 'BulletList' && list.name !== 'OrderedList') list = list.parent;
+  if (!list || list.parent?.name !== 'Blockquote') return false;
+  const first = list.firstChild;
+  const text = first?.getChild('ListMark')?.to ?? list.from;
+  // The list's end is its last line with text: the node goes on over the quote's blank `>` line
+  // after it, where a paragraph of the quote follows (#2423's round 2).
+  let last = state.doc.lineAt(list.to);
+  while (last.from > list.from && /^[\s>]*$/.test(last.text))
+    last = state.doc.line(last.number - 1);
+  const end = Math.min(last.to, list.to);
+  return from <= text + 1 && to >= end;
 }
 
 /**
