@@ -2895,7 +2895,11 @@ syntax Markdown needs, and never shows them.
   typed in front of them, or in front of the line's `>`, goes in front of the line's text, as the
   line reads, so that the line keeps its spaces. Typed in front of them it would make them text
   after it, a change of the whole paragraph, which takes another person's change in the paragraph
-  into yours.
+  into yours. The one exception is the line that Shift-Return has just made: the
+  space it carried down with the rest of the line is text, not indentation, and a letter typed in
+  front of it goes where the caret is (#2559). It belongs to the key, not to the line: any other
+  edit, Undo, Redo, or the caret leaving the line ends it, and any other line under a hard break
+  steps past its indentation as above.
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or

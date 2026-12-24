@@ -27,9 +27,10 @@ import {
   EditorSelection,
   EditorState,
   Prec,
+  StateField,
+  Transaction,
   type Annotation,
   type Line,
-  type Transaction,
 } from '@codemirror/state';
 import {
   authorFacet,
@@ -466,11 +467,10 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   const blankLine = !/\S/.test(line.text.slice(marks.length));
   // A paragraph's line may start with spaces after the marks, which the view hides too: its text
   // starts past them.
-  // But on a line that a hard break ends the line above of, the spaces are text that Shift-Return
-  // carried down with the rest of the line, not indentation: the text starts right after the marks
-  // (#2559, as #2534 has it after an item's marker).
-  const carried =
-    !blankLine && line.number > 1 && HARD_BREAK_END.test(start.doc.line(line.number - 1).text);
+  // But on the line that Shift-Return just made, the spaces it carried down with the rest of the
+  // line are text, not indentation: the text starts right after the marks (#2559, as #2534 has it
+  // after an item's marker). Any other line under a hard break steps past its indentation.
+  const carried = !blankLine && carriedAt(start, line, main.head);
   const spaces = carried ? 0 : /^[ \t]*/.exec(line.text.slice(marks.length))![0].length;
   const text = line.from + (item ? lead.length : marks.length + (blankLine ? 0 : spaces));
   // In front of the marks, or in front of an item's marker (`> ‸- item`). On a blank line between
@@ -616,9 +616,43 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   };
 });
 
-/** The end of a line that ends in a hard break (`\`, two spaces, or a pending line break), with
- * any closers after it. */
-const HARD_BREAK_END = /(?:\\| {2}|<!--split [a-z0-9]+-->)(?:<!--\/[a-z0-9]+-->)*$/;
+/**
+ * The white space that Shift-Return just carried down to the start of the line it made, with the
+ * rest of the line (`one ‸ two` → `one\⏎‸ two`): text of the line, not indentation, so that a letter
+ * typed in front of it goes where the caret is (#2559, #2475's review). It belongs to the key, not
+ * to the line's shape: a line under a hard break may have indentation of its own, and a quoted
+ * item's lines always have the item's. It is cleared by any other edit of the person's (typing,
+ * Undo, Redo), by an edit from elsewhere that touches it, and by a caret that leaves the line; a
+ * file opened again starts without it.
+ */
+export const carriedField = StateField.define<{ from: number; to: number } | null>({
+  create: () => null,
+  update(value, tr) {
+    if (tr.docChanged && tr.isUserEvent('input.break.line')) {
+      const { main } = tr.state.selection;
+      if (!main.empty) return null;
+      const line = tr.state.doc.lineAt(main.head);
+      const white = /^[ \t]*/.exec(tr.state.sliceDoc(main.head, line.to))![0].length;
+      return white > 0 ? { from: main.head, to: main.head + white } : null;
+    }
+    if (!value) return null;
+    if (tr.docChanged) {
+      if (tr.annotation(Transaction.userEvent) !== undefined) return null;
+      if (tr.changes.touchesRange(value.from, value.to)) return null;
+      value = { from: tr.changes.mapPos(value.from), to: tr.changes.mapPos(value.to) };
+    }
+    const { main } = tr.state.selection;
+    const line = tr.state.doc.lineAt(value.from);
+    return main.head >= line.from && main.head <= line.to ? value : null;
+  },
+});
+
+/** Whether `line` is the one that Shift-Return just made, and `at` in the white space it carried
+ * down (`carriedField`). */
+function carriedAt(state: EditorState, line: Line, at: number): boolean {
+  const carried = state.field(carriedField, false);
+  return !!carried && carried.from >= line.from && carried.from <= line.to && at <= carried.to;
+}
 
 /** Where the text of `line` starts when it is a paragraph's line after its first, past its quote
  * marks and its indentation, which are no syntax of its own; null on any other line. */
@@ -666,10 +700,10 @@ const pastIndent = EditorState.transactionFilter.of((tr) => {
   const marks = /^(?: {0,3}>[ \t]?)*/.exec(line.text)![0].length;
   const white = /^[ \t]*/.exec(line.text.slice(marks))![0].length;
   if (main.head < line.from + marks || main.head >= line.from + marks + white) return tr;
-  // On a line that a hard break ends the line above of, the white space after the caret is text the
-  // break carried down (Shift-Return in the middle of a line), not indentation: the letter goes
+  // On the line that Shift-Return just made, the white space after the caret is text the key
+  // carried down (`carriedField`), not indentation: the letter goes
   // where the caret is (#2475's review, as #2534 in a quote).
-  if (line.number > 1 && HARD_BREAK_END.test(start.doc.line(line.number - 1).text)) return tr;
+  if (carriedAt(start, line, main.head)) return tr;
   const text = continuationText(start, line);
   if (text === null || main.head >= text) return tr;
   return {
@@ -696,6 +730,7 @@ function markAcross(marks: readonly MarkRange[], line: Line): number | undefined
 
 /** Typed syntax that needs more than typing. Below the tracked layer's filter, which runs after. */
 export const typedSyntax = Prec.low([
+  carriedField,
   intoQuote,
   pastIndent,
   closeFence,
