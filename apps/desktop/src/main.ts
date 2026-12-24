@@ -1850,7 +1850,7 @@ const sidebar = createSidebar(app, {
     drop: (at, path) => {
       imageDragEnd();
       if (insidePage(at)) {
-        dropProjectImage(editor.view, at.y, path);
+        dropProjectImage(editor.view, at.y, path, at.x);
         editor.view.focus();
       } else leaveProjectImage(editor.view);
     },

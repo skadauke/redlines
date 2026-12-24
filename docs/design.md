@@ -2371,7 +2371,9 @@ Export as PDF are built.
   browser, is left to the HTML.
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
   the same gap as a dropped file, in the list item under the pointer or between blocks, with the
-  same drop line. It is the project's own file, so it is
+  same drop line. In Plain, the source, it goes in as text at the text under the pointer, or at the
+  caret off the text, with no drop line, as a file dropped from Finder does there (#2193); with Track
+  Changes on, Plain takes no such drag. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
   insertion with Track Changes on, and is refused where an image may not go (in code, say). A
   picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop
