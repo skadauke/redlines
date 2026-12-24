@@ -2507,13 +2507,7 @@ function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditCont
       (cause) =>
         cause instanceof EditError && cause.message === BOX_IN_HEADING
           ? boxOverHeading(text, range, op, recorded.replay, cause)
-          : keepingOthers(
-              text,
-              range,
-              op,
-              widenedCellFormat(text, [range], op, recorded.replay(), cause),
-              ctx,
-            ),
+          : keepingOthers(text, range, op, recorded.replay, cause, ctx),
     );
   }
 }
@@ -2539,9 +2533,12 @@ function keepingOthers(
   text: string,
   range: Range,
   op: FormatOp,
-  done: TrackedEdits,
+  replay: () => EditContext,
+  cause: unknown,
   ctx: EditContext,
 ): TrackedEdits {
+  const heard = widenedSoFar();
+  const done = widenedCellFormat(text, [range], op, replay(), cause);
   if (!codeBesideSource(text, range, op)) return done;
   if (done.markIds.length === 0 || !takesInOthers(text, done.changes, ctx.author.handle))
     return done;
@@ -2550,6 +2547,8 @@ function keepingOthers(
     (mark) => mark.kind === 'sub' && done.markIds.includes(mark.id),
   );
   if (!replaced) return done;
+  // Not written: the replacement's notice is not told.
+  forgetWidenings(heard);
   throw new EditError(TAKES_IN, 'no-legal-placement');
 }
 

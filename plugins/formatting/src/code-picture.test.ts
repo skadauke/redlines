@@ -98,3 +98,44 @@ describe('Code on a picture or a link (#2083)', () => {
     }
   }
 });
+
+// Track Changes on, Code beside a link in a paragraph with Bo's pending insertion (#2322's review):
+// no replacement takes his insertion in. The editor asks to make it without tracking, tells no
+// replacement, and Make Edit writes the code with his insertion kept.
+describe("Code beside a link and Bo's insertion, Track Changes on (#2322)", () => {
+  const LEDGER =
+    '\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b2b2: {by: bo, at: 2026-10-31T09:00Z}\n-->\n';
+  it('asks, tells no replacement, and keeps his insertion', async () => {
+    const doc = 'Bo <!--ins b2b2-->his<!--/b2b2--> and [a](u) y.' + LEDGER;
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const notices: string[] = [];
+    const asked: string[] = [];
+    const editor = createEditor(parent, {
+      doc,
+      author: ada,
+      tracking: true,
+      onNotice: (message) => notices.push(message),
+      askUntracked: {
+        ask: (reason, words) => {
+          asked.push(`${reason}: ${words.title}`);
+          return Promise.resolve('make');
+        },
+        skip: () => false,
+      },
+    });
+    open.push({
+      editor,
+      remove: createFormatting(editor, { author: ada, notice: (m) => notices.push(m) }),
+    });
+    const from = doc.indexOf('and [a');
+    editor.view.dispatch({ selection: { anchor: from, head: from + 'and [a'.length } });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    editor.commands.run('format.code');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/^untrackable: /);
+    expect(notices).toEqual([]);
+    expect(editor.getDoc()).toContain('Bo <!--ins b2b2-->his<!--/b2b2--> `and` [`a`](u) y.');
+  });
+});
