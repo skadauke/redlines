@@ -12,7 +12,7 @@ import type { FormatOp } from './formatting.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { parse } from './parse.ts';
 import { THEIRS_FIRST } from './takes-in.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, file, problemsOf } from './test-helpers.ts';
 
 const IDS = ['zbb9', 'zcb9', 'zdb9', 'zfb9', 'zgb9', 'zhb9', 'zjb9', 'zkb9', 'zmb9', 'znb9'];
 
@@ -69,8 +69,27 @@ describe('an inline format on whole cells beside another person’s change (#252
             .filter((mark) => done.markIds.includes(mark.id))
             .every((m) => m.kind === 'fmt'),
         ).toBe(true);
+        // No ledger entry of his is lost (#2598).
+        expect(problemsOf(read)).toEqual(problemsOf(parse(text)));
         expectEveryOrderRead(what, written);
       });
+
+  // His marks far from the table, in a paragraph before it and one after it: their entries stay
+  // (#2598).
+  for (const [name, op] of FORMATS)
+    it(`${name}, his insertion in a cell and his marks far from the table: their entries stay`, () => {
+      const text = file(
+        'Alpha <!--ins k3x9-->new<!--/k3x9--> one.\n\n| a | b |\n| - | - |\n| x <!--ins cq29-->q<!--/cq29--> and | c d |\n\nOmega <!--del m7w2 old--> two.',
+        { k3x9: 'bo', cq29: 'bo', m7w2: 'bo' },
+      );
+      const done = trackedFormatRanges(text, cells(text, 4), op, context(ada, IDS));
+      const written = applyChanges(text, done.changes);
+      const read = parse(written);
+      for (const id of ['k3x9', 'cq29', 'm7w2'])
+        expect(read.marks.find((mark) => mark.id === id)?.entry.by).toBe('bo');
+      expect(problemsOf(read)).toEqual(problemsOf(parse(text)));
+      expectEveryOrderRead('far', written);
+    }, 60_000);
 
   // Each cell's own format here is sound by the oracle: only the bound asks (#2589).
   it('across two rows, where the table’s every order is more than is read: asked', () => {
