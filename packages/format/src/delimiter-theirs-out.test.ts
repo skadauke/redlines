@@ -56,7 +56,7 @@ describe('a delimiter typed on the blank line after their insertions (#2087)', (
 
   for (const n of [2, 4, 10]) {
     for (const comment of [false, true]) {
-      for (const key of ['*', '_', '~', '**', '_a_']) {
+      for (const key of ['*', '_', '~', '**']) {
         it(`${JSON.stringify(key)} after ${n} insertions${comment ? ', with a comment' : ''}`, () => {
           const text = doc(n, comment);
           const after = typed(text, key);

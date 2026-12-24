@@ -211,7 +211,7 @@ function keptOutIn(
     // An emphasis delimiter that no form may write next to a marker (format §3.1, rule 5) is
     // written as a letter would be, and put back: kept only where every order reads alike, below.
     const stand = standIn(edit.insert);
-    if (stand) {
+    if (stand && !emphasisNear(text, edit.from)) {
       tries.push(() => stand.back(write(text, [{ ...edit, insert: stand.insert }], again())));
     }
   }
@@ -281,14 +281,36 @@ function keepsTheirsOutPlain(text: string, changes: readonly TextChange[]): bool
 }
 
 /**
- * `insert` with each emphasis delimiter (`*`, `_`, `~`) a letter, and `back`, which puts the
+ * Whether a delimiter, or anything that could start a code span, stands in the blocks around `at`:
+ * from the block before the one `at` is in to the block after it, markers and payloads included.
+ * Where none does, a delimiter written beside a marker there has nothing to pair with in any order
+ * of deciding, which the orders read near the edit don't see when a split's break parts them (#2087).
+ */
+function emphasisNear(text: string, at: number): boolean {
+  const end = parse(text).ledgerRange?.from ?? text.length;
+  let from = at;
+  for (let n = 0; n < 2 && from > 0; n++) {
+    const found = text.lastIndexOf('\n\n', from - 1);
+    from = found === -1 ? 0 : found;
+  }
+  let to = at;
+  for (let n = 0; n < 2 && to < end; n++) {
+    const found = text.indexOf('\n\n', to + 1);
+    to = found === -1 || found > end ? end : found;
+  }
+  return /[*_~`]/.test(text.slice(from, to));
+}
+
+/**
+ * `insert`, one run of one emphasis delimiter (`*`, `_`, `~`), as letters, and `back`, which puts the
  * delimiters back in a write of it: where its text stands once outside the markers of the write,
  * else undefined. Undefined where `insert` holds no delimiter, or the letter.
  */
 function standIn(
   insert: string,
 ): { insert: string; back: (done: TrackedEdits) => TrackedEdits | undefined } | undefined {
-  if (!/[*_~]/.test(insert) || insert.includes('q')) return undefined;
+  // One run of one delimiter alone: two runs, or text with them, could pair with each other.
+  if (!/^(?:\*+|_+|~+)$/.test(insert)) return undefined;
   const stood = insert.replace(/[*_~]/g, 'q');
   const back = (done: TrackedEdits): TrackedEdits | undefined => {
     const found: [number, number][] = [];
