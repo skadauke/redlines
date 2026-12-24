@@ -2556,7 +2556,14 @@ syntax Markdown needs, and never shows them.
   list (format §3.12), so where another person has a pending change in the list, Return there writes
   as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
   which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
-  before #2070, which with Track Changes on asks to be made without tracking (#2222).
+  before #2070, which with Track Changes on asks to be made without tracking (#2222). Right above
+  a line that starts an HTML block (a person's comment, a block tag of CommonMark's; not a marker
+  of a pending change, nor the ledger), the empty paragraph that Return opens at the end of a
+  block's text (a quote's, a paragraph's, a heading's, an item's, after a closing fence) gets no
+  blank line under it: that line ends the paragraph typed in it, so the text typed is one insertion
+  after the block's text, and another person's pending change in the block stays out of it. With
+  Track Changes on, the empty paragraph is held open there as everywhere, until a letter is typed
+  in it (#2417).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2665,6 +2672,15 @@ syntax Markdown needs, and never shows them.
   start of the lower row, in front of the struck character (Redlines) or the text after it (Simple
   and Clean), and the browser's is made clear while it does. It does so only when the caret asks
   for the lower side (Backspace, or a click on that side).
+- **The caret rests past a quote's marks and an item's marker.** The view hides them, so the
+  layout puts ↑, ↓, Home and a click on such a line at its first column, in front of them, where a
+  letter would be written outside the quote, or as a replacement of the item that takes in another
+  person's change in it. On the empty line Return opened and on a block's first line the caret goes
+  past them to where the text starts, and ← from the text's start goes on to the end of the text
+  above, past blank lines, as it does elsewhere (on the document's first line it stays). The word
+  move, ⌥← on the Mac and Ctrl+← elsewhere, crosses there too. A heading's `#`s are no such syntax,
+  Plain shows the marks and takes the caret where it is put, and a line without them is left as it
+  is (#2309).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. The text reads
