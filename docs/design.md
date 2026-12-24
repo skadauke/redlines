@@ -384,7 +384,8 @@ The window, on the desktop:
   over the same selection made by hand writes. ⇧⌘A selects the whole document at once. Edit ›
   Select More (⌘A) and Select All (⇧⌘A) are the app's own items, and both are in the command
   palette; in a text field (a comment box, a reply box, the find bar, a field of Preferences)
-  either selects the field's text and keeps the focus there. In a
+  either selects the field's text and keeps the focus there; with a button, a checkbox, a radio
+  button or a list in front, outside the document, neither does anything (#2193). In a
   Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
 - **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
@@ -559,8 +560,11 @@ The window, on the desktop:
   line of six short buttons H1 to H6 (each one's hint gives its name and key), Quote, Bulleted List,
   Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
   list of that kind, or turn the selected items into another kind, with Track Changes on and off,
-  as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
-  run. A conversion the block commands can't make (in a table cell; in Plain every command of the palette but Edit is grayed, §5.3) is
+  as the menu bar's Paragraph menu does (an item turned into another kind gets that kind's own
+  marker, `- `, `1. ` or `- [ ] `, by design: a `* ` bullet comes back as `- `, and `10.` as `1.`,
+  and the lines under it keep their place under its text, format §2.6, #2477); Check Item, Indent
+  and Outdent show only where they can run. A conversion the block commands can't make (in a table
+  cell; in Plain every command of the palette but Edit is grayed, §5.3) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
@@ -1144,6 +1148,21 @@ steps over it, a click selects it, a deletion over it takes all of it (written w
 deletion), and a copy holds all of it, since a copy reads the document. There is no way yet to see
 it in parts. A `data:` URI of an image in `![](…)` or `<img src>` is drawn as the image.
 
+**Quotes and lists nested past 100 on a long line (every view).** On a line longer than 4,096
+characters, the parse holds at most 100 quotes and lists open at once (a list and its item count as
+two, and a list that would open at the 100th place is held too; `nesting.ts`, #2258). Past that, the
+rest of the line is a paragraph in the deepest one, its `>`, `-` or `1.` drawn as typed, and a line
+after it that would continue it lazily is read on its own. No document a person writes comes near
+it: it is there for a line of `> > > …` or `1. 1. 1. …` a megabyte long, which otherwise takes the
+parse gigabytes or minutes, and now parses in about a tenth of a second. A shorter line nests as
+deep as it says. The bound is on what is drawn, never on what a key writes: on a line it cut, no
+key and no command plans a write from the tree. Typing and deleting in the line's text go through,
+and the format reads them with the whole line. Return, Backspace or Delete across the line's markers
+or its line break, Tab and Shift-Tab, a paste of lines, and the list and quote commands write
+nothing, and say so: the line nests its quotes and lists too deeply to change them there, and Plain
+edits all of it. The bound reads the text alone, and the file is unchanged: it opens, and saves,
+byte for byte.
+
 Redlines remembers its look, the one a click on a change bar or the Simple Look switch chose last,
 the full markup at first.
 A document that has redlines (pending changes, highlights or comment threads) opens in the view it
@@ -1320,6 +1339,39 @@ mode has no counterpart in the desktop app.
     a space where its line breaks were. Preferences › Editor › Show line break marks (¶) shows a
     small ¶ at the break in its author's color (two breaks in a row read "¶¶"), and a struck ¶ for
     each line break deleted.
+- **A block moves by its handle, a selection or the keys** (#623, #2355). While the pointer is over
+  a block, the six-dot handle that a table and a picture have stands beside its first line, in the
+  margin left of the change bars, at their size (it follows the text, within their limits): a
+  paragraph's, a code block's, an item's (with what is nested in it, and a nested item alone), a
+  quote's, which takes the whole quote, and a heading's, which takes its section, the heading and
+  what is under it up to the next heading of its rank or higher. A click selects the block (⇧-click
+  adds it to the selection), and a drag moves it (where it has nowhere to go, an item alone in its
+  list, the handle's hint says only that a click selects it, and a drag does nothing): a room opens between blocks where it would land,
+  with the drop line in it, among its own siblings (format §3.14); a section lands only between
+  sections, before a heading of its rank or higher or at the end. A table and a picture keep their
+  own handles, and Plain has none. A press inside a selection of whole blocks drags them the same
+  way; a press inside any other selection drags its text, as a picture is dragged: a caret in the
+  drop line's blue stands where it would land among the words, its first words go with the
+  pointer, and letting go moves it there, selected, in one step to undo. That move is the text's
+  deletion where it was and its insertion where it lands, as a cut and a paste are, tracked with
+  Track Changes on by the rules every edit follows (it widens, or asks before going untracked,
+  and where no host can ask, as in an embed, it moves nothing and says why), and the text that
+  lands is its newest text. The marks in it go with it, each
+  still its author's, as a moved block's do: with Track Changes off the file's own text moves,
+  markers and all; with it on, text that holds another person's insertion, replacement or format
+  change would land as the mover's own words, so the move asks first, naming whose change it is,
+  and is made untracked, their change in it still pending; so does a tracked move that would take
+  another person's change beside the text into the mover's (a paragraph that starts with a
+  marker, whose tracked edit rewrites it whole). Another person's comment on the moved words goes
+  with them when Track Changes is off, and with it on stays on the deleted words where they were.
+  With Track Changes off nothing is asked: text with no marker in it, moved out of or into a
+  paragraph that starts with a marker, moves as the file has it. A piece that cuts a format or a mark in
+  two takes in the whole of it, so that it closes in both places (a paragraph that starts with a
+  marker is read for its formats and code as the format reads it, without its markers), and text with marks in it lands
+  after a mark it is dropped in, never in code. Plain has no text drag: there a press is the
+  editor's own, whose drag moves the file's text as it is. Letting go inside the selection, or
+  Escape, moves nothing, and a press that doesn't move puts the caret there. ⌥↑ and ⌥↓ move
+  blocks from the keys.
 - **Deleted blocks show as blocks.** In Redlines, a paragraph, heading, list item, quote or other
   block that was deleted whole is drawn where it was, as a block of its own, its text struck in its
   author's color, with the look of what it was (a heading at its level, an item with its bullet, a
@@ -2775,6 +2827,26 @@ syntax Markdown needs, and never shows them.
   is drawn as body text until the space completes it. The Paragraph menu writes the same syntax on
   an empty paragraph (Body does nothing); an empty heading, item, quote or code block stays when
   the caret leaves it, an empty paragraph goes.
+- **Text typed in front of a quote's hidden `>` goes into the quote** (#2419). Where the caret rests
+  at the start of a quote's line, in front of the `>` the view hides, a letter goes where the line's
+  text starts: past the `>` and the spaces that start a paragraph's line, or, on an item's line,
+  past its marker; so does a letter typed between the `>` and the text. On a blank `>` line between
+  the quote's blocks it is a paragraph of its own there, typed in front of the `>`, or, where the
+  line lies between two lines of text, at either end of it (the caret steps over the line whole, so
+  a click lands at either end). A blank line under another, under a hard break or under a pending
+  line break, where Return or Shift-Return opens an empty line, is left as typed at either end, and
+  so is one under a setext heading's underline or a rule. The paragraph has blank `>` lines around
+  it and is written after the nearest block above; after an item whose paragraphs go on below the
+  blank line, at the item's content column, so that the list goes on around it. Where another
+  person's change ends the line it would be written after, or a format change of theirs is on it,
+  it is written in front of the block below instead, their change left as it is. Typed on the blank
+  line itself it would join the blocks around it. Inside another person's pending change that
+  spans the blocks around the blank line, the paragraph is written after the change's closer where
+  that ends its paragraph, and otherwise the key writes as before, never parting their change in
+  two. A `>`, a space, or a lone `-`, `*`, `+` or `#` typed there is the line's syntax and is
+  written where it is typed, and so is a letter in front of a callout's title (`> [!NOTE]`). Blank
+  lines of a quote at the very start of the file, and blank lines right after an empty item, are
+  left as they are; so is a letter composed with a dead key (⌥E E).
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or

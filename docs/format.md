@@ -332,7 +332,7 @@ applies its inverse:
 | `was=fence=ATTRIBUTES`     | Quarto callout's type or title changed in a `.qmd`; `ATTRIBUTES` is the old text of the opening fence's attributes, a value as above (§3.3, "Quarto callouts") |
 | `was=indent=N`             | List item indented or outdented; `N` is the number of spaces that were in front of its bullet |
 | `was=indent=N was=ol=SYNTAX` | A numbered item indented to be the first of a new sublist, which is written `1.`; `SYNTAX` is the number it had (`3.\x20`). Rejecting moves it back and writes that number |
-| `was=TYPE was=column=N`    | A list item's type changed to one with a wider marker (`- ` to `1. `), and the lines under it moved with its text; `N` is the column its text started at past its bullet's indentation. Rejecting writes the old marker and moves those lines back ("Blocks", below) |
+| `was=TYPE was=column=N`    | A list item's type changed to one with a wider or a narrower marker (`- ` to `1. `, `1. ` to `- `), and the lines under it moved with its text; `N` is the column its text started at past its bullet's indentation. Rejecting writes the old marker and moves those lines back ("Blocks", below). An `N` wider than the item's marker now (a narrower marker, `was=ol was=column=3` on `- `) is new in #2477. A Redlines from before it reads the list right (the mark is a comment after the marker), accepts the change, and refuses to reject it ("the block was edited since"). The refusal changes nothing: the mark and every line stay. While the mark is pending, it also refuses another type change of the item |
 | `align=SPEC`               | Table column alignment changed; `SPEC` is the old delimiter row, a value as above. A point at the end of the header row's last cell (§3.7); other tools write a range around the table |
 
 - Block types: `p`, `h1`–`h6`, `ul`, `ol`, `task`, `quote`, `indent=N`, `callout-TYPE` (an alert's
@@ -627,7 +627,7 @@ as it does with the caret in its text, or is refused as it is there (#1601). Its
 item nested in it starts, under one opener or several one after another (`- a⏎  - <!--del…-->⏎
 <!--ins…-->⏎    New …here.⏎    - c` keeps `- c` an item of its own). A block step's spaces at the
 start of a line are written as they are, never typed: the lines under an item whose marker gets
-wider (`was=column=N`) move by them, and the carrier line of a nested item that a mark starts moves
+wider or narrower (`was=column=N`) move by them, and the carrier line of a nested item that a mark starts moves
 with the item (`1. one⏎   - <!--ins k3x9-->⏎     New <!--/k3x9-->Text here.`), where typed spaces
 would go after the opener and leave the text short of its item. A task's box is not written in front of a mark that
 starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
@@ -1155,7 +1155,26 @@ away.
   there, each read at the column it starts at, its quote markers included; and a child three
   columns past the text of `1. `, four past that of `- `, would be code): there the new marker
   gets the spaces that keep its text at the old column, `-  ` for `1. `, and nothing under it
-  moves. The lines under it are read so in every decision of the pending changes in them, as for a
+  moves. Elsewhere, where the item has lines under it and every one of them starts with the
+  spaces the marker lost, they move back with its text, in the same change, as a wider marker moves
+  them in (#2477): the mark is `was=ol was=column=3`, rejecting writes `1. ` and moves them in again,
+  and a change of type and its way back give the file back byte for byte (`- a⏎  - b`, `1. a⏎   -
+  b`, `- a⏎  - b`), so that toggling never walks a sublist into code. A line without those spaces
+  (a lazy line at the margin, a line indented with a tab) keeps every line where it stands, as
+  before; and where no write that moves them reads alike, they stand where they are, as before.
+  Tracked, the move is written only where Track Changes off would write it too, or, where it has
+  no write, where the replacement holds no other person's pending change: else they stand where
+  they are, as before, and another person's change under the item stays theirs and live (#2480).
+  Rejecting moves back only the lines at the narrow marker's text or further in: a line typed
+  after the change at the item's end, short of it (`- c`), stays where it was typed. Tracked,
+  where the fence that ends them takes no closer, they stand where they are too: the
+  item's replacement, accepted, would leave a line of its own after the fence, one blank line more
+  at each toggle (#2189). A quote under the item moves with its text both ways, as a sublist does,
+  with a wider marker as with a narrower one. A `was=column=N` wider than the item's marker now is new (#2477): a Redlines from
+  before it reads the list as every Markdown reader does (the mark is a comment after the marker),
+  and accepts the change, but refuses to reject it ("the block was edited since"), and keeps the
+  mark and every line as they are; it then refuses another change of the item's type while the
+  mark is pending. The lines under it are read so in every decision of the pending changes in them, as for a
   block made a list item (above): where another person's change brings such a line there in one
   decision, the new marker gets the spaces too, and a wider one, which can't move a line the text
   doesn't show there, is refused with the words of a wider bullet (#1827).
@@ -4891,7 +4910,19 @@ item's) is read the same way: its split stands alone on that line, a block of th
 text after the break, which the white space stays behind, can leave the list. The list then reads
 otherwise than its newest view (a tight list made loose by that block), and the unit is replaced.
 Where that replacement would take another person's pending change into its old text, the edit is
-asked about instead, and is made without tracking only if the person agrees (#2291).
+asked about instead, and is made without tracking only if the person agrees (#2291). A line break
+in a nested item's text whose text after it, at the first column, ends the list (`  - b t‸wo`, with
+`    c` under it) makes the item's indented paragraphs code in the newest view: another person's
+change there would be hidden in code, by the fine write and by the unit's replacement alike, and
+only a write that takes their change in reads right. The writer answers `would-hide-marks`, and the
+editor asks whether to accept that change first and then tracks the edit ("This edit would hide Bo
+Chen's pending change inside code. Accept it and make the edit?"). The answer names the marks
+(`EditError.marks`), wherever they are in the item's indented rest (a second paragraph, a later
+sub-item), and Make Edit accepts those. A line break alone before the item's text (`  - ‸b two`)
+is held to the same: the replacement that would take their change into its old text is no write.
+A change of theirs further down, past the list, is not in the way, and the edit is written as in a
+file without it. The rest is read on its own, from the block that holds the edit to the end of the
+indented lines, so the key costs the size of its list, not of the file.
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
