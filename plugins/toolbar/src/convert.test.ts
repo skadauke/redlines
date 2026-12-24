@@ -48,9 +48,9 @@ function holdsAt(from: string, to?: string) {
     : holdsBetween(DOC, DOC.indexOf(from), DOC.indexOf(to) + to.length);
 }
 
-describe('what a selection holds for the List menu', () => {
+describe('what a selection holds for the Paragraph menu', () => {
   it('holds a paragraph where the caret is in one', () => {
-    expect(holdsAt('paragraph')).toEqual({ paragraph: true, item: false });
+    expect(holdsAt('paragraph')).toEqual({ paragraph: true, item: false, heading: false });
     expect(holdsAt('paragraph').item).toBe(false);
   });
 
@@ -61,27 +61,35 @@ describe('what a selection holds for the List menu', () => {
     const item = DOC.indexOf('- two');
     expect(holdsBetween(DOC, item + 2).item).toBe(true);
     expect(holdsBetween(DOC, item + '- two'.length).item).toBe(true);
-    // The end of a heading is no paragraph's edge.
-    expect(holdsBetween(DOC, DOC.indexOf('Title') + 5)).toEqual({ paragraph: false, item: false });
+    // The end of a heading is no paragraph's edge: it is the heading's.
+    expect(holdsBetween(DOC, DOC.indexOf('Title') + 5)).toEqual({
+      paragraph: false,
+      item: false,
+      heading: true,
+    });
   });
 
   it('holds only the blocks a range reaches: not the next one, when it ends at its first character', () => {
     const start = DOC.indexOf('# Title');
     const next = DOC.indexOf('A paragraph');
     // A triple-click on the heading takes its line break, and ends at the start of the paragraph.
-    expect(holdsBetween(DOC, start, next)).toEqual({ paragraph: false, item: false });
+    expect(holdsBetween(DOC, start, next)).toEqual({
+      paragraph: false,
+      item: false,
+      heading: true,
+    });
     expect(holdsBetween(DOC, start, next + 1).paragraph).toBe(true);
   });
 
   it('holds a list item where the caret is in one', () => {
     // A list item holds its own paragraph.
-    expect(holdsAt('two')).toEqual({ paragraph: true, item: true });
+    expect(holdsAt('two')).toEqual({ paragraph: true, item: true, heading: false });
   });
 
-  it('holds nothing in a heading, a code block or a table', () => {
-    expect(holdsAt('Title')).toEqual({ paragraph: false, item: false });
-    expect(holdsAt('code')).toEqual({ paragraph: false, item: false });
-    expect(holdsAt('c | d')).toEqual({ paragraph: false, item: false });
+  it('holds a heading in a heading (#2358), and nothing in a code block or a table', () => {
+    expect(holdsAt('Title')).toEqual({ paragraph: false, item: false, heading: true });
+    expect(holdsAt('code')).toEqual({ paragraph: false, item: false, heading: false });
+    expect(holdsAt('c | d')).toEqual({ paragraph: false, item: false, heading: false });
   });
 
   it('holds what a range reaches, not only what it starts in: from a heading into a paragraph', () => {
@@ -89,7 +97,7 @@ describe('what a selection holds for the List menu', () => {
   });
 
   it('holds both for a range over a paragraph and a list', () => {
-    expect(holdsAt('paragraph', 'two')).toEqual({ paragraph: true, item: true });
+    expect(holdsAt('paragraph', 'two')).toEqual({ paragraph: true, item: true, heading: false });
   });
 
   it('holds a paragraph for a caret on an empty line, where a list can be started', () => {
@@ -100,6 +108,7 @@ describe('what a selection holds for the List menu', () => {
     expect(holdsBetween(fenced, fenced.indexOf('\n\n') + 1)).toEqual({
       paragraph: false,
       item: false,
+      heading: false,
     });
   });
 });
