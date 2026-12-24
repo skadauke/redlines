@@ -316,7 +316,7 @@ const EXTENSIONS: [(&str, &str); 2] = [
 /// own default applies, or not registered at all (pluginkit prints nothing); or unknown, where
 /// pluginkit couldn't be asked (it failed, or took too long). System Settings' switch writes the
 /// same choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Election {
     On,
@@ -388,6 +388,34 @@ fn turn_on_with(bundle: &Path, run: &mut impl FnMut(&[&str]) -> Option<String>) 
         run(&["-e", "use", "-i", identifier]);
     }
     state_with(run)
+}
+
+/// The two extensions' identifiers, for Start as a New Install, which sets their choices aside
+/// (`new_install`, #2349), which is Unix's only.
+#[cfg(unix)]
+pub(crate) const IDENTIFIERS: [&str; 2] = [EXTENSIONS[0].0, EXTENSIONS[1].0];
+
+/// This user's choice for the extension `identifier`, as pluginkit says it.
+#[cfg(unix)]
+pub(crate) fn election(identifier: &str) -> Election {
+    pluginkit(&["-m", "-i", identifier]).map_or(Election::Unknown, |listing| {
+        election_of(&listing, identifier)
+    })
+}
+
+/// Chooses `election` for the extension `identifier`, as its switch in System Settings does:
+/// on (`use`), off (`ignore`), or never chosen (`default`), which is what a first run finds.
+#[cfg(unix)]
+pub(crate) fn choose(identifier: &str, election: Election) -> Result<(), String> {
+    let word = match election {
+        Election::On => "use",
+        Election::Off => "ignore",
+        Election::Unset | Election::Missing => "default",
+        Election::Unknown => return Err("there is nothing to choose".to_owned()),
+    };
+    pluginkit(&["-e", word, "-i", identifier])
+        .map(|_| ())
+        .ok_or_else(|| format!("pluginkit couldn’t choose {word} for {identifier}"))
 }
 
 /// Whether the two Quick Look extensions are on, for the onboarding and Preferences (#1872).

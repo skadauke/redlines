@@ -12,7 +12,8 @@ import {
 import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { expect } from 'vitest';
-import { bodyStart, frontMatterEnd, openerRange, prefixLength } from './blocks.ts';
+import { bodyStart, closerRange, frontMatterEnd, openerRange, prefixLength } from './blocks.ts';
+import { asJudged } from './micromark-read.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
@@ -670,7 +671,7 @@ export function blockLeaves(text: string): Leaf[] {
   const body = (range ? text.slice(0, range.from) : text)
     .slice(bodyStart(text))
     .replace(/\r\n?/g, '\n');
-  const html = micromark(body, {
+  const html = micromark(asJudged(body), {
     allowDangerousHtml: true,
     extensions: [gfmTable(), gfmStrikethrough()],
     htmlExtensions: [gfmTableHtml(), gfmStrikethroughHtml()],
@@ -786,6 +787,15 @@ export function markersInIndentedCode(text: string): string[] {
   ] as const) {
     const codes = micromarkIndentedCode(view.text, bodyStart(view.text));
     for (const marker of markers) {
+      // A closer alone on the line under the code that takes the line break in front of it as its
+      // syntax (`closerRange`, #2019) stands after the code, where the map can't place it.
+      if (
+        marker.type !== 'open' &&
+        text[marker.from - 1] === '\n' &&
+        closerRange(text, marker).from < marker.from
+      ) {
+        continue;
+      }
       const at = view.map.fromSource(marker.from);
       if (codes.some((code) => code.from < at && at <= code.to)) {
         found.push(`${name(marker)} in the ${label} view`);
