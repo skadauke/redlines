@@ -569,6 +569,9 @@ function planOrAsk<T extends unknown[]>(
     const accepted = acceptable(choices);
     return accepted ? { ...edit, accepted } : edit;
   }
+  // A plan refused for taking another person's change in, that names its own edit without
+  // tracking (`untracked`), asks that, never to accept their change first (#2202, #2368).
+  if (edit.untracked && edit.refusal === TAKES_IN) return edit;
   const accepted = acceptable(acceptChoices(state));
   if (accepted) return { ...edit, accepted };
   if (!state.field(trackingField, false)) return edit;
