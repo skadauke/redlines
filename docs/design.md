@@ -564,7 +564,13 @@ The window, on the desktop:
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
-  waits on them, and a command run from a stale item still gets the format's real answer.
+  waits on them, and a command run from a stale item still gets the format's real answer. Code is
+  grayed, with the format's words, where the selection is a picture, a linked picture or an
+  autolink and nothing else: it would show the Markdown in place of the picture or the link (#2083).
+  The gray is read from the syntax tree, never from a write of the format, so a selection of a
+  whole long file costs no more than its nodes (#2322). Over a link with text Code goes in the
+  link's text, which reads as code and stays a link; text beside a whole picture or autolink takes
+  the code, and the picture or the link is left as it is.
   Table (#552) is in the bar only with the caret in a
   table. Its header says where the caret is or what is selected ("Table · Row 2, column 2", "Row 3
   selected", "2 columns selected", "Whole table selected"). Its menu is two sides, Row and Column,
@@ -2228,7 +2234,8 @@ Export as PDF are built.
   changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
   was put; put on an item's bullet, at the start of the item's text; else after the blocks their
   change reaches into, else in front of them, and a notice says where it went and whose change
-  kept it there. Where only a write without tracking leaves theirs whole, the person is asked
+  kept it there, naming the block it went after or in front of (the list, the table, the quote, the
+  code block, the heading, the text; #2191). Where only a write without tracking leaves theirs whole, the person is asked
   first, in words that name whose change it is and where the picture goes, and before the picture
   is saved, so that Cancel leaves no file behind. With Track Changes off nothing is asked: the
   plain write is judged the same way, and where no place leaves theirs whole it goes where it was
@@ -2433,20 +2440,20 @@ question's default button.
    make, so the people you work with can tell who did what." Your name and handle side by side,
    filled in from git where it can (the same fields as Preferences › General), and else from the
    Mac's account: its full name, and a handle from its short name (#1323). One caption under the two
-   fields says where they came from, in plain words (#1869):
-   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
-   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
-   your git settings." when the handle is git's email and the name the account's. The app's
-   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
-   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
-   There is no caption when the app found neither (the name is `Me`), when the fields are what
-   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
-   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
-   › General › You shows the same guess as placeholders, with no caption. And **your color**
-   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
-   that shows a change in it ("Your changes will look like this and this."). The swatches are one
-   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
-   **Continue** saves the three as Preferences would; Esc goes on and saves none.
+   fields says where they came from, in plain words (#1869): "Filled in from your git settings."
+   when git's `user.name` gave the name, "Filled in from this Mac’s account." when the account did,
+   and "The name is from this Mac’s account, the handle from your git settings." when the handle is
+   git's email and the name the account's. The app's `identity` command says where the name came
+   from (`source`); the page doesn't guess it. Each field is described by the caption
+   (`aria-describedby`), so VoiceOver reads it with the field. There is no caption when the app
+   found neither (the name is `Me`), when the fields are what Preferences already hold, or when they
+   start empty. It goes as soon as either field is edited, since it would no longer be true, and
+   keeps its line, so that the buttons don't move. Preferences › General › You shows the same guess
+   as placeholders, with no caption. And **your color** (#1316): the theme's eight author colors as
+   a row of swatches, red chosen, with a line under them that shows a change in it ("Your changes
+   will look like this and this."). The swatches are one group for the keyboard: the arrows, Home
+   and End choose, and Return on one doesn't go on. **Continue** saves the three as Preferences
+   would; Esc goes on and saves none.
 2. **Your agents** ("2 of 3"), with the line "Mention an agent in a comment, or ask it about what you
    selected. It answers in the document, and its edits are changes in its own name." The agents
    found on this Mac, a row each, and, only with more than one, which one answers when no agent is

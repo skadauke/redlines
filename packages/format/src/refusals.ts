@@ -629,6 +629,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'IN_CODE_SPAN', 'disable', 'inventory #136'],
   [
     'packages/format/src/formatting.ts',
+    'CODE_PICTURE',
+    'disable',
+    '#2083: Code on a picture would show its Markdown in place of the picture; the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'CODE_LINK',
+    'disable',
+    '#2083: Code on an autolink would show its Markdown in place of the link (it has no text apart from its address; a link with text takes Code in its text); the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'TAKES_IN',
+    'alert',
+    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
+    'packages/format/src/formatting.ts',
     'IN_PARAGRAPH',
     'widen',
     "inventory #146: with Track Changes off the syntax is written beside the other person's change, the untracked write's walk trying every order; tracked, where no unit holds it, the editor asks to make it without tracking (`untrackedWhat`, #1601)",
@@ -1566,6 +1584,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a grid table holds no markers, so a tracked edit in one is a replacement of the table (§3.12, §9.7); these are the words where that replacement is not written (the fine forms alone were asked for, or another person’s mark ends at the table’s edge), and the editor asks whether to make the edit without tracking',
   ],
   ['packages/format/src/track.ts', 'GRID_TRACK', 'widen', 'the place that says it (format §9.7)'],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_TRACK',
+    'widen',
+    'beside a grid table (#2289), a tracked edit or format change whose replacement would take another person’s pending change into its old text, where no replacement written around their mark holds it; before #2289 it was written, and accepting it decided theirs. The editor asks to make it without tracking, which keeps their work as it is (where it would not, the entry below names what it does, and `GRID_THEIRS` asks to accept theirs)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    '${GRID_TRACK} ${harm.words}',
+    'widen',
+    'beside a grid table (#2289), `GRID_TRACK` where making the edit without tracking keeps another person’s pending changes but removes their highlight or comment, or changes the text of one of their pending changes: the question offers it in words that name them and say what it does (the review of #2396)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_THEIRS',
+    'widen',
+    'beside a grid table (#2289), the same edit where making it without tracking would lose another person’s pending change or part it in two: theirs to accept first, never an edit made without tracking (`pendingInTheWay`, as #1601). The editor asks whether to accept it, naming whose it is',
+  ],
   [
     'packages/format/src/untracked.ts',
     "Text in this grid table can't be edited with Tra",
