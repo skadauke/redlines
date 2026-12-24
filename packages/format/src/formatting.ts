@@ -2629,6 +2629,36 @@ function besideTheirs(
   return undefined;
 }
 
+/** `besideTheirs` on several ranges at once (the cells of a rectangle, #2527): their formats as
+ * one write, other people's marks left outside, where that reads right; undefined elsewhere. */
+function besideTheirsIn(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  replay: () => EditContext,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  if (!inlineFormat(op)) return undefined;
+  const heard = widenedSoFar();
+  const was = theirsLetBe;
+  theirsLetBe = true;
+  let done: TrackedEdits;
+  try {
+    done = formatTracked(text, ranges, op, replay(), LEAVING_MARKS_APART);
+  } catch (error) {
+    if (error instanceof EditError || error instanceof Untrackable) {
+      forgetWidenings(heard);
+      return undefined;
+    }
+    throw error;
+  } finally {
+    theirsLetBe = was;
+  }
+  if (holdsBesideTheirs(text, done.changes, ctx.author.handle)) return done;
+  forgetWidenings(heard);
+  return undefined;
+}
+
 /** Whether `changes`, a fine format write, leave every other person's mark of `text` outside and
  * standing, and read right in every order (`besideTheirs`). */
 function holdsBesideTheirs(
@@ -3341,7 +3371,17 @@ export function trackedFormatRanges(
         error,
         text,
         () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
-        (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
+        (cause) => {
+          const heard = widenedSoFar();
+          const done = widenedCellFormat(text, ranges, op, recorded.replay(), cause);
+          // Whole cells, as one cell (#2488): never a replacement that holds their change.
+          if (!inlineFormat(op) || !holdsTheirs(text, done, ctx)) return done;
+          forgetWidenings(heard);
+          // Each cell's own format, their change left outside it, where that reads right (#2527).
+          const beside = besideTheirsIn(text, ranges, op, recorded.replay, ctx);
+          if (beside) return beside;
+          throw theirsInTheWay(text, ranges, op, ctx, done);
+        },
       );
     }
   });
