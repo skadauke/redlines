@@ -257,7 +257,7 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     await tick();
     expect(step()).toBe('3');
     expect(container.querySelector('.rl-onb-failed')?.textContent).toBe(
-      'The Redlines skill: No room.',
+      'The Redlines skill: No room. Preferences › Agents can try it again.',
     );
   });
 
@@ -454,15 +454,61 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     click('Continue');
     expect(step()).toBe('2');
     const sheet = container.querySelector('.rl-onb')!;
-    // While they are looked for, the keys are on Continue, never on the page outside the card.
-    expect(document.activeElement?.textContent).toBe('Continue');
+    // While they are looked for, the keys are on the note that says so, never on the page outside
+    // the card, and Continue waits: it would go on with nothing chosen and nothing installed.
+    expect(document.activeElement?.textContent).toBe('Looking for agents on this Mac…');
+    expect(document.activeElement?.getAttribute('role')).toBe('status');
+    const next = [...sheet.querySelectorAll('button')].find((b) => b.textContent === 'Continue')!;
+    expect(next.disabled).toBe(true);
+    next.click();
+    sheet.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(step()).toBe('2');
     // With two to choose between, the choice takes the keys.
     found([
       { id: 'claude', name: 'Claude' },
       { id: 'codex', name: 'Codex' },
     ]);
     await tick();
+    expect(next.disabled).toBe(false);
     expect(document.activeElement).toBe(sheet.querySelector('select'));
+    // The skill's line says where it writes, and Claude Code's note on its plugin is there.
+    const skill = sheet.querySelector('[data-install="skill"]')!;
+    expect(skill.textContent).toContain('~/.claude/skills and ~/.agents/skills');
+    expect(skill.querySelector<HTMLElement>('.rl-onb-twice')?.hidden).toBe(false);
+  });
+
+  it('the agents’ screen gives the keys to Continue when one agent is found, or none (#2351)', async () => {
+    for (const list of [[{ id: 'codex', name: 'Codex' }], []]) {
+      const { container, deps, click } = setup({ agents: () => Promise.resolve(list) });
+      void begin(deps);
+      click('Continue');
+      await tick();
+      expect(document.activeElement?.textContent).toBe('Continue');
+      const twice = container.querySelector<HTMLElement>('.rl-onb-twice');
+      expect(twice?.hidden).toBe(true);
+      container.remove();
+    }
+  });
+
+  it('Back keeps the agent chosen to answer when none is named (#2351)', async () => {
+    const { container, deps, click, step } = setup({
+      agents: () =>
+        Promise.resolve([
+          { id: 'claude', name: 'Claude' },
+          { id: 'codex', name: 'Codex' },
+        ]),
+    });
+    void begin(deps);
+    click('Continue');
+    await tick();
+    const select = () => container.querySelector('select')!;
+    select().value = 'codex';
+    select().dispatchEvent(new Event('change', { bubbles: true }));
+    click('Back');
+    expect(step()).toBe('1');
+    click('Continue');
+    await tick();
+    expect(select().value).toBe('codex');
   });
 
   it('Tab passes over what a style hides, and from a swatch goes to its neighbours (#2193)', () => {

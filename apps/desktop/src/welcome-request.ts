@@ -1,5 +1,5 @@
 // The first-launch onboarding spans two windows (#1206, #2350, design §5.11a): the first run's own
-// window (welcome/main.ts), which holds the app's install commands, runs its first three screens,
+// window (welcome/main.ts), which holds the app's install commands, runs its welcome, questions and offer,
 // and the document window, which opened it, runs the tour. The first run's window leaves how it
 // ended in the page's storage, which every window of the app shares, for the document window. It
 // needs nothing of the app's Rust side and no capability.
