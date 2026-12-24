@@ -93,6 +93,40 @@ const DOCS = [
  * (joined into another, #2541's C1), or the entry of one that stands changed. Other losses in these
  * long walks are older than #2541 and are their own issue (#2461).
  */
+/**
+ * Whether the mark `id`, gone from `after`, is a part joined back to the part of the same mark
+ * before it (the review of #2541, round 2): that part, in both texts, of the same author and kind,
+ * before the gone part, holds in `after` the text the two held, and has the gone part's ledger
+ * entry, whole. Nothing else is: another author's part, a join that changes the text,
+ * a join that drops the entry.
+ */
+function joinedBack(before: string, after: string, id: string): boolean {
+  const was = parse(before);
+  const now = parse(after);
+  const gone = was.marks.find((mark) => mark.id === id);
+  const [part] = gone?.segments ?? [];
+  if (!gone || gone.segments.length !== 1 || !part?.close) return false;
+  const entry = JSON.stringify(was.ledger.marks[id]);
+  const textOf = (t: string, g: { content: { from: number; to: number } }) =>
+    t.slice(g.content.from, g.content.to);
+  return was.marks.some((prev) => {
+    const [seg] = prev.segments;
+    if (prev.id === id || prev.segments.length !== 1 || !seg?.close) return false;
+    if (prev.kind !== gone.kind || prev.entry.by !== gone.entry.by) return false;
+    // The part before the gone one: what stood between them is what the join took out.
+    if (seg.close.to > part.open.from) return false;
+    const joined = now.marks.find((mark) => mark.id === prev.id);
+    const [one] = joined?.segments ?? [];
+    if (!joined || joined.segments.length !== 1 || !one) return false;
+    return (
+      joined.kind === gone.kind &&
+      joined.entry.by === gone.entry.by &&
+      JSON.stringify(now.ledger.marks[prev.id]) === entry &&
+      textOf(after, one) === textOf(before, seg) + textOf(before, part)
+    );
+  });
+}
+
 function tookOthers(before: string, after: string, person: string): string | null {
   const was = parse(before);
   const now = parse(after);
@@ -100,15 +134,7 @@ function tookOthers(before: string, after: string, person: string): string | nul
     if (mark.entry.by === person || mark.kind === 'cmt') continue;
     const entry = JSON.stringify(was.ledger.marks[mark.id]);
     if (!now.marks.some((m) => m.id === mark.id)) {
-      // A part joined to the part before it, its entry whole there (the review of #2541, round 2),
-      // took nothing.
-      const joined = now.marks.some(
-        (m) =>
-          m.id !== mark.id &&
-          JSON.stringify(now.ledger.marks[m.id]) === entry &&
-          was.marks.some((w) => w.id === m.id),
-      );
-      if (was.ledger.marks[mark.id]?.note !== undefined && !joined)
+      if (was.ledger.marks[mark.id]?.note !== undefined && !joinedBack(before, after, mark.id))
         return `${mark.id}, with its note, gone`;
     } else if (now.ledger.marks[mark.id] && JSON.stringify(now.ledger.marks[mark.id]) !== entry) {
       return `${mark.id}'s entry changed`;
@@ -257,4 +283,35 @@ describe('two authors mixing edits, Undo and Redo (the review of #2490, round 3)
       expect(threw.filter((t) => t !== null)).toEqual([]);
     }, 120_000);
   }
+});
+
+// The one exception to "an Undo never takes another person's mark": a part joined back to its own
+// neighbouring part (the review of #2541, round 2). Each planted case must still be flagged.
+describe('the walk’s check of another person’s marks', () => {
+  const ledger = (marks: string) =>
+    `\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n${marks}-->\n`;
+  const note = 'note: |-\n      Why?';
+  const two = ledger(
+    `  k3x9:\n    by: bo\n    at: 2026-11-01T10:00Z\n    ${note}\n  m2q4:\n    by: bo\n    at: 2026-11-01T10:00Z\n    ${note}\n`,
+  );
+  const before = `a <!--ins k3x9-->n<!--/k3x9-->X<!--ins m2q4-->ew<!--/m2q4--> b${two}`;
+  const one = ledger(`  k3x9:\n    by: bo\n    at: 2026-11-01T10:00Z\n    ${note}\n`);
+  it('lets Bo’s part joined back to his own part pass', () => {
+    expect(tookOthers(before, `a <!--ins k3x9-->new<!--/k3x9--> b${one}`, 'ada')).toBeNull();
+  });
+  it('flags a join that changes his text', () => {
+    expect(tookOthers(before, `a <!--ins k3x9-->nEw<!--/k3x9--> b${one}`, 'ada')).toMatch(/gone/);
+  });
+  it('flags a join that drops his entry', () => {
+    const none = ledger('  k3x9: {by: bo, at: 2026-11-01T10:00Z}\n');
+    expect(tookOthers(before, `a <!--ins k3x9-->new<!--/k3x9--> b${none}`, 'ada')).not.toBeNull();
+  });
+  it('flags a joined part of another author', () => {
+    const mixed = ledger(
+      `  k3x9:\n    by: cy\n    at: 2026-11-01T10:00Z\n    ${note}\n  m2q4:\n    by: bo\n    at: 2026-11-01T10:00Z\n    ${note}\n`,
+    ).replace('bo: {name: Bo Chen}', 'bo: {name: Bo Chen}\n  cy: {name: Cy}');
+    const from = `a <!--ins k3x9-->n<!--/k3x9-->X<!--ins m2q4-->ew<!--/m2q4--> b${mixed}`;
+    const to = `a <!--ins k3x9-->new<!--/k3x9--> b${mixed.replace(/  m2q4:[^]*?Why\?\n/, '')}`;
+    expect(tookOthers(from, to, 'ada')).toMatch(/m2q4, with its note, gone/);
+  });
 });
