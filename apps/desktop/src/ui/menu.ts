@@ -4,6 +4,7 @@
 // takes the keyboard focus from the document. The button acts when it is clicked, or Enter or Space
 // is pressed on it (`activate`), and the click closes the menu if it is open.
 
+import { movedEntry, openingEntry } from '@redlines/plugin-api/menu-keys';
 import { icon, type IconName } from './icons.ts';
 
 /** The pause before the pointer's rest opens a menu, and before it closes once the pointer has left. */
@@ -186,37 +187,25 @@ export function createMenu(options: MenuOptions): Menu {
   };
 
   const onButtonKey = (event: KeyboardEvent) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      open('keyboard');
-      if (event.key === 'ArrowUp') items().at(-1)?.element.focus();
-    }
+    const at = openingEntry(event.key, items().length);
+    if (at === null) return;
+    event.preventDefault();
+    open('keyboard');
+    // ↓ opens at the chosen entry, or else the first; ↑ at the last (menu-keys.ts).
+    if (event.key === 'ArrowUp') items()[at]?.element.focus();
   };
 
   const onPanelKey = (event: KeyboardEvent) => {
     const list = items();
     const at = list.findIndex((row) => row.element === document.activeElement);
-    const focus = (index: number) => list.at(index % list.length)?.element.focus();
-    switch (event.key) {
-      case 'ArrowDown':
-        focus(at + 1);
-        break;
-      case 'ArrowUp':
-        focus(at < 0 ? -1 : at - 1);
-        break;
-      case 'Home':
-        focus(0);
-        break;
-      case 'End':
-        focus(-1);
-        break;
-      // Escape is handled for the whole document while the menu is open.
-      case 'Tab':
-        close();
-        return;
-      default:
-        return;
+    // Escape is handled for the whole document while the menu is open.
+    if (event.key === 'Tab') {
+      close();
+      return;
     }
+    const to = movedEntry(event.key, at, list.length);
+    if (to === null) return;
+    list[to]?.element.focus();
     event.preventDefault();
     event.stopPropagation();
   };

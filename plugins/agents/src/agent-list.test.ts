@@ -212,19 +212,127 @@ describe('Add Agent…', () => {
   });
 });
 
-describe('Add Agent… with one kind of agent to add (#1887)', () => {
-  it('adds it from the button, with no menu of one, and so does the palette', () => {
+describe('Add Agent… with one kind of agent to add (#2348)', () => {
+  it('still opens a menu, of one entry, from the button and from the palette', () => {
     const run = vi.fn();
     const added = addAgent(() => [{ label: 'OpenClaw…', run }], 'An OpenClaw agent.');
     document.body.append(added.element);
     const open = added.element.querySelector<HTMLButtonElement>('button')!;
     const menu = added.element.querySelector<HTMLElement>('[role="menu"]')!;
-    expect(open.hasAttribute('aria-haspopup')).toBe(false);
+    // VoiceOver hears that the button opens a menu.
+    expect(open.getAttribute('aria-haspopup')).toBe('menu');
+    expect(open.getAttribute('aria-expanded')).toBe('false');
     open.click();
+    expect(run).not.toHaveBeenCalled();
+    expect(menu.hidden).toBe(false);
+    expect(open.getAttribute('aria-expanded')).toBe('true');
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual(['OpenClaw…']);
+    expect(document.activeElement).toBe(items[0]);
+    // The arrows stay on the one entry; Esc closes the menu to the button.
+    items[0]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(items[0]);
+    items[0]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+    expect(run).not.toHaveBeenCalled();
+    // The up arrow on the button opens it too, and choosing the entry runs it.
+    open.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }),
+    );
+    expect(menu.hidden).toBe(false);
+    menu.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();
     expect(run).toHaveBeenCalledTimes(1);
     expect(menu.hidden).toBe(true);
+    // The palette's Add Agent… opens the menu, and runs nothing.
     added.open();
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(menu.hidden).toBe(false);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Add Agent…’s menu with two kinds, as the app’s other menus (#2391)', () => {
+  const key = (target: Element, name: string) => {
+    const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  function two() {
+    const runs = { a: vi.fn(), b: vi.fn() };
+    const added = addAgent(
+      () => [
+        { label: 'OpenClaw…', run: runs.a },
+        { label: 'Another…', run: runs.b },
+      ],
+      'A note.',
+    );
+    const outside = document.createElement('button');
+    document.body.append(added.element, outside);
+    const open = added.element.querySelector<HTMLButtonElement>('button')!;
+    const menu = added.element.querySelector<HTMLElement>('[role="menu"]')!;
+    const items = () => [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    return { added, open, menu, items, runs, outside };
+  }
+  afterEach(() => document.body.replaceChildren());
+
+  it('opens at the first entry with ↓ and at the last with ↑', () => {
+    const { open, menu, items } = two();
+    key(open, 'ArrowUp');
+    expect(document.activeElement).toBe(items()[1]);
+    key(document.activeElement!, 'Escape');
     expect(menu.hidden).toBe(true);
+    key(open, 'ArrowDown');
+    expect(document.activeElement).toBe(items()[0]);
+  });
+
+  it('goes round with the arrows, and to the ends with Home and End', () => {
+    const { open, items } = two();
+    key(open, 'ArrowDown');
+    key(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement).toBe(items()[1]);
+    key(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement, 'round to the first').toBe(items()[0]);
+    key(document.activeElement!, 'ArrowUp');
+    expect(document.activeElement, 'round to the last').toBe(items()[1]);
+    key(document.activeElement!, 'Home');
+    expect(document.activeElement).toBe(items()[0]);
+    key(document.activeElement!, 'End');
+    expect(document.activeElement).toBe(items()[1]);
+  });
+
+  it('is named by its button, for VoiceOver', () => {
+    const { open, menu } = two();
+    expect(open.id).not.toBe('');
+    expect(menu.getAttribute('aria-labelledby')).toBe(open.id);
+  });
+
+  it('closes on Tab without taking the focus, on a click outside, and as the window goes back', () => {
+    const { open, menu, outside, items } = two();
+    key(open, 'ArrowDown');
+    key(items()[0]!, 'Tab');
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).not.toBe(open);
+    open.click();
+    expect(menu.hidden).toBe(false);
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(menu.hidden).toBe(true);
+    open.click();
+    window.dispatchEvent(new Event('blur'));
+    expect(menu.hidden).toBe(true);
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens once however often it is asked, and a second click closes it', () => {
+    const { added, open, menu, items } = two();
+    added.open();
+    added.open();
+    expect(items()).toHaveLength(2);
+    open.click();
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
   });
 });
