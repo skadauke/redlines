@@ -2442,14 +2442,36 @@ export function trackedFormat(
     op.kind === 'quote'
       ? quoteTracked(text, range, op.on, ctx)
       : // Beside a grid table, never another person's change in the old text (#2289).
-        besideGrid(text, ctx, formatOrWidened(text, range, op, ctx), () =>
-          untrackedFormat(text, range, op, { dialect: ctx.dialect }),
+        besideGrid(
+          text,
+          ctx,
+          formatOrWidened(text, range, op, ctx),
+          () => formatOnView(text, range, op),
+          () => untrackedFormat(text, range, op, { dialect: ctx.dialect }),
         ),
   );
 }
 
 /** A format change as a tracked change: in a grid table its own form, else its fine form, or where
  * that has no place, the replacement of the unit that holds it. */
+/**
+ * The format change as Track Changes off makes it on the newest view, in the file's offsets: what a
+ * replacement of its unit writes (#2289). A block of the view that the file's markers keep apart (a
+ * paragraph right under another person's closer) is changed as the view reads it.
+ */
+function formatOnView(text: string, range: Range, op: FormatOp): TextChange[] {
+  const view = newestView(text);
+  return untrackedFormat(
+    view.text,
+    { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) },
+    op,
+  ).map((edit) => ({
+    from: view.map.toSource(edit.from),
+    to: view.map.toSource(edit.to, -1),
+    insert: edit.insert,
+  }));
+}
+
 function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditContext): TrackedEdits {
   const recorded = recordIds(ctx);
   const grid = gridFormat(text, range, op, ctx);

@@ -12,7 +12,12 @@ import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
 import { trackedFormat } from './formatting.ts';
-import { trackedEdits } from './track.ts';
+import { GRID_THEIRS } from './grid-beside.ts';
+import { GRID_TRACK, gridTableAt } from './grid-read.ts';
+import { tierOfCode } from './refusals.ts';
+import { untrackedEdit } from './untracked.ts';
+import { pendingInTheWay, trackedEdits } from './track.ts';
+import { newestView, originalView } from './views.ts';
 import type { TextChange } from './types.ts';
 
 const FRUIT = [
@@ -128,6 +133,68 @@ function keepsBos(out: string, bo: readonly string[], what: string): void {
   for (const id of bo) expect(left, `${what}: accepting Ada’s keeps ${id}`).toContain(id);
 }
 
+/**
+ * What a refused tracked edit beside the table comes to: `GRID_TRACK` is asked about, and the edit
+ * made without tracking then keeps every change of Bo's (or is refused too, and nothing is asked);
+ * `GRID_THEIRS` asks to accept his change first; any other refusal is of the widen tier, which the
+ * editor asks about in its words.
+ */
+function answers(text: string, edit: TextChange, error: EditError, bo: string[], what: string) {
+  if (error.message === GRID_THEIRS) {
+    expect(pendingInTheWay(error), what).toBe(true);
+    return;
+  }
+  expect(tierOfCode(error.code), `${what}: ${error.message}`).toBe('widen');
+  // An edit into the table's own text is the table's write (§9.7's cells), whose ask is older than
+  // #2289 and is listed in hardening.md, under what isn't held.
+  if (error.message !== GRID_TRACK || reachesTable(text, edit)) return;
+  let off: string;
+  try {
+    off = applyChanges(text, untrackedEdit(text, edit, { dialect: 'pandoc' }));
+  } catch (refused) {
+    if (!(refused instanceof EditError)) throw refused;
+    return;
+  }
+  const kept = parse(off).marks.map((mark) => mark.id);
+  const changes = parse(text).marks.filter(
+    (mark) => bo.includes(mark.id) && mark.kind !== 'cmt' && mark.kind !== 'hl',
+  );
+  for (const mark of changes) {
+    expect(kept, `${what}: made without tracking, ${mark.id} stays`).toContain(mark.id);
+  }
+}
+
+/** Whether an edit reaches into the text of a grid table of the file. */
+function reachesTable(text: string, edit: TextChange): boolean {
+  for (let at = 0; ;) {
+    const table = gridTableAt(text, at);
+    if (table && edit.to > table.from && edit.from < table.to) return true;
+    const end = text.indexOf('\n', at);
+    if (end === -1) return false;
+    at = end + 1;
+  }
+}
+
+/** The newest view the write makes holds as many grid tables as the edit made without tracking
+ * leaves: a tracked edit never breaks a table that Track Changes off keeps. */
+function tablesKept(text: string, edit: TextChange, out: string, what: string): void {
+  const count = (view: string) =>
+    view.split('\n').filter((_, i, lines) => {
+      const at = lines.slice(0, i).join('\n').length + (i > 0 ? 1 : 0);
+      return gridTableAt(view, at) !== undefined;
+    }).length;
+  let off: string;
+  try {
+    off = applyChanges(text, untrackedEdit(text, edit, { dialect: 'pandoc' }));
+  } catch (refused) {
+    if (!(refused instanceof EditError)) throw refused;
+    return;
+  }
+  expect(count(newestView(out).text), `${what}: the tables stand`).toBe(
+    count(newestView(off).text),
+  );
+}
+
 describe('a tracked edit beside a grid table leaves other people’s changes theirs (#2289)', () => {
   for (const [name, text] of Object.entries(SHAPES)) {
     it(`${name}: no replacement takes them in, and accepting hers leaves them`, () => {
@@ -140,13 +207,13 @@ describe('a tracked edit beside a grid table leaves other people’s changes the
         try {
           out = applyChanges(text, trackedEdits(text, [edit], pandoc()).changes);
         } catch (error) {
-          // Where it can't be written around them, the editor asks (GRID_TRACK), or the edit has
-          // no write at all.
           if (!(error instanceof EditError)) throw error;
+          answers(text, edit, error, bo, what);
           continue;
         }
         written++;
         keepsBos(out, bo, what);
+        tablesKept(text, edit, out, what);
       }
       expect(written).toBeGreaterThan(0);
     });
@@ -164,6 +231,10 @@ describe('a tracked edit beside a grid table leaves other people’s changes the
             out = applyChanges(text, trackedFormat(text, { from, to }, BOLD, pandoc()).changes);
           } catch (error) {
             if (!(error instanceof EditError)) throw error;
+            // A format change whose replacement would take theirs in is asked about, or is theirs
+            // to accept first; any other refusal is one Track Changes off has too.
+            if (error.message === GRID_THEIRS) expect(pendingInTheWay(error), what).toBe(true);
+            else expect(tierOfCode(error.code), `${what}: ${error.message}`).toBe('widen');
             continue;
           }
           written++;
@@ -187,5 +258,77 @@ describe('a tracked edit beside a grid table leaves other people’s changes the
     expect(held(out)).toEqual([]);
     const accepted = applyChanges(out, accept(out, id!, 'pandoc'));
     expect(parse(accepted).marks.map((mark) => mark.id)).toEqual(['qbrb']);
+  });
+
+  // The review of #2396: the smallest inputs of its three findings.
+  const SMALL = '+----+----+\n| a  | b  |\n+----+----+';
+
+  /** A grid table stands at the start of `table` in `text`. */
+  const tableIn = (text: string) => {
+    const at = text.indexOf('+----');
+    return at >= 0 && gridTableAt(text, at) !== undefined;
+  };
+
+  it('a letter at the end of the table’s last rule, Bo’s format change below: the table stands', () => {
+    const text = file(`Before.\n\n${SMALL}\n\n<!--fmt kb45 +bold-->\n\n**After**<!--/kb45-->.`, {
+      kb45: 'bo',
+    });
+    const at = text.indexOf(SMALL) + SMALL.length;
+    const out = applyChanges(
+      text,
+      trackedEdits(text, [{ from: at, to: at, insert: 'x' }], pandoc()).changes,
+    );
+    keepsBos(out, ['kb45'], 'x after the rule');
+    expect(tableIn(newestView(out).text), newestView(out).text).toBe(true);
+    expect(tableIn(originalView(out).text)).toBe(true);
+    // The letter is a paragraph of its own under the table, as Track Changes off writes it.
+    expect(newestView(out).text).toContain(`${SMALL}\n\nx\n`);
+    const ours = parse(out)
+      .marks.filter((mark) => mark.entry.by === 'ada')
+      .map((mark) => mark.id);
+    const accepted = applyChanges(
+      out,
+      acceptAll(out, (mark) => ours.includes(mark.id), 'pandoc'),
+    );
+    expect(tableIn(bodyOf(accepted))).toBe(true);
+  });
+
+  it('deleting a paragraph that holds Bo’s insertion beside the table asks to accept his first', () => {
+    const text = file(`Before<!--ins tftf--> more<!--/tftf-->.\n\n${SMALL}\n\nAfter.`, {
+      tftf: 'bo',
+    });
+    // The paragraph and its line break, as a selection of it from its start to the next line.
+    const to = text.indexOf('.\n') + 2;
+    let error: unknown;
+    let out: string | undefined;
+    try {
+      out = applyChanges(text, trackedEdits(text, [{ from: 0, to, insert: '' }], pandoc()).changes);
+    } catch (caught) {
+      error = caught;
+    }
+    // His insertion would be deleted with the paragraph: never into Ada's old text, and never made
+    // without tracking (which would lose it); the editor asks to accept it first, and names him.
+    expect(out, out).toBeUndefined();
+    expect(error).toBeInstanceOf(EditError);
+    expect(pendingInTheWay(error as EditError), (error as Error).message).toBe(true);
+  });
+
+  it('a heading on the paragraph under a commented table is written, the comment Bo’s', () => {
+    const text = file(
+      `Before.\n\n<!--cmt kb45-->\n\n${SMALL}\n<!--/kb45-->\nAfter.`,
+      {},
+      thread('kb45', 'bo', 'Which?'),
+    );
+    const at = text.indexOf('After.');
+    for (const to of ['h2', 'ul'] as const) {
+      const out = applyChanges(
+        text,
+        trackedFormat(text, { from: at, to: at + 6 }, { kind: 'block', to }, pandoc()).changes,
+      );
+      keepsBos(out, ['kb45'], to);
+      expect(newestView(out).text).toContain(to === 'h2' ? '## After.' : '- After.');
+      expect(tableIn(newestView(out).text)).toBe(true);
+      expect(tableIn(originalView(out).text)).toBe(true);
+    }
   });
 });

@@ -1546,7 +1546,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/grid-beside.ts',
     'GRID_TRACK',
     'widen',
-    'beside a grid table (#2289), a tracked edit or format change whose replacement would take another person’s pending change into its old text, where no replacement written around their mark holds it; before #2289 it was written, and accepting it decided theirs. The editor asks to make it without tracking',
+    'beside a grid table (#2289), a tracked edit or format change whose replacement would take another person’s pending change into its old text, where no replacement written around their mark holds it; before #2289 it was written, and accepting it decided theirs. The editor asks to make it without tracking, which keeps their changes (where it would not, `GRID_THEIRS` below)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_THEIRS',
+    'widen',
+    'beside a grid table (#2289), the same edit where making it without tracking would lose another person’s pending change: theirs to accept first, never an edit made without tracking (`pendingInTheWay`, as #1601). The editor asks whether to accept it, naming whose it is',
   ],
   [
     'packages/format/src/untracked.ts',
