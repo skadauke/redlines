@@ -1177,6 +1177,52 @@ describe("#2423's round 3: no split in a paragraph, a `>` with no space, CRLF", 
     );
     expectEachLineOldOrNew('one replacement', before, one);
   });
+  // Three wrong writes that a check of each line against all the file's lines passes (#2423's
+  // round 3): each line is checked at its place, and with the text the edit asks for, both ends.
+  it('the check of each line fails a swap, a dropped line and a doubled one', () => {
+    const before = file('> Same words.\n>\n> Other words.\n');
+    const wanted = newestView(before).text;
+    // Rejected, the second paragraph reads the first one's words.
+    const swap = file('> Same words.\n>\n> <!--sub k3x9 Same words.-->Other words.<!--/k3x9-->\n', {
+      k3x9: 'ada',
+    });
+    expect(() => expectEachLineOldOrNew('swap', before, swap)).toThrow(/rejected/);
+    // Accepted, `Other words.` is gone.
+    const drop = file(
+      '> <!--sub k3x9 Same words.\\n>\\n> Other words.-->Same words.<!--/k3x9-->\n',
+      {
+        k3x9: 'ada',
+      },
+    );
+    expect(() => expectEachLineOldOrNew('drop', before, drop, wanted)).toThrow(/accepted/);
+    // Accepted, `Same words.` twice.
+    const twice = file(
+      '> Same words.\n>\n> <!--sub k3x9 Other words.-->Same words.<!--/k3x9-->\n',
+      {
+        k3x9: 'ada',
+      },
+    );
+    expect(() => expectEachLineOldOrNew('twice', before, twice, wanted)).toThrow(/accepted/);
+    // In the middle of the text, where both ends are right: two marks, the second's old text the
+    // first line's, so that rejecting it alone puts `Same words.` in the second place twice over.
+    const before3 = file('> Same words.\n>\n> Other words.\n>\n> Last words.\n');
+    const middle = file(
+      '> <!--sub k3x9 Same words.-->New words.<!--/k3x9-->\n>\n> <!--sub m2b4 Same words.-->Other words.<!--/m2b4-->\n>\n> Last words.\n',
+      { k3x9: 'ada', m2b4: 'ada' },
+    );
+    expect(() => expectEachLineOldOrNew('middle', before3, middle)).toThrow(/rejected/);
+    // Two lines' own replacements, one accepted and one rejected, read one line twice, rightly.
+    const two = file(
+      '> <!--sub k3x9 Same words.-->Other words.<!--/k3x9-->\n>\n> <!--sub m2b4 Other words.-->Same words.<!--/m2b4-->\n',
+      { k3x9: 'ada', m2b4: 'ada' },
+    );
+    expectEachLineOldOrNew(
+      'two',
+      before,
+      two,
+      newestView(file('> Other words.\n>\n> Same words.\n')).text,
+    );
+  });
   for (const eol of ['\n', '\r\n']) {
     const crlf = eol === '\n' ? '' : ', CRLF';
     const of = (body: string, marks: Record<string, string> = { m2bd: 'bo' }) =>

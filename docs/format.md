@@ -1324,7 +1324,10 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   no split, since they are no block break and the old text has them (`> <!--sub p5q6 Cotton
   wicks\n> burn -->⏎>⏎> > Cotton wicks⏎> > burn <!--/p5q6--><!--ins m2bd-->slow<!--/m2bd--> today.`,
   Bo's insertion after Ada's change).
-  Where no parting reads right (a mark across the lines' starts, a list's line before the blocks),
+  Where no parting reads right (a mark across the lines' starts, a list's line before the blocks,
+  and the shapes of #2533: a heading, a quote in a list item, a callout, Quote off inside another
+  person's new text, and blocks of more than 40 lines, where reading every order of the parts' marks
+  costs too much),
   the write of the unit that leaves another person's marks out is taken (§3.12), and where none is
   either, the person is asked whether to make the change without tracking, the question naming
   whose pending change it can't keep apart.

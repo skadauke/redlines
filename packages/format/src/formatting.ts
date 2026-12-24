@@ -40,6 +40,7 @@ import {
   scaffold,
 } from './blocks.ts';
 import { blankAfter, blankBefore } from './blank-lines.ts';
+import { excerptOf } from './excerpt.ts';
 import { leadKept } from './lead-kept.ts';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
@@ -134,7 +135,7 @@ import {
 import type { Place } from './inline.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { markerRanges } from './markers.ts';
-import { serializeLedger } from './ledger-write.ts';
+import { serializeLedger, setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
 import { scan } from './scan.ts';
 import { fineEdits as trackedEdits, type TrackedEdits } from './track.ts';
@@ -2794,6 +2795,64 @@ function quoteTracked(
   deeper = false,
 ): TrackedEdits {
   assertInText(text, range);
+  // In a long file, written and checked on the blocks around the range alone, with a ledger of
+  // their own marks: every check reads the file many times over, and the quote's write never
+  // reaches past its blocks (#2423's round 3: a key in a 0.5 MB file took 2.5 s, Shift-Tab 14 s).
+  const parsed = parse(text);
+  const part = excerptOf(text, parsed, [{ ...range, insert: '' }]);
+  if (!part) return quoteTrackedIn(text, range, on, ctx, deeper);
+  const own = parse(part.text);
+  const small = applyChanges(
+    part.text,
+    setLedger(part.text, normalizeLedger(part.text, own.ledger)),
+  );
+  const done = quoteTrackedIn(
+    small,
+    { from: part.toExcerpt(range.from), to: part.toExcerpt(range.to) },
+    on,
+    ctx,
+    deeper,
+  );
+  if (done.changes.length === 0) return done;
+  // The ids it drew are new in the whole file too; else the file is written whole.
+  const ids = new Set(Object.keys(parsed.ledger.marks));
+  if (done.markIds.some((id) => ids.has(id) && !own.ledger.marks[id])) {
+    return quoteTrackedIn(text, range, on, ctx, deeper);
+  }
+  const smallLedger = parse(small).ledgerRange?.from ?? small.length;
+  const body = done.changes
+    .filter((change) => change.from < smallLedger)
+    .map((change) => ({ ...change, from: part.toFile(change.from), to: part.toFile(change.to) }));
+  // The file's ledger, with the entries the write gave its new and changed marks (and people).
+  const written = parse(applyChanges(small, done.changes)).ledger;
+  const marks = { ...parsed.ledger.marks };
+  for (const id of [...done.markIds, ...done.extendedIds]) {
+    const entry = written.marks[id];
+    if (entry) marks[id] = entry;
+  }
+  const known = new Set(parsed.ledger.people.map((person) => person.handle));
+  const people = [
+    ...parsed.ledger.people,
+    ...written.people.filter((person) => !known.has(person.handle)),
+  ];
+  const bodyAfter = applyChanges(text, body);
+  let delta = 0;
+  for (const change of body) delta += change.insert.length - (change.to - change.from);
+  const ledgerChanges = setLedger(
+    bodyAfter,
+    normalizeLedger(bodyAfter, { ...parsed.ledger, people, marks }),
+  ).map((change) => ({ ...change, from: change.from - delta, to: change.to - delta }));
+  return { ...done, changes: [...body, ...ledgerChanges] };
+}
+
+/** `quoteTracked` on the file as it is given. */
+function quoteTrackedIn(
+  text: string,
+  range: Range,
+  on: boolean,
+  ctx: EditContext,
+  deeper: boolean,
+): TrackedEdits {
   const none: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
   const view = newestView(text);
   const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
@@ -2925,6 +2984,16 @@ export function aroundMarks(
   );
 }
 
+/**
+ * The most lines of the blocks a change of quote level is in, for the write parted around their
+ * marks (`aroundMarks`): every order of deciding the parts' marks is read over the blocks, 27
+ * readings for three marks. Tab in a one-paragraph quote of 39 lines took 105 ms (110 in CRLF) in a
+ * slot run at load 30, a third of 300 ms (#2423's round 3: 177 s for a quote of 2,000 lines, before
+ * its splits were taken out at once). Longer blocks are written as they were before the parted
+ * write, and never with another person's mark folded in; they are #2533's.
+ */
+export const PARTED_MOST_LINES = 40;
+
 /** `aroundMarks`, its parts as the edits reach, or (`whole`) each run on to its line's end. */
 function aroundMarksAt(
   text: string,
@@ -2955,6 +3024,19 @@ function aroundMarksAt(
   const first = placed[0];
   const last = placed.at(-1);
   if (!first || !last) return null;
+  // Blocks of more lines than PARTED_MOST_LINES are written as before #2423 (asked, or the unit's
+  // write that keeps their marks out): checking every order of the parts' marks reads the whole
+  // stretch a few dozen times, a few ms a line.
+  const blockFrom = blankBefore(text, Math.max(0, first.from - 2))?.from ?? 0;
+  const blockTo = blankAfter(text, last.to)?.from ?? end;
+  let lines = 0;
+  for (
+    let at = text.indexOf('\n', blockFrom);
+    at >= 0 && at < blockTo;
+    at = text.indexOf('\n', at + 1)
+  ) {
+    if (++lines > PARTED_MOST_LINES) return null;
+  }
   // The stretch of the edits, parted at the marks in it: one replacement for each part with edits.
   const cuts: Range[] = [];
   let at = first.from;
@@ -3059,8 +3141,10 @@ function withoutOwnSplits(text: string, done: TrackedEdits, parsed: Parsed): Tra
     .marks.filter((mark) => mark.kind === 'split' && !known.has(mark.id))
     .map((mark) => mark.id);
   if (splits.length === 0) return done;
+  // All at once: one reading of the file, not one for each split, which a long quote has one of on
+  // every line (#2423's round 3: Tab in a quote of 2,000 lines took minutes).
   try {
-    for (const id of splits) after = applyChanges(after, accept(after, id));
+    after = applyChanges(after, acceptMarks(after, splits));
   } catch (error) {
     if (error instanceof EditError) return null;
     throw error;
@@ -4004,6 +4088,42 @@ export function untrackedFormat(
   op: FormatOp,
   ctx: UntrackedContext = {},
 ): TextChange[] {
+  // A quote level in a long file: made on the blocks around the range alone, as `quoteTracked`
+  // writes it (#2423's round 3), with the file's ledger kept but for the entries of marks it ends.
+  if (op.kind === 'quote') {
+    const parsed = parse(text);
+    const part = excerptOf(text, parsed, [{ ...range, insert: '' }]);
+    if (part) {
+      const own = parse(part.text);
+      const small = applyChanges(
+        part.text,
+        setLedger(part.text, normalizeLedger(part.text, own.ledger)),
+      );
+      const smallLedger = parse(small).ledgerRange?.from ?? small.length;
+      const made = untrackedFormat(
+        small,
+        { from: part.toExcerpt(range.from), to: part.toExcerpt(range.to) },
+        op,
+        ctx,
+      );
+      const body = made
+        .filter((change) => change.from < smallLedger)
+        .map((change) => ({
+          ...change,
+          from: part.toFile(change.from),
+          to: part.toFile(change.to),
+        }));
+      // The ledger is written again only where the edit changed the excerpt's (a mark it ends).
+      if (!made.some((change) => change.to > smallLedger)) return body;
+      const bodyAfter = applyChanges(text, body);
+      let delta = 0;
+      for (const change of body) delta += change.insert.length - (change.to - change.from);
+      const ledgerChanges = setLedger(bodyAfter, normalizeLedger(bodyAfter, parsed.ledger)).map(
+        (change) => ({ ...change, from: change.from - delta, to: change.to - delta }),
+      );
+      return [...body, ...ledgerChanges];
+    }
+  }
   const grid = withDialect(ctx.dialect, () =>
     gridFormatted(text, range, op, (part) =>
       formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
