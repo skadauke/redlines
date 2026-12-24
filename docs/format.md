@@ -2858,7 +2858,14 @@ the list.
 
 A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
 next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
-on the line after it. GFM reads the box and the text on the next line as the item's, and no reader
+on the line after it. A replacement of a task's text, or of its first block, where no edit is in
+front of the box's end, starts after the box too (`- [x] <!--sub k3x9 two-->`⏎`  two`⏎`- [ ] pqa`…,
+items that hold code pasted at a task's end, #2043): only where that write fails, or the edit is
+white space typed right after the box, does the replacement take the box in, from the bullet's
+end. Tasks pasted into an item that is no task are written with the item's marker again, so that
+the change holds the marker and the box stays behind it (`- one<!--sub k3x9 \n- -->`⏎`- [ ] pqa`…):
+an insertion after the bullet would put its opener between the bullet and the new box, where a
+reader with GFM's task lists draws no checkbox. GFM reads the box and the text on the next line as the item's, and no reader
 shows that line break: the suites' oracle reads it as the space of `- [ ] Three` (§12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else

@@ -568,22 +568,6 @@ function listByLines(state: EditorState, pos: number): { from: number; to: numbe
   return { from: doc.line(start).from + quote.length, to: doc.line(end).to };
 }
 
-/**
- * Whether the list at `pos` holds a task. There, where the tracked layer has no fine form for
- * pasted items, the paste goes in as text, as it did before #1876: a widened change of a task can
- * start between its marker and its box, which #1993 settles in the format (#2043).
- */
-export function inTaskList(
-  state: EditorState,
-  pos: number,
-  clock: ParseClock = parseClock(),
-): boolean {
-  const list = outermostList(state, pos, clock);
-  if (!list) return false;
-  const text = state.sliceDoc(state.doc.lineAt(list.from).from, list.to);
-  return /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\](?=[ \t]|$)/m.test(text);
-}
-
 function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
@@ -666,6 +650,25 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     selection: EditorSelection.single(at + insert.length),
     userEvent,
   });
+  // A task pasted first into an item that is no task, with Track Changes on: its box would be new
+  // text right behind the item's marker, where the change's opener would stand between them and a
+  // reader with GFM's task lists draws no checkbox (format §3.3). The item's marker is written
+  // again with the pasted items, so that the change holds it and the box stays behind it (#2043).
+  const markFrom = item.node.getChild('ListMark')?.from;
+  const boxFirst =
+    !!state.field(trackingField, false) && !item.task && !!pasted[0]?.box && markFrom !== undefined;
+  const withMarker = (to: number, after = '') => {
+    const insert =
+      items(0)
+        .map((c, i) => (i === 0 ? c.slice(item.indent.length) : sep + c))
+        .join('') + after;
+    return {
+      changes: [{ from: markFrom!, to, insert }],
+      selection: EditorSelection.single(markFrom! + insert.length - after.length),
+      userEvent: 'input.paste' as const,
+      caretAfterText: { from: markFrom!, text: insert.slice(0, insert.length - after.length) },
+    };
+  };
 
   if (empty) {
     // Only on the item's own line (not on a line after it), with the caret behind its marker and
@@ -680,6 +683,7 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     if (head < (box?.to ?? markEnd) || head > at || state.sliceDoc(head, at).trim()) return null;
     const spaced = /[ \t]$/.test(state.sliceDoc(line.from, at));
     if (!spaced && state.field(trackingField, false)) return null;
+    if (boxFirst) return withMarker(at);
     return done(at, (spaced ? '' : ' ') + inPlace() + rest());
   }
   // The start of a later paragraph of the item: no item of its own to put them before, so the
@@ -691,6 +695,7 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     const box = item.node.getChild('Task');
     const copy = box ? state.sliceDoc(box.from, block.text.from) : '';
     const tail = `${sep}${item.indent}${markerAt(pasted.length)}${item.after}${copy}`;
+    if (boxFirst) return withMarker(start, tail);
     const insert = inPlace() + rest();
     return {
       changes: [{ from: start, insert: insert + tail }],

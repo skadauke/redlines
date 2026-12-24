@@ -90,7 +90,6 @@ import { quartoCalloutBoxes } from '../preview/quarto-callout.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
 import {
   bareMarkerAt,
-  inTaskList,
   parseClock,
   type ParseClock,
   pastedItems,
@@ -661,17 +660,6 @@ export function pasteListItems(
     if (refusedHere) return 'refused';
     return heldHere ? 'asked' : 'made';
   };
-  /** In a list of tasks, whether the tracked layer has no fine form for an edit: the paste goes in
-   * as text there, as before #1876 (#2043). */
-  const unfineInTasks = (at: EditorState, edit: KeyEdit) =>
-    at
-      .update({
-        changes: edit.changes,
-        selection: edit.selection,
-        userEvent: edit.userEvent,
-        annotations: probeAnnotation.of(true),
-      })
-      .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
   /** The text before and after the last step that went in, read only where `rest` needs it. */
   let written: { before: EditorState; after: EditorState } | null = null;
   /**
@@ -743,9 +731,8 @@ export function pasteListItems(
   // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
   // that holds it, written with the items as items, or asks, as for any edit: a paste of items
   // never goes in as text, which would leave its first marker in the item (#1876). In a list of
-  // tasks the paste goes in as text there, as before (`inTaskList`). Where the first step would be
-  // refused, the paste goes in as text too.
-  const tasks = inTaskList(state, main.head, clock);
+  // tasks too: the replacement of a task's text starts after its box (#2043). Where the first step
+  // would be refused, the paste goes in as text.
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {
@@ -774,7 +761,7 @@ export function pasteListItems(
     const planned = planListPaste(state, pasted, clock);
     if (!planned) return false;
     const first = probe(state, planned);
-    if (first === 'refused' || (tasks && unfineInTasks(state, planned))) return false;
+    if (first === 'refused') return false;
     // With Track Changes on, the items and what followed them in one insertion where that is made as
     // it is: the rest written as a step after the items' own insertion may have none.
     const trailing = pasted.at(-1)?.trailing;
@@ -817,13 +804,7 @@ export function pasteListItems(
   if (probe(state, deletion) !== 'made') return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
   const planned = planListPaste(without, pasted, clock);
-  if (
-    !planned ||
-    probe(without, planned) === 'refused' ||
-    (tasks && unfineInTasks(without, planned))
-  ) {
-    return false;
-  }
+  if (!planned || probe(without, planned) === 'refused') return false;
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.
   if (view.state.doc.eq(state.doc)) return true;
