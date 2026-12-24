@@ -103,3 +103,47 @@ describe('lines of four spaces pasted in a quote with no space after `>`', () =>
     });
   }
 });
+
+// Round 3 of #2444's review: four and five lines. The pass over each break moves the next line's
+// lead into it, so a line after the second starts with no white space of its own: the break before
+// it, which took the lead, is read as well. Ada's insertion, Bo's insertion his, no payload.
+describe('four and five lines of four spaces pasted in a quote with no space after `>`', () => {
+  for (const [paste, body] of [
+    [
+      '    pqc\n    pqd\n    pqe\n    pqf',
+      '>pa <!--ins zbb9-->bo<!--/zbb9--> ra⏎>⏎><!--ins zcb9-->⏎>⏎>    pqc⏎    pqd⏎    pqe⏎    pqf<!--/zcb9-->⏎>⏎>en d',
+    ],
+    [
+      '    pqc\n    pqd\n    pqe\n    pqf\n    pqg',
+      '>pa <!--ins zbb9-->bo<!--/zbb9--> ra⏎>⏎><!--ins zcb9-->⏎>⏎>    pqc⏎    pqd⏎    pqe⏎    pqf⏎    pqg<!--/zcb9-->⏎>⏎>en d',
+    ],
+  ] as const) {
+    for (const eol of ['LF', 'CRLF'] as const) {
+      it(`${JSON.stringify(paste)}, ${eol}`, () => {
+        const nl = eol === 'CRLF' ? '\r\n' : '\n';
+        const doc = '>pa <ins>bo</ins> ra⏎>⏎>‸⏎>⏎>en d⏎'.replaceAll(
+          '⏎',
+          eol === 'CRLF' ? '\r⏎' : '⏎',
+        );
+        const typed = paste.replaceAll('\n', nl);
+        const run = (tc: boolean) =>
+          runScript({ name: doc, doc, keys: [{ paste: typed }], tc, others: 'bo', expect: {} });
+        const off = run(false);
+        const on = run(true);
+        expect(on.refusals).toEqual([]);
+        // (The script writes its ledger with LF line breaks: the body is read up to it.)
+        expect(on.file.slice(0, on.file.indexOf('<!-- redlines')).trimEnd()).toBe(
+          body.replaceAll('⏎', nl),
+        );
+        expect(
+          parse(on.file)
+            .marks.filter(isBo)
+            .map((mark) => mark.kind),
+        ).toEqual(['ins']);
+        expect(on.file).not.toMatch(/<!--sub /);
+        expect(read(newestView(on.file).text)).toBe(read(newestView(off.file).text));
+        checkInvariants(on);
+      });
+    }
+  }
+});

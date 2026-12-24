@@ -1391,8 +1391,9 @@ function breaksAsFileReads(tokens: Token[]): void {
     const before = tokens[i - 2];
     if (!brk || !('brk' in brk) || !line || !('text' in line) || line.fence) continue;
     if (!next || !('text' in next) || next.fence || !before || !('brk' in before)) continue;
-    if (!/^[ \t]/.test(line.text)) continue;
     const taken = before.brk.slice(before.brk.lastIndexOf('\n') + 1);
+    // (The pass over the break before may have moved this line's lead into that break.)
+    if (!/^[ \t]/.test(line.text) && !/[ \t]$/.test(taken)) continue;
     const whole = taken + line.text;
     const prefix = linePrefixAt(whole, whole.length);
     const length = breakLength(prefix, brk.brk + next.text, true);
