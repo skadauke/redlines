@@ -750,42 +750,52 @@ function askBeside(
   const line = state.doc.lineAt(image.to);
   const end = line.number < state.doc.lines ? state.doc.line(line.number + 1).to : line.to;
   const range = { from: image.from, to: end };
-  for (const choice of acceptChoices(state, [range], undefined, (mark) => mark.entry.by !== me)) {
-    const accepted = state.update({
-      changes: choice.changes,
-      annotations: trackedEditAnnotation.of(true),
-    }).state;
-    const at = choice.changes.mapPos(image.from, 1);
-    // (read to the caption's line, as the editor's own state is before the command: a parse cut
-    // short by time would read the picture's container otherwise)
-    ensureSyntaxTree(
-      accepted,
-      Math.min(accepted.doc.length, choice.changes.mapPos(end, 1) + 1),
-      2000,
-    );
-    const again = imageAt(accepted, at);
-    const edit = again && lookEdit(accepted, again, look);
-    if (!edit || edit.blocked) continue;
-    const tr = accepted.update(lookSpec(edit));
-    if (tr.effects.some((effect) => effect.is(refusedEditEffect))) continue;
-    if (takesTheirs(accepted, tr).length) continue;
-    const asked = askAccept(view, {
-      title: choice.words.title,
-      make: (made) => {
-        made.dispatch({
-          changes: choice.changes,
-          annotations: [isolateHistory.of('before'), trackedEditAnnotation.of(true)],
-          userEvent: 'input.image.size',
-        });
-        writeLook(made, look, at, notice, true);
-      },
-    });
-    if (!asked) notice?.(IMAGE_PARTS_PARAGRAPH);
-    return asked;
-  }
+  // (the changes to accept first, where that lets the look be tracked with the rest kept out:
+  // asked, and true or false as the question was put; undefined where no choice does)
+  const accepting = (only?: (mark: MarkRange) => boolean): boolean | undefined => {
+    for (const choice of acceptChoices(state, [range], undefined, only)) {
+      const accepted = state.update({
+        changes: choice.changes,
+        annotations: trackedEditAnnotation.of(true),
+      }).state;
+      const at = choice.changes.mapPos(image.from, 1);
+      // (read to the caption's line, as the editor's own state is before the command: a parse cut
+      // short by time would read the picture's container otherwise)
+      ensureSyntaxTree(
+        accepted,
+        Math.min(accepted.doc.length, choice.changes.mapPos(end, 1) + 1),
+        2000,
+      );
+      const again = imageAt(accepted, at);
+      const edit = again && lookEdit(accepted, again, look);
+      if (!edit || edit.blocked) continue;
+      const tr = accepted.update(lookSpec(edit));
+      if (tr.effects.some((effect) => effect.is(refusedEditEffect))) continue;
+      if (takesTheirs(accepted, tr).length) continue;
+      const asked = askAccept(view, {
+        title: choice.words.title,
+        make: (made) => {
+          made.dispatch({
+            changes: choice.changes,
+            annotations: [isolateHistory.of('before'), trackedEditAnnotation.of(true)],
+            userEvent: 'input.image.size',
+          });
+          writeLook(made, look, at, notice, true);
+        },
+      });
+      if (!asked) notice?.(IMAGE_PARTS_PARAGRAPH);
+      return asked;
+    }
+    return undefined;
+  };
+  const theirsFirst = accepting((mark) => mark.entry.by !== me);
+  if (theirsFirst !== undefined) return theirsFirst;
   // No acceptance lets it be tracked: made without tracking, their change named.
   const untracked = lookEdit(state, image, look, false);
   if (!untracked || untracked.blocked) {
+    // (the question that accepts the person's own changes too, where that lets it be tracked)
+    const all = accepting();
+    if (all !== undefined) return all;
     notice?.(untracked?.blocked ?? IMAGE_PARTS_PARAGRAPH);
     return false;
   }
@@ -812,6 +822,10 @@ function askBeside(
     ],
   });
   if (trial.effects.some((effect) => effect.is(refusedEditEffect))) {
+    // (then the question that accepts their changes and the person's own beside the picture,
+    // where that lets it be tracked, as with Track Changes off; said only where none does)
+    const all = accepting();
+    if (all !== undefined) return all;
     notice?.(IMAGE_PARTS_PARAGRAPH);
     return false;
   }

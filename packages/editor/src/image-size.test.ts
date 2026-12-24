@@ -1163,7 +1163,8 @@ describe('sizing a picture beside another person’s change that a tracked write
   }
 
   // Ada's own deletion right after the picture and his insertion in the caption: the untracked
-  // write would be refused, so nothing is asked that Make Edit couldn't make (the review of #2525).
+  // write would be refused, so nothing is asked that Make Edit couldn't make (the review of #2525);
+  // asked to accept both, as with Track Changes off, and then tracked.
   for (const crlf of [false, true]) {
     const lf = `${head}![a](b.png)<!--del k3x9 x-->\ncaption <!--ins q7c2-->w<!--/q7c2-->\n${marks.replace('marks:\n', 'marks:\n  k3x9: {by: ada, at: 2026-10-31T09:00Z}\n')}`;
     const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
@@ -1173,8 +1174,15 @@ describe('sizing a picture beside another person’s change that a tracked write
       setImageLook(editor.view, { width: 360 }, undefined, (message) => notices.push(message));
       await tick();
       expect(asked.filter((title) => title.includes('without tracking'))).toEqual([]);
-      if (editor.getDoc() === doc) expect(notices.length).toBeGreaterThan(0);
-      expect(editor.getDoc()).not.toContain('<!-\\-');
+      expect(asked).toEqual([
+        "Making this edit accepts Bo Chen's and your 2 pending changes in this paragraph. Make the edit?",
+      ]);
+      expect(notices).toEqual([]);
+      const text = editor.getDoc();
+      expect(text).not.toContain('<!-\\-');
+      expect(text).toContain('<img src="b.png" alt="a" width="360">');
+      expect(text).not.toContain('q7c2');
+      expect(text).not.toContain('k3x9');
     });
   }
 });
