@@ -4,6 +4,7 @@
 // this window's document. Each window runs all of this for its own document, and `windows.ts` is
 // what they do together; the updates are the app's, and the window shows them (`updates.ts`).
 
+import { EditorView } from '@codemirror/view';
 import { createAcpProvider } from '@redlines/agent-acp';
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
@@ -272,6 +273,13 @@ const gitAuthor: Author = await host.identity().catch(() => ({ handle: 'me', nam
 // Who makes the changes: the name from Preferences, or git's until it is set. One object, changed
 // in place when Preferences change it, because the review plugin keeps hold of it.
 const author: Author = { ...authorFrom(settings, gitAuthor) };
+
+/** What the tour's cards wait on: called after each edit and each change of the window's state. */
+const tourWatchers = new Set<() => void>();
+const tellTour = () => {
+  for (const watcher of tourWatchers) watcher();
+};
+
 const setAuthor = (next: Author) => {
   for (const key of Object.keys(author)) delete (author as unknown as Record<string, unknown>)[key];
   Object.assign(author, next);
@@ -895,6 +903,7 @@ const editor = createEditor(element('#editor'), {
     askImageSizesSoon();
     // A run whose comment is gone, taken back with Undo or however, stops.
     runsSawChange();
+    tellTour();
   },
   // An edit the editor refuses, such as a tracked change inside code, says why; so does one it
   // widened, which refuses nothing (#1188).
@@ -937,6 +946,7 @@ const editor = createEditor(element('#editor'), {
     // The markup view chosen last is kept for every window, for what each opens next.
     if (state.markupView !== settings.markupView) changeSettings({ markupView: state.markupView });
     render();
+    tellTour();
   },
 });
 ui = editor.getUiState();
@@ -2771,11 +2781,57 @@ async function runOnboarding(): Promise<void> {
   }
 }
 
+/** Bo's change in Welcome to Redlines, which the tour's third card asks to accept or reject. */
+const TRY_CHANGE = 'b4qd';
+
 /**
- * The tour: the Welcome document in this untouched window, and a card for each of the pen, the views
- * button, the palette, the sidebar and the report button.
+ * Every part of a change as it is drawn: the struck text, which carries the change's id, and the
+ * new text of a substitution, found by where it is in the file.
+ */
+function changeParts(id: string): HTMLElement[] {
+  const struck = [...document.querySelectorAll<HTMLElement>(`.cm-content [data-mark="${id}"]`)];
+  const mark = editor.getParsed().marks.find((each) => each.id === id);
+  if (!mark?.segments.length) return struck;
+  const from = mark.segments[0]!.content.from;
+  const to = mark.segments.at(-1)!.content.to;
+  const added = [...document.querySelectorAll<HTMLElement>('.cm-content .rl-ins')].filter(
+    (part) => {
+      try {
+        const at = editor.view.posAtDOM(part);
+        return at >= from && at < to;
+      } catch {
+        return false;
+      }
+    },
+  );
+  return [...struck, ...added];
+}
+
+/**
+ * Set in the page's storage, which every window shares, when the tour is to run in the window of
+ * Welcome to Redlines, because the window Try It was pressed in holds the person's text (#2351).
+ * The window that shows the document takes it, once, within a minute.
+ */
+const TOUR_PENDING = 'redlines.tour-pending';
+
+/** Runs the tour here if another window asked for it and this window shows Welcome to Redlines. */
+function takePendingTour(): void {
+  const asked = Number(localStorage.getItem(TOUR_PENDING));
+  if (!asked || !controller.state.demo) return;
+  localStorage.removeItem(TOUR_PENDING);
+  if (Date.now() - asked < 60_000) void runWelcomeTour();
+}
+addEventListener('storage', (event) => {
+  if (event.key === TOUR_PENDING && event.newValue) takePendingTour();
+});
+
+/**
+ * The tour (#2351): Welcome to Redlines in this window, and a card for each of making a change,
+ * switching views and back, and accepting or rejecting Bo's change, each waiting for it, then the
+ * last card.
  */
 async function runWelcomeTour(): Promise<void> {
+  const reviewWasOpen = review.isBarOpen();
   // The first run's window was in front: the tour is in this one.
   if (isTauri)
     await getCurrentWindow()
@@ -2783,45 +2839,63 @@ async function runWelcomeTour(): Promise<void> {
       .catch(() => {});
   await runTour({
     container: app,
-    // An untouched first window takes the document; a window that has one keeps it.
+    // An untouched first window takes the document. A window that holds the person's text keeps
+    // it: the document opens in a window of its own, which runs the tour (`takePendingTour`). The
+    // plain page's sample gives way to it, for a look at the cards.
     openWelcome: async () => {
-      if (isTauri && controller.untouched) await showWelcomeDocument();
+      if (controller.state.demo) return true;
+      if (controller.untouched || !isTauri) {
+        await showWelcomeDocument();
+        return true;
+      }
+      localStorage.setItem(TOUR_PENDING, String(Date.now()));
+      await openWelcomeDocument();
+      return false;
     },
     anchors: {
-      pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
-      views: () => document.querySelector<HTMLElement>('[data-tour="views"]'),
-      // The palette has no button: its card stands in the middle of the window, where it opens.
-      palette: () => null,
-      sidebar: () => document.querySelector<HTMLElement>('[data-tour="sidebar"]'),
-      sidebarTabs: () => document.querySelector<HTMLElement>('.rl-sidebar-tabs'),
-      report: () => document.querySelector<HTMLElement>('[data-tour="report"]'),
+      pen: () => [...document.querySelectorAll<HTMLElement>('[data-tour="pen"]')],
+      views: () => [...document.querySelectorAll<HTMLElement>('[data-tour="views"]')],
+      // Every part of the change: a substitution is its struck text and its new text.
+      change: () => changeParts(TRY_CHANGE),
     },
-    sidebar: tourSidebar(),
+    keys: {
+      nextChange: (() => {
+        const key = shortcutBook.keyOf('Review/Next Change');
+        return key ? displayKey(key) : null;
+      })(),
+    },
+    // Review Changes, if a step opened it, is closed for the last card.
+    tidy: () => {
+      if (!reviewWasOpen && review.isBarOpen()) review.closeBar();
+    },
+    watch: (changed) => {
+      tourWatchers.add(changed);
+      return () => tourWatchers.delete(changed);
+    },
+    ownChanges: () =>
+      editor
+        .getParsed()
+        .marks.filter((mark) => mark.entry.by === author.handle && mark.kind !== 'cmt').length,
+    view: () => editor.getUiState().view,
+    undecided: () => editor.getParsed().marks.some((mark) => mark.id === TRY_CHANGE),
+    othersChanges: () =>
+      editor
+        .getParsed()
+        .marks.filter((mark) => mark.entry.by !== author.handle && mark.kind !== 'cmt').length,
+    // Right before the change, which Next Change goes to from there; from its start it would go
+    // to the change after it.
+    toChange: () => {
+      const first = editor.getParsed().marks.find((mark) => mark.id === TRY_CHANGE)?.segments[0];
+      if (!first) return;
+      const at = Math.max(0, first.open.from - 1);
+      editor.view.dispatch({
+        selection: { anchor: at },
+        effects: EditorView.scrollIntoView(at, { y: 'center' }),
+      });
+    },
+    name: () => author.name,
     restoreFocus: () => editor.focus(),
   });
-}
-
-/**
- * The sidebar as the tour opens it (#1873): at a view, and then as it was before the tour, closed
- * again if it was closed.
- */
-function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } {
-  let before: { open: boolean; view: 'files' | 'chat' } | null = null;
-  return {
-    show(view) {
-      before ??= { open: settings.sidebarOpen, view: sidebar.view };
-      sidebar.setView(view);
-      if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
-      render();
-    },
-    restore() {
-      if (!before) return;
-      sidebar.setView(before.view);
-      if (settings.sidebarOpen !== before.open) changeSettings({ sidebarOpen: before.open });
-      render();
-      before = null;
-    },
-  };
 }
 
 // Help › Start as a New Install… and Restore My Setup (#1874): dev builds of the app only. In a
@@ -3340,8 +3414,9 @@ if (isTauri) {
     // The window About Redlines opened: the notices, as a document to read (#1597).
     await showAcknowledgements();
   } else if (start.welcome) {
-    // The window Help › Welcome to Redlines opened (#2351).
+    // The window Help › Welcome to Redlines opened (#2351), and the tour, if Try It asked for it.
     await showWelcomeDocument();
+    takePendingTour();
   } else if (start.session && start.path !== null) {
     // Another window on a document: its text is the session's, which the window's leader gives.
     controller.followSession(start.path);

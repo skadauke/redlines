@@ -793,10 +793,14 @@ export interface Editor {
    * Accepts a pending change by its mark id, in one step that Undo takes back. Given several ids,
    * such as the marks of one suggestion, it accepts them all in that one step, or none.
    *
+   * When the change holds other people's pending changes the person is asked first (#2325), and
+   * nothing is accepted until they answer Accept. `done` runs once the change is accepted: before
+   * it returns, or at that answer; never after Cancel, nor when nothing was accepted.
+   *
    * @throws EditError when there is no such change, when it is a comment, or when v0.1 doesn't
    *   decide its kind.
    */
-  accept(id: string | readonly string[]): void;
+  accept(id: string | readonly string[], done?: () => void): void;
   /**
    * Accepts every pending change the selection touches, or with only a caret every change of the
    * document, and turns Track Changes off, in one step that Undo takes back with the switch.
@@ -809,8 +813,8 @@ export interface Editor {
    * @throws EditError when the format can't write the decision.
    */
   acceptAllAndStopTracking(done?: () => void): 'done' | 'asked' | false;
-  /** Rejects a pending change by its mark id, as `accept` does. */
-  reject(id: string | readonly string[]): void;
+  /** Rejects a pending change by its mark id, as `accept` does; `done` runs once it is rejected. */
+  reject(id: string | readonly string[], done?: () => void): void;
   /**
    * A decision as the person saw it, for a window that shows marks a while before a click lands on
    * newer text: `seen` is each mark's `seenOf`, taken when it was drawn. A mark that changed since,

@@ -2,7 +2,7 @@
 // The Alt Text bubble (#553): its field, Save and Cancel, "Describe with <agent>" and the states
 // around the agent's answer, and that nothing is written to the file before Save.
 import { forceParsing } from '@codemirror/language';
-import { createEditor, type Editor } from '@redlines/editor';
+import { createEditor, type Editor, IN_PLAIN } from '@redlines/editor';
 import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -88,11 +88,9 @@ describe('the command', () => {
     const { editor, notices } = mount();
     editor.setViewMode('raw');
     at(editor, 'A red');
-    expect(editor.getUiState().disabledReasons['image.altText']).toBe(
-      'Alt text works in Clean or Redlines.',
-    );
+    expect(editor.getUiState().disabledReasons['image.altText']).toBe(IN_PLAIN);
     expect(editor.commands.run('image.altText')).toBe(false);
-    expect(notices).toEqual(['Alt text works in Clean or Redlines.']);
+    expect(notices).toEqual([IN_PLAIN]);
     expect(bubble()).toBeNull();
   });
 
