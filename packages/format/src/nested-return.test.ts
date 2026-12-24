@@ -95,6 +95,31 @@ describe("Return right after a container line's indentation (#2291)", () => {
     });
   }
 
+  // A selection that starts right after the indentation, replaced by Return or by a paste that
+  // starts with a break, is read as the Return is (#2436).
+  const replaced: [string, string, (nl: string) => string][] = [
+    ['Return', 'beta', (nl) => nl + nl],
+    ['a paste that starts with a break', 'beta', (nl) => `${nl}${nl}Hello `],
+  ];
+  for (const [name, word, insert] of replaced) {
+    for (const crlf of [false, true]) {
+      it(`a selected word replaced by ${name}${crlf ? ', CRLF' : ''}: the file reads as its newest view`, () => {
+        const lf =
+          '- text alpha\n\n  - code delta plan\n\n    beta alpha plan\n\n    gamma note\n\n  delta alpha\n\n- last\n';
+        const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+        const nl = crlf ? '\r\n' : '\n';
+        const at = text.indexOf(`    ${word}`) + 4;
+        const edit = { from: at, to: at + word.length, insert: insert(nl) };
+        const { changes } = trackedEdits(text, [edit], context(ada, ['zcxq', 'zcxr', 'zcxs']));
+        const out = applyChanges(text, changes);
+        expect(readsAsNewest(out)).toBe(true);
+        expect(newestText(out)).toBe(
+          newestText(text.slice(0, edit.from) + edit.insert + text.slice(edit.to)),
+        );
+      });
+    }
+  }
+
   // A replacement whose new text holds a break, at the same place, is no typed Return: a picture
   // sized as one edit (`![a](b.png)` to its tag and parting, as an agent sends it) beside a mark of
   // Bo's is written as it was, and is sound (#2328's review).

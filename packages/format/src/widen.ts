@@ -2084,7 +2084,7 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
 }
 
 /**
- * Whether an edit types a line break (an insertion that starts with one) right after the white
+ * Whether an edit types a line break (new text that starts with one) right after the white
  * space that starts a line of a container (an item's later paragraph, a nested item's text): the
  * split that stands for the break is then alone on that line, an HTML block of the item, and the
  * text after the break leaves the indentation behind, which can end the list. The list then reads
@@ -2093,9 +2093,10 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
  */
 export function breakAfterLineIndent(text: string, edits: readonly TextChange[]): boolean {
   return edits.some((edit) => {
-    // Only a typed break: a replacement whose new text holds a break (a picture sized as one edit,
-    // with its parting) is written as it was, whose fine write reads as its newest view.
-    if (edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return false;
+    // Only a typed break, over a selection or not (#2436): a replacement whose new text holds a
+    // break later on (a picture sized as one edit, `<img …>` and its parting) is written as it was,
+    // whose fine write reads as its newest view.
+    if (!/^\r?\n/.test(edit.insert)) return false;
     const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
     // (a quote's `>` and the one space that goes with it are its marker, not indentation)
     return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
