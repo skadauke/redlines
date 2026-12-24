@@ -20,6 +20,8 @@ describe('a tab pasted at a line start in an item or a quote reads as the reader
     { doc: '1. pa <ins>bo</ins> ra⏎⏎   ‸⏎⏎2. en d⏎' },
     { doc: '> pa <ins>bo</ins> ra⏎>⏎> ‸⏎>⏎> en d⏎' },
     { doc: '> - pa <ins>bo</ins> ra⏎>⏎>   ‸⏎>⏎> - en d⏎' },
+    // A quote with no space after `>`: four spaces and a tab there are code (round 2).
+    { doc: '>pa <ins>bo</ins> ra⏎>⏎>‸⏎>⏎>en d⏎' },
     { doc: '- pa ra⏎⏎  ‸⏎⏎- en <ins>bo</ins> d⏎' },
     // An item whose text starts at column four: a tab there is four columns past it, code.
     { doc: '-   pa <ins>bo</ins> ra⏎⏎    ‸⏎⏎-   en d⏎' },
@@ -37,7 +39,7 @@ describe('a tab pasted at a line start in an item or a quote reads as the reader
     // A quoted item's tab lines, and a quote's tab lines with a blank line between them: the
     // code written whole reads otherwise there, and the narrower write takes Bo's change in (#2191).
     (doc.startsWith('> -') && !paste.startsWith('    ')) ||
-    (doc.startsWith('> pa') && paste.includes('\n\n')) ||
+    (/^>(?: |)pa/.test(doc) && paste.includes('\n\n')) ||
     // Two lines of four spaces and a tab in a bullet or a numbered item: the second line is the
     // item's text by its indentation, and the list is replaced, at the base too (#2191).
     (/^(?:- pa|1\.)/.test(doc) && paste === '    \tpqc\n    \tpqd');

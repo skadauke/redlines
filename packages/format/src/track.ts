@@ -1439,15 +1439,14 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
     if (!goesOn.startsWith(taken) || !/^ *$/.test(goesOn.slice(taken.length))) return false;
     return leadColumns(taken + token.text) >= goesOn.length;
   };
-  // In a list item or a quote, a line whose lead has a tab is left to the narrower write, as before
-  // #2415: the code block written whole there, with its closer on the line after it, reads
-  // otherwise in a quoted item (the review of #2444; spaces are written whole as before).
+  // In a list item or a quote, a line with a tab within its first tab stop is left to the narrower
+  // write, as before #2415: the code block written whole there, with its closer on the line after
+  // it, reads otherwise in a quoted item (the review of #2444; spaces are written whole as before).
   const tabInContainer = (i: number): boolean => {
     const token = tokens[i];
-    if (!token || !('text' in token) || !/^[ ]*\t/.test(token.text)) return false;
-    // Spaces in front of the tab that make code by themselves: the line is code, written whole as
-    // four spaces are (#2444's review, round 2).
-    if (codeIndented(containerOf(i), /^[ ]*/.exec(token.text)![0])) return false;
+    // (A tab within the first tab stop only: four spaces in front of it are code by themselves,
+    // written whole as four spaces are, #2444's review, round 2.)
+    if (!token || !('text' in token) || !/^ {0,3}\t/.test(token.text)) return false;
     return containerOf(i) !== '' || goesOn !== '';
   };
   const codeAt = (i: number): boolean =>
