@@ -163,6 +163,7 @@ import {
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
+  theirsTakenInSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -6235,6 +6236,7 @@ export function trackedEdits(
     edits.some((edit) => offFenceColumn(text, edit))
       ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
       : editsWidening(text, edits, ctx, true);
+  const taken = theirsTakenInSoFar();
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
@@ -6245,7 +6247,11 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
-    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    const made = leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    // Another person's mark was in the way of a write on a lazy line, and the write is another
+    // writer's: theirs to accept, as where no writer makes one (#2445).
+    if (theirsTakenInSoFar() !== taken) throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    return made;
   });
 }
 

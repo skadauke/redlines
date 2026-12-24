@@ -180,11 +180,11 @@ export function widen(
   // (A write not taken is no unit widened to, for the editor to tell of.)
   const told = heard.length;
   if (lazy === 'read') {
-    // Read so before #2445 too: the one write, without their mark.
-    const done = widenAsRead(text, edits, ctx, beside, blocks);
+    // Read so before #2445 too: the write the units before it make, without their mark.
+    const done = asBeforeLazyItemLines(() => widenAsRead(text, edits, ctx, beside, blocks));
     if (!folds(done)) return done;
     heard.length = told;
-    throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    throw theirsTakenIn();
   }
   const view = newestView(text);
   const lo = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
@@ -230,8 +230,19 @@ export function widen(
       if (attempt !== tries[0]) first ??= error;
     }
   }
-  if (folded || !first) throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+  if (folded || !first) throw theirsTakenIn();
   throw first;
+}
+
+/** How many times `widen` found another person's mark in the way of a lazy line's edit (#2445): a
+ * write that another writer makes after it, which the units before #2445 never reached, is not
+ * taken (`trackedEdits`). */
+let theirsTakenInCount = 0;
+export const theirsTakenInSoFar = (): number => theirsTakenInCount;
+
+function theirsTakenIn(): EditError {
+  theirsTakenInCount++;
+  return new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
 }
 
 /** The lines a write of the units before #2445 must stay in (`widen`): the ladder ends past them. */

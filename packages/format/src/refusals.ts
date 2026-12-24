@@ -700,6 +700,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
   [
+    'packages/format/src/track.ts',
+    'THEIRS_TAKEN_IN',
+    'widen',
+    "#2445: the same, where another writer would make a write after `widen` found their mark in the way of the lazy line's edit: theirs to accept, and the editor asks whether to accept it (`pendingInTheWay`, #1601)",
+  ],
+  [
     'packages/format/src/widen.ts',
     'THEIRS_TAKEN_IN',
     'widen',
