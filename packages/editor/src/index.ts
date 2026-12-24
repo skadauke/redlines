@@ -874,6 +874,20 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     seen?: readonly string[],
     bulk = false,
     asked = false,
+    done?: () => void,
+  ): DecisionOutcome => {
+    const outcome = decideNow(decision, id, seen, bulk, asked, done);
+    // Once the decision is made: not while the person is asked, nor when nothing was decided.
+    if (outcome.applied.length) done?.();
+    return outcome;
+  };
+  const decideNow = (
+    decision: 'accept' | 'reject',
+    id: string | readonly string[],
+    seen: readonly string[] | undefined,
+    bulk: boolean,
+    asked: boolean,
+    done: (() => void) | undefined,
   ): DecisionOutcome => {
     const who = author;
     const { random, now } = view.state.facet(editSourceFacet);
@@ -906,7 +920,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         askAccept(view, {
           title: heldQuestion(parsed, marks, held, author.handle),
           confirm: 'Accept',
-          make: () => void decide(decision, id, seen, bulk, true),
+          make: () => void decide(decision, id, seen, bulk, true, done),
         });
         return { applied: [], skipped };
       }
@@ -1231,12 +1245,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       view.dispatch({ effects: peopleCompartment.reconfigure(peopleFacet.of(next)) });
       tellNewPeople();
     },
-    accept: (id) => {
-      decide('accept', id);
+    accept: (id, done) => {
+      decide('accept', id, undefined, false, false, done);
     },
     acceptAllAndStopTracking: (done) => acceptAndStopAsked(false, done),
-    reject: (id) => {
-      decide('reject', id);
+    reject: (id, done) => {
+      decide('reject', id, undefined, false, false, done);
     },
     decideSeen: (decision, ids, seen, options) =>
       decide(decision, ids, seen, options?.bulk === true),
