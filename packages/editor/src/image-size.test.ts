@@ -812,6 +812,27 @@ describe('sizing a picture with a caption: decisions read as Track Changes off (
       '> ![a](b.png)\n> <!--del q7c2 caption words-->\n',
       marks,
     ],
+    // (outside a quote too: the closer on a line of its own above his deletion, #2476)
+    [
+      'a caption that is Bo’s deletion',
+      'Intro.\n\n![a](b.png)\n<!--del q7c2 caption words-->\n',
+      marks,
+    ],
+    [
+      'an item’s caption that is Bo’s deletion',
+      '- one\n\n  ![a](b.png)\n  <!--del q7c2 caption words-->\n',
+      marks,
+    ],
+    [
+      'an ordered item’s caption that is Bo’s deletion',
+      '1. one\n\n   ![a](b.png)\n   <!--del q7c2 caption words-->\n',
+      marks,
+    ],
+    [
+      'a nested item’s caption that is Bo’s deletion',
+      '- one\n  - two\n\n    ![a](b.png)\n    <!--del q7c2 caption words-->\n',
+      marks,
+    ],
     // (a caption line led by his comment, which decides no text: the tag alone)
     [
       'a caption led by Bo’s comment',
@@ -871,9 +892,10 @@ describe('sizing a picture with a caption: decisions read as Track Changes off (
     });
   }
 
-  // A caption line that starts with Bo's opener, outside a quote: no tracked write keeps his mark
-  // outside and reads alike once it is decided, so he decides first, as for a change right after
-  // the picture; nothing is changed. With Track Changes off the picture is sized.
+  // A caption line that starts with Bo's insertion or his deletion of a part of it: no tracked write
+  // keeps his mark outside and reads alike once it is decided, so he decides first, as for a change
+  // right after the picture. With no host to ask, nothing is changed, and the notice says so (with a
+  // host, the accept question: below, #2476). With Track Changes off the picture is sized.
   const led: [string, string][] = [
     ['a paragraph', 'Intro.\n\n'],
     ['an item', '- one\n\n'],
@@ -885,7 +907,6 @@ describe('sizing a picture with a caption: decisions read as Track Changes off (
     ['his insertion of the line', '<!--ins q7c2-->caption words<!--/q7c2-->'],
     ['his insertion leading it', '<!--ins q7c2-->caption<!--/q7c2--> words'],
     ['his deletion leading it', '<!--del q7c2 old -->caption words'],
-    ['his deletion of the line', '<!--del q7c2 caption words-->'],
   ];
   for (const [where, head] of led) {
     const prefix = head.startsWith('>')
@@ -898,8 +919,6 @@ describe('sizing a picture with a caption: decisions read as Track Changes off (
             ? '  '
             : '';
     for (const [lead, caption] of leads) {
-      // (a quote's caption that is his deletion of the whole line is parted: written, above)
-      if (where === 'a quote' && lead === 'his deletion of the line') continue;
       for (const crlf of [false, true]) {
         it(`in ${where}, a caption led by ${lead}${crlf ? ', CRLF' : ''}: decided first`, () => {
           const lf = `${head}${prefix}![a](b.png)\n${prefix}${caption}\n${marks}`;
@@ -912,6 +931,192 @@ describe('sizing a picture with a caption: decisions read as Track Changes off (
           expect(sized(doc, false).made).toBe(true);
         });
       }
+    }
+  }
+});
+
+// Another person's change beside the picture that no tracked write keeps outside (#2476): in the
+// caption under a picture in an item in a quote (`> - `) or a quote in an item (`- > `), where the
+// tracked writer takes the paragraph whole; a caption led by their opener, which keeps the caption
+// from being parted; and their deletion right after the picture on its line. The size asks first,
+// naming their change: accepting it, where the size is then tracked with nothing of anyone else's
+// in its old text, or, for a comment, which nothing accepts, making it without tracking.
+describe('sizing a picture beside another person’s change that a tracked write would take in (#2476)', () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const people = 'version: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n';
+  const marks = `\n<!-- redlines\n${people}marks:\n  q7c2: {by: bo, at: 2026-10-31T09:00Z}\n-->\n`;
+  const commented = `\n<!-- redlines\n${people}comments:\n  q7c2:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: Which?\n-->\n`;
+  const asking = (doc: string, answer: 'make' | 'cancel') => {
+    const asked: string[] = [];
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking: true,
+      openImage: () => {},
+      askUntracked: {
+        ask: (_reason, words) => {
+          asked.push(words.title);
+          return Promise.resolve(answer);
+        },
+        skip: () => false,
+      },
+    });
+    open.push(editor);
+    editor.view.dispatch({ selection: { anchor: doc.indexOf('![a]') + 1 } });
+    forceParsing(editor.view, doc.length, 5000);
+    return { editor, asked };
+  };
+  const html = (text: string) =>
+    readAs(text)
+      .replace(/<!--(?:(?!-->)[^])*-->/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/ ?(<[^>]*>) ?/g, '$1');
+  const bodyOf = (file: string) => file.split(/\r?\n<!-- redlines/)[0]!.trimEnd();
+  /** The file sized with Track Changes off. */
+  const off = (doc: string) => {
+    const { editor } = asking(doc, 'make');
+    editor.setTracking(false, { inFile: false });
+    setImageLook(editor.view, { width: 360 });
+    return editor.getDoc();
+  };
+  const accepts = (where: string) =>
+    `Making this edit accepts Bo Chen's 1 pending change in this ${where}. Make the edit?`;
+
+  const head = 'Intro.\n\n';
+  const rows: [string, string, string][] = [
+    [
+      'an item in a quote, his insertion',
+      '> - ![a](b.png)\n>   caption <!--ins q7c2-->words<!--/q7c2--> here\n',
+      'list item',
+    ],
+    [
+      'an item in a quote, his deletion',
+      '> - ![a](b.png)\n>   caption <!--del q7c2 gone-->words here\n',
+      'list item',
+    ],
+    [
+      'an item in a quote, his split',
+      '> - ![a](b.png)\n>   caption words<!--split q7c2-->\n>   here\n',
+      'list item',
+    ],
+    [
+      'an item in a quote, his insertion of the line',
+      '> - ![a](b.png)\n>   <!--ins q7c2-->caption words<!--/q7c2-->\n',
+      'list item',
+    ],
+    [
+      'a quote in an item, his insertion',
+      '- > ![a](b.png)\n  > caption <!--ins q7c2-->words<!--/q7c2--> here\n',
+      'paragraph',
+    ],
+    [
+      'a quote in an item, his deletion',
+      '- > ![a](b.png)\n  > caption <!--del q7c2 gone-->words here\n',
+      'paragraph',
+    ],
+    [
+      'a quote in an item, his split',
+      '- > ![a](b.png)\n  > caption words<!--split q7c2-->\n  > here\n',
+      'paragraph',
+    ],
+    [
+      'a quote in an item, his deletion leading it',
+      '- > ![a](b.png)\n  > <!--del q7c2 old -->caption words\n',
+      'paragraph',
+    ],
+    [
+      'a paragraph, his insertion leading the caption',
+      '![a](b.png)\n<!--ins q7c2-->caption<!--/q7c2--> words\n',
+      'paragraph',
+    ],
+    [
+      'an item, his deletion leading the caption',
+      '- ![a](b.png)\n  <!--del q7c2 old -->caption words\n',
+      'list item',
+    ],
+    [
+      'a quote, his insertion of the caption',
+      '> ![a](b.png)\n> <!--ins q7c2-->caption words<!--/q7c2-->\n',
+      'paragraph',
+    ],
+    [
+      'a paragraph, his deletion after the picture',
+      '![a](b.png)<!--del q7c2 x-->\ncaption words\n',
+      'paragraph',
+    ],
+    [
+      'an item, his deletion after the picture',
+      '- ![a](b.png)<!--del q7c2 x-->\n  caption words\n',
+      'list item',
+    ],
+    [
+      'a quote, his deletion after the picture',
+      '> ![a](b.png)<!--del q7c2 x-->\n> caption words\n',
+      'paragraph',
+    ],
+    [
+      'an item in a quote, his deletion after the picture',
+      '> - ![a](b.png)<!--del q7c2 x-->\n>   caption words\n',
+      'list item',
+    ],
+  ];
+  for (const [shape, body, where] of rows) {
+    for (const crlf of [false, true]) {
+      const lf = `${head}${body}${marks}`;
+      const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+      it(`in ${shape}${crlf ? ', CRLF' : ''}: asks to accept his change, and on Cancel changes nothing`, async () => {
+        const { editor, asked } = asking(doc, 'cancel');
+        expect(setImageLook(editor.view, { width: 360 })).toBe(true);
+        await tick();
+        expect(asked).toEqual([accepts(where)]);
+        expect(editor.getDoc()).toBe(doc);
+      });
+      it(`in ${shape}${crlf ? ', CRLF' : ''}: on Make, accepts his change and tracks the size`, async () => {
+        const { editor } = asking(doc, 'make');
+        setImageLook(editor.view, { width: 360 });
+        await tick();
+        const text = editor.getDoc();
+        const accepted = applyChanges(doc, acceptMarks(doc, ['q7c2']));
+        const read = parse(text);
+        // His change is accepted, nothing of anyone's is in a payload, and the size is Ada's.
+        expect(read.marks.some((mark) => mark.id === 'q7c2')).toBe(false);
+        expect(text).not.toContain('<!-\\-');
+        const ada = read.marks.filter((mark) => mark.entry.by === 'ada').map((mark) => mark.id);
+        expect(ada.length).toBeGreaterThan(0);
+        // Accepting Ada's change reads as the accepted file sized with Track Changes off, and
+        // rejecting it gives the accepted file back.
+        expect(html(applyChanges(text, acceptMarks(text, ada)))).toBe(html(off(accepted)));
+        expect(bodyOf(applyChanges(text, rejectMarks(text, ada)))).toBe(bodyOf(accepted));
+        // One Undo takes back the size and the acceptance.
+        undo(editor.view);
+        expect(editor.getDoc()).toBe(doc);
+      });
+    }
+  }
+
+  // A comment, which nothing accepts: made without tracking, his comment live and his.
+  const comments: [string, string][] = [
+    ['an item in a quote', '> - ![a](b.png)\n>   caption <!--cmt q7c2-->words<!--/q7c2--> here\n'],
+    ['a quote in an item', '- > ![a](b.png)\n  > caption <!--cmt q7c2-->words<!--/q7c2--> here\n'],
+  ];
+  for (const [shape, body] of comments) {
+    for (const crlf of [false, true]) {
+      const lf = `${head}${body}${commented}`;
+      const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+      it(`in ${shape}, his comment in the caption${crlf ? ', CRLF' : ''}: asks, naming it, and makes the size without tracking`, async () => {
+        const { editor, asked } = asking(doc, 'make');
+        setImageLook(editor.view, { width: 360 });
+        await tick();
+        expect(asked).toEqual([
+          "This change can't be tracked without taking in Bo Chen's comment next to it. Make the edit without tracking?",
+        ]);
+        const text = editor.getDoc();
+        expect(parse(text).marks.some((mark) => mark.id === 'q7c2')).toBe(true);
+        expect(text).not.toContain('<!-\\-');
+        expect(text).toBe(off(doc));
+      });
     }
   }
 });
