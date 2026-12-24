@@ -46,10 +46,14 @@ export interface Cut {
  *   above it is no list and its first kept line is not indented (which would join an item above);
  * - the text below the edit past the first blank line under a line of its own (no item, quote or
  *   indent), where it holds nothing and its own first line is no item, quote or indent either. The
- *   ledger stays.
+ *   ledger stays, or, where there is none, the body's last block.
  */
 export function cutsFor(text: string, edit: TextChange): Cut[] {
-  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const ledgerRange = parse(text).ledgerRange;
+  // What is left out below ends at the ledger, or, where there is none, at the body's last block:
+  // a ledger the write adds is written after it, never before text left out.
+  const finalBlock = text.replace(/\s+$/, '').lastIndexOf('\n\n');
+  const ledger = ledgerRange?.from ?? (finalBlock < 0 ? 0 : finalBlock + 2);
   // The block's last line: the line above the blank lines over the edit.
   let last = lineStart(text, edit.from);
   do {

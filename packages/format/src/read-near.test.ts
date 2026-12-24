@@ -135,3 +135,17 @@ describe('the write read near is the write read whole', () => {
     }
   }
 });
+
+describe('a file with no ledger yet', () => {
+  // The ledger the write adds goes after the body's last block, which is never left out.
+  it('keeps the ledger at the end', () => {
+    const text = `Title.\n\nIntro.\n\n${items(60, (i) => `- item ${i}`)}\n\n\n\npara\n\nmore\n\nlast\n`;
+    const at = text.indexOf('\n\n\n\npara') + 2;
+    const edit = { from: at, to: at, insert: '* pqa\n* pqb' };
+    expect(cutsFor(text, edit).every((cut) => cut.to <= text.indexOf('last'))).toBe(true);
+    const near = written(text, edit);
+    expect(near).toMatch(/last\n+<!-- redlines/);
+    readWhole(true);
+    expect(near).toBe(written(text, edit));
+  });
+});
