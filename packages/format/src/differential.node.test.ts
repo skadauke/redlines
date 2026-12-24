@@ -51,16 +51,70 @@ function written(make: () => string): string {
   }
 }
 
+/** `text` with `insert` typed over `length` characters at its last `word` (`past` it), tracked. */
+function over(
+  text: string,
+  word: string,
+  insert: string,
+  author = ada,
+  ids = ['k3x9', 'm4n5', 'p6q7', 'r8s2'],
+  length = 0,
+  past = 0,
+): string {
+  const from = text.lastIndexOf(word) + past;
+  const edit = { from, to: from + length, insert };
+  return applyChanges(text, trackedEdits(text, [edit], context(author, ids)).changes);
+}
+
+/**
+ * Files whose last closer stands alone at the end of the body where #2019's rule doesn't apply: after
+ * a line it could have shared, after a code block whose old text ends in a line break, a fence never
+ * closed, two closers on one line after a definition, an insertion's, and one with spaces after it.
+ */
+function endDocuments(): string[] {
+  const files: string[] = [];
+  for (const eol of ['\n', '\r\n']) {
+    const lines = (s: string) => s.replaceAll('\n', eol);
+    for (const block of ['apples pears', '# apples pears', '- apples pears', '> apples pears']) {
+      for (const final of ['', '\n']) {
+        files.push(over(lines(block + final), 'pears', lines('plums\n'), ada, undefined, 5));
+      }
+    }
+    files.push(over(lines('| a | b |\n| - | - |\n| apples pears | c |\n'), 'apples', 'x'));
+    files.push(over(lines('```\napples pears\n```\n\n'), 'apples', 'x'));
+    files.push(over(lines('```\napples pears\n```\n\n\n'), 'apples', 'x'));
+    files.push(over(lines('```\napples pears\n'), 'apples', 'x'));
+    files.push(over(lines('    apples pears\n\n'), 'apples', 'x'));
+    const theirs = over(lines('![a][pic]\n\n[pic]: picture.png\n'), 'ure.png', 'x', bo, [
+      'b2c4',
+      'b3c5',
+      'b4c6',
+    ]);
+    files.push(over(theirs, 'png', '', ada, undefined, 1, 2));
+  }
+  files.push('<!--ins k3x9-->More\n<!--/k3x9-->');
+  const spaced = over('apples pears\n', 'pears', 'plums\n', ada, undefined, 5);
+  files.push(spaced.replace(/(\n<!--\/k3x9-->)/, '$1  '));
+  return files;
+}
+
 describe('what the existing writers write', () => {
   it.skipIf(EXPECTED === undefined && process.env['REDLINES_DIGEST'] !== 'print')(
     'is what main wrote, for a fixed corpus of random documents and edits',
     () => {
       const hash = createHash('sha256');
       const add = (label: string, text: string) => hash.update(`${label}\u0000${text}\u0001`);
+      const documents: [number, string][] = [];
       for (let seed = 1; seed <= 150; seed++) {
         const random = seeded(seed * 13 + 5);
+        documents.push([seed, seed % 4 === 0 ? listDocument(random) : randomDocument(random)]);
+      }
+      // Closers alone at the end of the document that #2019's rule leaves as they were (the review of
+      // #2310): the random documents never reach them.
+      for (const [index, text] of endDocuments().entries()) documents.push([1000 + index, text]);
+      for (const [seed, text] of documents) {
+        const random = seeded(seed * 13 + 5);
         const below = (n: number) => Math.floor(random() * n);
-        const text = seed % 4 === 0 ? listDocument(random) : randomDocument(random);
         const view = newestView(text).text;
         add(`${seed} newest`, view);
         add(`${seed} original`, originalView(text).text);
