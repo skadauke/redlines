@@ -28,6 +28,7 @@
 // What cannot be put anywhere is refused with the code `no-legal-placement`; a change that would put
 // its markers inside code or an HTML comment, where nothing would read them, with `inside-code`.
 
+import { keptOut } from './kept-out.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import { offFenceColumn, withoutFenceStarts } from './div-ends.ts';
 import { isAlignPayload } from './format-ops.ts';
@@ -5782,13 +5783,15 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
     `This edit would leave ${words.pair}, so it can't be tracked.`,
     'no-legal-placement',
   );
-  // Two splits of the author's, one of them made by the edit, the one depending on the other:
-  // written again with the breaks between the typed lines as text (`breaksAsText`).
+  // Two splits of the author's, one of them made by the edit, the one depending on the other; or a
+  // split the edit made that depends on another person's change (lines pasted into their item,
+  // #2024): written again with the breaks between the typed lines as text (`breaksAsText`).
   const own = (id: string) => plan.ledger.marks[id]?.by === plan.ctx.author.handle;
   if (
-    own(depends.split) &&
-    own(depends.other) &&
-    (plan.created.includes(depends.split) || plan.created.includes(depends.other))
+    (own(depends.split) &&
+      own(depends.other) &&
+      (plan.created.includes(depends.split) || plan.created.includes(depends.other))) ||
+    (own(depends.split) && plan.created.includes(depends.split) && !own(depends.other))
   ) {
     ownBreaksDepend.add(error);
   }
@@ -6495,10 +6498,12 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const writeWith = (made: EditContext) =>
-    edits.some((edit) => offFenceColumn(text, edit))
-      ? withoutFenceStarts(() => editsWidening(text, edits, made, true))
-      : editsWidening(text, edits, made, true);
+  const writeOf = (on: string, asked: readonly TextChange[], made: EditContext) =>
+    asked.some((edit) => offFenceColumn(on, edit))
+      ? withoutFenceStarts(() => editsWidening(on, asked, made, true))
+      : editsWidening(on, asked, made, true);
+  // The ids the write draws, for the same insertion at another place to draw again (#2448).
+  const recorded = recordIds(ctx);
   const taken = theirsTakenInSoFar();
   // Another person's mark was in the way of a write on a lazy line: another writer's write, or its
   // refusal, is not the answer: their change is theirs to accept, or their comment kept by an edit
@@ -6515,11 +6520,10 @@ export function trackedEdits(
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
-      const recorded = recordIds(ctx);
       written = frontChecked(
         text,
-        () => writeWith(recorded.ctx),
-        () => writeWith(recorded.replay()),
+        () => writeOf(text, edits, recorded.ctx),
+        () => writeOf(text, edits, recorded.replay()),
       );
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
@@ -6530,7 +6534,9 @@ export function trackedEdits(
     const made = besideGrid(
       text,
       ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      leadWrittenAsNothing(text, edits, ctx, written) ??
+        keptOut(text, edits, ctx, written, writeOf, () => recorded.replay()) ??
+        written,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,

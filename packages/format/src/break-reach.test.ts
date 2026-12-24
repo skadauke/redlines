@@ -3,7 +3,7 @@ import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { parse } from './parse.ts';
 import { ada, file } from './test-helpers.ts';
 
-const marks = { s3vb: 'bo', w8nn: 'ada', d3x9: 'ada', k3x9: 'ada' };
+const marks = { s3vb: 'bo', w8nn: 'ada', d3x9: 'ada', k3x9: 'ada', m2bd: 'bo' };
 
 /** The split and the change in the way, when the body `after` has a split whose break could read
  * otherwise once other changes are decided, which `before` does not. */
@@ -170,5 +170,34 @@ describe('a split whose break depends on other changes (format §3.4, #101)', ()
       pair: 'your line break right next to another',
       first: 'one of them',
     });
+  });
+});
+
+describe('a split on a line under an item whose marker another change holds (#2024)', () => {
+  it('is one under a bullet typed in another person’s insertion', () => {
+    expect(
+      depends(
+        'text<!--ins m2bd--><!--split s3vb-->\n\n- <!--/m2bd--><!--ins k3x9-->\n  pqa<!--split w8nn-->\n\n  pqb<!--/k3x9-->',
+      ),
+    ).toEqual({ split: 'w8nn', other: 'm2bd' });
+  });
+
+  it('is one under a bullet typed after another person’s Return in a paragraph', () => {
+    expect(
+      depends(
+        'te<!--split s3vb-->\n\n- <!--ins k3x9-->\n  pqa<!--split w8nn-->\n\n  pqb<!--/k3x9-->xt',
+      ),
+    ).toEqual({ split: 'w8nn', other: 's3vb' });
+    expect(
+      depends(
+        'te<!--split s3vb-->\r\n\r\n- <!--ins k3x9-->\r\n  pqa<!--split w8nn-->\r\n\r\n  pqb<!--/k3x9-->xt',
+      ),
+    ).toEqual({ split: 'w8nn', other: 's3vb' });
+  });
+
+  it('is no other where nothing but the author’s own insertion is behind the marker', () => {
+    expect(
+      depends('te\n\n- <!--ins k3x9-->\n  pqa<!--split w8nn-->\n\n  pqb<!--/k3x9-->xt'),
+    ).toBeUndefined();
   });
 });
