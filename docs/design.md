@@ -560,8 +560,11 @@ The window, on the desktop:
   line of six short buttons H1 to H6 (each one's hint gives its name and key), Quote, Bulleted List,
   Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
   list of that kind, or turn the selected items into another kind, with Track Changes on and off,
-  as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
-  run. A conversion the block commands can't make (in a table cell; in Plain every command of the palette but Edit is grayed, §5.3) is
+  as the menu bar's Paragraph menu does (an item turned into another kind gets that kind's own
+  marker, `- `, `1. ` or `- [ ] `, by design: a `* ` bullet comes back as `- `, and `10.` as `1.`,
+  and the lines under it keep their place under its text, format §2.6, #2477); Check Item, Indent
+  and Outdent show only where they can run. A conversion the block commands can't make (in a table
+  cell; in Plain every command of the palette but Edit is grayed, §5.3) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
@@ -979,7 +982,9 @@ Redlines covers everything in the Markdown Guide's
 - **Blocks in a quote** (#1904): a block in a quote is drawn as it is outside one, inside the
   quote's bar, at any depth. Code is its box with none of the quote's `>` in it (they show where
   the caret is, as on the quote's other lines), a quote in a quote has a bar of its own beside the
-  outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
+  outer one, and an HTML block is drawn (in a list item too). A list item in a quote hangs as it
+  does outside one (#2505): its marker, its text, its later paragraphs and a picture of its own line
+  up after the quote's bar; code and a quote in such an item stay at the quote's text. The quote's bar goes on through the
   space between two of its blocks, and starts and stops at the space around the quote. An HTML
   block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
   after it is drawn as itself. So are its changes: a block deleted or replaced whole in a quote is
@@ -1349,7 +1354,9 @@ mode has no counterpart in the desktop app.
   own handles, and Plain has none. A press inside a selection of whole blocks drags them the same
   way; a press inside any other selection drags its text, as a picture is dragged: a caret in the
   drop line's blue stands where it would land among the words, its first words go with the
-  pointer, and letting go moves it there, selected, in one step to undo. That move is the text's
+  pointer, and letting go moves it there, selected, in one step to undo; letting go with ⌥ held
+  copies it there instead, as on the Mac (its newest text, typed in, tracked with Track Changes
+  on, and the text where it was stays as it is). That move is the text's
   deletion where it was and its insertion where it lands, as a cut and a paste are, tracked with
   Track Changes on by the rules every edit follows (it widens, or asks before going untracked,
   and where no host can ask, as in an embed, it moves nothing and says why), and the text that
@@ -1363,7 +1370,9 @@ mode has no counterpart in the desktop app.
   with them when Track Changes is off, and with it on stays on the deleted words where they were.
   With Track Changes off nothing is asked: text with no marker in it, moved out of or into a
   paragraph that starts with a marker, moves as the file has it. A piece that cuts a format or a mark in
-  two takes in the whole of it, so that it closes in both places (a paragraph that starts with a
+  two takes in the whole of it, so that it closes in both places, as does one that cuts the tag
+  pair of an HTML element the editor draws (`<b>` and `</b>`, `<sub>` and `</sub>`), a single
+  tag (`<br>`, or `<u>` and `</u>` each alone), an HTML comment or an entity (`&amp;`) (a paragraph that starts with a
   marker is read for its formats and code as the format reads it, without its markers), and text with marks in it lands
   after a mark it is dropped in, never in code. Plain has no text drag: there a press is the
   editor's own, whose drag moves the file's text as it is. Letting go inside the selection, or
@@ -1469,8 +1478,8 @@ mode has no counterpart in the desktop app.
   section, all from one agent run, or all. Each asks first, with counts ("Accept 12 changes: Ada 9,
   Claude for Ada 3?"), and one Undo reverses it. Linked changes, such as the two halves of a move,
   are decided together.
-- **Accept All Changes and Stop Tracking** is a row of the app's Review menu (the menu bar, not
-  the toolbar's Review menu), after Track Changes. With a caret it accepts every pending change of
+- **Accept All Changes and Stop Tracking** is a row of the app's Review menu, after Track Changes,
+  and the first line of the palette's Review menu (#2358). With a caret it accepts every pending change of
   the document; with a selection, only the changes the selection touches. Either way it then turns
   Track Changes off, and comments and highlights stay. It is disabled when there is nothing to
   accept, in the document or in the selection, and never refuses. It is one step: one Undo brings
@@ -2824,6 +2833,39 @@ syntax Markdown needs, and never shows them.
   is drawn as body text until the space completes it. The Paragraph menu writes the same syntax on
   an empty paragraph (Body does nothing); an empty heading, item, quote or code block stays when
   the caret leaves it, an empty paragraph goes.
+- **A marker typed in a new sub-item sets the sublist's kind.** In an item of a nested list (Tab
+  made it, or Return after a sub-item), `1. ` or `1) ` typed as the start of its text in a bulleted
+  sublist, or `-`, `*` or `+` and a space in a numbered one, means that the sublist is to be of
+  that kind: at the first letter typed after it the item's own marker turns into the typed one
+  (`- a⏎  - 1. x` becomes `- a⏎  1. x`), and the letter is its text (#2339). Only number 1 turns:
+  a list that starts at another number can't break into a paragraph's text, so `3. ` or `10. `
+  stays a list in the item, as before. Until the letter, the line shows the marker as typed: an
+  empty item under a line of text is no item for Markdown, and with Track Changes on the change
+  needs the item's text to hold it. Tracked, only the marker changes, inside your own insertion of
+  the new item: the text above it is not replaced, and another person's change or comment above,
+  below or over a blank line stays as it was. Numbered and bulleted items can't stand side by side
+  at one level: Markdown reads a new list wherever the kind of marker changes. So the turned item
+  starts a list of its own kind there, and the items above and below it keep theirs (`- pw‸⏎  -
+  sw`, Return, Tab and `1. x`, gives `- pw⏎  1. x⏎  - sw`: two lists at the level). At the left
+  edge, `1. ` typed in an item is still a numbered list in the item (#512), and a task's box is no
+  marker. Undo takes back the turn and the marker typed with it.
+- **A list's type changes for its level.** Bulleted List, Numbered List and Task List from the
+  Paragraph menu, the palette or the keys, with the caret in an item, change every item of that
+  item's level of its list, task items too: not the items of the list it is nested in, and not the
+  sublists under its items (#2339). With Track Changes on, a level of up to six items is written
+  item by item, each item's marker a change of its own; a list of more than six one-line items is
+  written as one replacement of the whole list, as a selection over them is, since the format
+  checks the changes it adds to one list item by item for up to six items. Where the format can't
+  write the whole level (#2370), and where a longer level has an item with lines under it (a
+  sublist, a paragraph), the item the caret is in changes alone, as before, and nothing is said. Where another
+  person's mark is in the level or the item that holds it, the caret's item changes with every item
+  whose lines hold no mark of theirs, as one group, where the format writes them so, and else
+  alone; the items left keep their type, and the notice says whose pending change, comment or
+  highlight they keep it beside. With the caret's item in their mark's way, the editor asks about it
+  first, saying that the other items keep their type, and writes nothing before the answer: Make
+  Edit makes it without tracking, Cancel leaves the level as it was; where it can't be made either,
+  it says why. The format is asked a few times for this, never once an item (#2378's second
+  review).
 - **Text typed in front of a quote's hidden `>` goes into the quote** (#2419). Where the caret rests
   at the start of a quote's line, in front of the `>` the view hides, a letter goes where the line's
   text starts: past the `>` and the spaces that start a paragraph's line, or, on an item's line,

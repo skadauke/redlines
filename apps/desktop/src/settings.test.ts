@@ -875,6 +875,22 @@ describe('settings', () => {
     expect(loadSettings().shortcuts).toEqual({ 'View/Show Sidebar': 'Mod-j' });
   });
 
+  // The rows of the app that became the commands they run (#2457): a key set for one, or "no key",
+  // stays with it under the command's id.
+  for (const [old, now] of [
+    ['Review/Review Changes', 'command:review.start'],
+    ['Review/Next Change', 'command:review.next'],
+    ['Review/Previous Change', 'command:review.previous'],
+    ['Edit/Paste as Plain Text', 'command:edit.pastePlain'],
+  ]) {
+    it(`keeps a key, or no key, set for ${old} as ${now}`, () => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ shortcuts: { [old!]: 'Mod-Alt-k' } }));
+      expect(loadSettings().shortcuts).toEqual({ [now!]: 'Mod-Alt-k' });
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ shortcuts: { [old!]: '' } }));
+      expect(loadSettings().shortcuts).toEqual({ [now!]: '' });
+    });
+  }
+
   it('skips a last document that Redlines doesn’t open, and starts as with none', async () => {
     // An earlier version could leave one: an .svg or a file with no extension, opened as text.
     const opened: string[] = [];

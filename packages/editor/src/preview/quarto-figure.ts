@@ -40,6 +40,7 @@ import { aloneInItsLine, selectionInside } from './image.ts';
 import { includeTextsField } from './include-texts.ts';
 import { CAPTION_LABEL, CAPTION_TEXT } from './quarto-table-caption.ts';
 import { labelOf } from './quarto-refs.ts';
+import { drawnRanges } from './drawn-ranges.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -150,7 +151,7 @@ function draw(view: EditorView): DecorationSet {
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const ranges: Range<Decoration>[] = [];
   const seen = new Set<number>();
-  for (const { from, to } of view.visibleRanges) {
+  for (const { from, to } of drawnRanges(view)) {
     syntaxTree(state).iterate({
       from,
       to,

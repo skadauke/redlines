@@ -7,6 +7,7 @@
 // Nothing calls this yet: the writers that refuse today will call it in their turn. It is the one
 // writer all of them share: they differ in why the fine form failed, not in what to write.
 
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { definitionsUsed, endsInDefinition } from './definitions.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import {
@@ -2362,10 +2363,18 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
       /<!--(?:split|del) [^>]*-->\s*$/.test(before) || /^\s*<!--(?:split|del) /.test(after);
     if (!beside) return false;
     const around = `${before.replace(/<!--[^]*?-->/g, '').slice(-1)}${after.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
+    // A list's bullet `*` that the edit writes at a line's start, before its space, is no delimiter
+    // either (a sublist's marker typed in a new item, #2378's review).
+    const head = before.replace(/<!--[^]*?-->/g, '');
+    const atLineStart = /(?:^|\n)[ \t>]*$/.test(head);
+    const inserted = (atLineStart ? edit.insert.replace(/^\*(?=[ \t])/, '') : edit.insert).replace(
+      /(\n[ \t>]*)\*(?=[ \t])/g,
+      '$1',
+    );
     // A list's bullet `*` that the edit deletes is no delimiter (#1961); one beside it is (see
     // `atDelimiter`).
     return (
-      DELIMITER.test(edit.insert) ||
+      DELIMITER.test(inserted) ||
       DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );
@@ -2453,11 +2462,10 @@ function containerStart(text: string, from: number): number {
     // Back over the blank lines above to the end of the paragraph before them, then to its start:
     // each pass moves up, past at least one line that is not blank.
     let end = from;
-    while (end > 0 && text[end - 1] === '\n') end--;
+    while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
     if (end === from) return from;
-    const before = end > 0 ? text.lastIndexOf('\n\n', end - 1) : -1;
-    let above = before < 0 ? 0 : before + 2;
-    while (text[above] === '\n') above++;
+    let above = end > 0 ? (blankBefore(text, end - 1)?.to ?? 0) : 0;
+    while (text[above] === '\n' || text[above] === '\r') above++;
     // An item's line goes on up only while the paragraph above is of its list.
     if (!indented && !listy(text, above)) return from;
     from = above;
@@ -2476,12 +2484,12 @@ function containerEnd(text: string, from: number, to: number, limit = text.lengt
   const inList = listy(text, from);
   for (;;) {
     let next = to;
-    while (next < limit && text[next] === '\n') next++;
+    while (next < limit && (text[next] === '\n' || text[next] === '\r')) next++;
     if (next === to || next >= limit) return to;
     const indented = text[next] === ' ' || text[next] === '\t';
     if (!indented && !(inList && ITEM_START.test(text.slice(next, next + 12)))) return to;
-    const after = text.indexOf('\n\n', next);
-    to = after < 0 || after > limit ? limit : after;
+    const after = blankAfter(text, next)?.from;
+    to = after === undefined || after > limit ? limit : after;
   }
 }
 
@@ -2564,8 +2572,8 @@ const MOST_STATES = 100;
 export function ordersDifferNear(file: string, first: number, last: number): boolean {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
-  const from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, first - 1)) + 2);
-  const after = file.indexOf('\n\n', Math.min(last, end));
+  const from = blankBefore(file, Math.max(0, first - 1))?.to ?? 0;
+  const after = blankAfter(file, Math.min(last, end))?.from ?? -1;
   const to = after < 0 || after > end ? end : after;
   const ids = [
     ...new Set(
@@ -2636,13 +2644,11 @@ export function ordersReadNear(
 ): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
-  const startOf = (at: number) => {
-    const before = file.lastIndexOf('\n\n', Math.max(0, at - 1));
-    return before < 0 ? 0 : before + 2;
-  };
+  // Blank lines in LF and CRLF alike (`blankBefore`, `blankAfter`).
+  const startOf = (at: number) => blankBefore(file, Math.max(0, at - 1))?.to ?? 0;
   const endOf = (at: number) => {
-    const after = file.indexOf('\n\n', Math.min(at, end));
-    return after < 0 || after > end ? end : after;
+    const after = blankAfter(file, Math.min(at, end))?.from;
+    return after === undefined || after > end ? end : after;
   };
   let near = startOf(first);
   let from: number;
@@ -2728,7 +2734,10 @@ export function readsOtherMicromark(
   const here = whole ? undefined : stretchOf(body, parsed, changes);
   const afterRead = here ?? body;
   const afterNewest = here !== undefined ? newestView(here).text : newestView(file).text;
-  if (read(afterRead) === read(afterNewest)) return false;
+  // Each string is read once, and its reading kept for the comparison below (#2214).
+  const afterReadHtml = read(afterRead);
+  const afterNewestHtml = read(afterNewest);
+  if (afterReadHtml === afterNewestHtml) return false;
   // A paragraph that begins with a marker is raw HTML to micromark, and reads otherwise than its
   // newest view before the change as well (#1092). That is the file's, not the change's: the change
   // reads otherwise only if it is read in the file differently than it is in the newest view.
@@ -2756,7 +2765,9 @@ export function readsOtherMicromark(
   if (here !== undefined && oldHere === undefined) return true;
   const oldRead = oldHere ?? oldBody;
   const oldNewest = oldHere !== undefined ? newestView(oldHere).text : newestView(text).text;
-  if (read(oldRead) === read(oldNewest)) return true;
+  const oldReadHtml = read(oldRead);
+  const oldNewestHtml = read(oldNewest);
+  if (oldReadHtml === oldNewestHtml) return true;
   const alike = (a: string, b: string): [string, string] => {
     let start = 0;
     while (start < a.length && start < b.length && a[start] === b[start]) start++;
@@ -2770,8 +2781,8 @@ export function readsOtherMicromark(
     }
     return [a.slice(start, a.length - end), b.slice(start, b.length - end)];
   };
-  const [markedA, markedB] = alike(read(oldRead), read(afterRead));
-  const [viewA, viewB] = alike(read(oldNewest), read(afterNewest));
+  const [markedA, markedB] = alike(oldReadHtml, afterReadHtml);
+  const [viewA, viewB] = alike(oldNewestHtml, afterNewestHtml);
   return markedA !== viewA || markedB !== viewB;
 }
 

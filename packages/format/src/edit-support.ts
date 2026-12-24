@@ -208,7 +208,12 @@ function joinChanges(
 /** The refusal of a change that would hide other changes in code or an HTML comment: in the words
  * of a decision, or of an edit, which can be made in Plain instead. A decision that would hide the
  * markers of a comment, which no decision takes away, says to delete the comment (`comment`). */
-export function hiddenError(removing: boolean, comment = false): EditError {
+export function hiddenError(
+  removing: boolean,
+  comment = false,
+  /** The ids of the marks it would hide, where they are known. */
+  marks?: readonly string[],
+): EditError {
   if (removing && comment) {
     return new EditError(
       'Accepting this would lose a comment next to it. Delete or resolve the comment first.',
@@ -220,6 +225,7 @@ export function hiddenError(removing: boolean, comment = false): EditError {
       ? 'This decision would hide other changes in code or an HTML comment, where they would no longer be read. Decide the changes next to it first.'
       : 'This edit would hide other changes in code or an HTML comment, where they would no longer be read. Accept or reject them first, or edit the source in Plain with Track Changes off.',
     'would-hide-marks',
+    marks,
   );
 }
 
