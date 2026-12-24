@@ -85,10 +85,28 @@ const asked = [
   '> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
   '> * [ ] ‸<ins>Z</ins>aa⏎> * [ ] bb',
   '> * [x] ‸aa<ins>Z</ins>⏎> * [x] bb',
-  'tt⏎⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
   '* [ ] ‸aa<ins>Z</ins>⏎* [ ] bb',
-  'tt⏎⏎* [ ] ‸aa<del xx>⏎* [ ] bb',
 ];
+
+// With a paragraph above the list, the narrower write that leaves Bo's mark out is sound (#2483,
+// `keptOut`): written, not asked.
+const keptOutShapes = ['tt⏎⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb', 'tt⏎⏎* [ ] ‸aa<del xx>⏎* [ ] bb'];
+
+describe("Return at the start of a first task item that holds Bo's mark, a paragraph above (#2483)", () => {
+  for (const shape of keptOutShapes)
+    for (const eol of ['lf', 'crlf'] as const)
+      it(`${shape} (${eol}): written, Bo's mark his own, sound`, () => {
+        const on = run(shape, eol, true);
+        const off = run(shape, eol, false);
+        expect(on.refusals).toEqual([]);
+        checkInvariants(on);
+        expectSound(shape, on.file);
+        expect(bos(on.file)).toBe(bos(on.start));
+        expect(readAs(body(newestView(on.file).text))).toBe(
+          readAs(body(newestView(off.file).text)),
+        );
+      });
+});
 
 /** Return pressed at the start of the first item's text in a real editor whose host asks, answered
  * with `answer`: the file after, and the questions asked. */
