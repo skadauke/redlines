@@ -277,9 +277,8 @@ describe('a step and the changes', () => {
         }
       }
     }
-    // Typing over a whole paragraph that holds someone's insertion isn't sound, by hand too (the
-    // writes are equal, above): #2401. Nothing else is.
-    expect(unsound).toEqual(['new lamp, 1 presses', 'burns, 1 presses']);
+    // Typing over a whole paragraph that holds someone's insertion is sound too, since #2401.
+    expect(unsound).toEqual([]);
     // Every order of decisions, for 24 files: some seconds.
   }, 60_000);
 });

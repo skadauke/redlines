@@ -1407,7 +1407,7 @@ class Rail {
       this.view.scrollDOM.style.minHeight = '';
       // No notes to lay out (Plain and Clean show none): what the last layout drew goes with them,
       // the badges, the lines to the text and an open badge's panel (#2336).
-      if (!this.notes.length) this.clearDrawn();
+      if (!this.notes.length && this.drawnAny()) this.clearDrawn();
     }
     // The notes changed since the read: another measure is coming.
     if (!layout || layout.notes !== this.notes) return;
@@ -1583,6 +1583,13 @@ class Rail {
     });
     this.drawPanel(layout);
     this.drawLinks(layout, near);
+  }
+
+  /** Whether the last layout left a badge, a line, the panel or the layout itself to take away. */
+  private drawnAny(): boolean {
+    return (
+      this.layout !== null || this.badges.size > 0 || this.links.size > 0 || !this.panel.hidden
+    );
   }
 
   /** Takes away the badges, the lines and the panel that the last layout drew. */

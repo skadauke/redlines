@@ -77,12 +77,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/image-crop.ts',
-    'CROP_RAW',
-    'disable',
-    "Crop… is disabled in Raw, with this reason as the menu item's hint (#624)",
-  ],
-  [
-    'packages/editor/src/image-crop.ts',
     'CROP_MOVED',
     'info',
     'the cropped copy is written, and the image it was made from is gone from the text meanwhile: there is nothing to point, and the notice says so (#624)',
@@ -129,12 +123,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'disable',
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
+  [
+    'packages/editor/src/blocks/text-drag.ts',
+    'cantMoveTheirs(plan.theirs, plan.beside)',
+    'keep',
+    "a text drag that would land another person's change as the mover's is asked about (#2460); this is the floor where no host can ask (an embed), as typing's untrackable edit is refused there",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   [
     'packages/editor/src/blocks/edits.ts',
-    'BREAK_BESIDE_THEIRS',
+    'breakTakesTheirs(state, block.lines.from, block.lines.to)',
     'alert',
-    "the words of the question `planOrAsk` asks before a second hard break whose paragraph's replacement would take another person's change into its old text: accept it first, or make the break with Track Changes off (#2338). It replaces the refusal of any second break next to a hard break",
+    "the words of the question `planOrAsk` asks before a line break, or Return, in a paragraph with a hard break, whose replacement would take another person's change into its old text and where no narrower write (through the next line's first letter) keeps it outside: whose change it is, and accept it first or make it with Track Changes off; for a comment or a highlight, that it stays as it is (#2408, #2432's review). It replaces a silent fold",
   ],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
@@ -296,15 +296,21 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
-    'RAW_FORMAT',
-    'disable',
-    'format and block commands are grayed in Plain while edits are tracked (R6a)',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
     'NOT_IN_CELL_HINT',
     'disable',
     'a block command run past its gray in a table cell says the gray reason and writes nothing (#1784)',
+  ],
+  [
+    'packages/editor/src/blocks/keys.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
+  ],
+  [
+    'packages/editor/src/nesting.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
   ],
   [
     'packages/editor/src/images.ts',
@@ -1300,9 +1306,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/ask/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Ask is grayed in Plain, with this as its hint (#1601)',
+    'Ask is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/ask/index.ts',
@@ -1318,9 +1324,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Edit Image Alt Text is grayed in Plain, with this as its hint (#1601)',
+    'Edit Image Alt Text is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
@@ -1387,12 +1393,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
-    'RAW_READ_ONLY',
-    'disable',
-    'a format or block command in Plain is grayed with its reason (R6a); this is what its key says if it runs past that',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
     'TAGS_NOT_A_PAIR',
     'widen',
     'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
@@ -1456,18 +1456,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'IN_FRONT_MATTER_HINT',
     'disable',
     'Highlight is grayed in front matter, format §3.8 (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'IN_RAW_HINT',
-    'disable',
-    'Highlight is grayed in Plain, where its markers are text (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'REFUSED_IN_RAW',
-    'disable',
-    'a comment is a mark, so it is never made untracked: Add Comment is grayed in Plain with its reason (R6a)',
   ],
   [
     'plugins/review/src/highlight.ts',
