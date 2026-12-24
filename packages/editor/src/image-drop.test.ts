@@ -10,6 +10,7 @@ const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const editor of open.splice(0)) editor.destroy();
   document.body.replaceChildren();
 });
@@ -158,6 +159,27 @@ describe('an image file dragged from the sidebar', () => {
     drag(editor, 'drop', 30);
     expect(notices).toEqual([NO_FOLDER]);
     expect(editor.view.state.doc.toString()).toBe('One\n\nTwo\n');
+  });
+
+  it('in Plain shows no line, and goes in as text at the text under the pointer (#2193)', () => {
+    const { editor } = load('One two\n\nThree\n', { view: 'raw' });
+    const over = drag(editor, 'dragover', 30);
+    // Allowed, with no line between blocks: Plain is text.
+    expect(over.defaultPrevented).toBe(true);
+    expect(editor.view.dom.querySelector('.rl-drop-line')).toBeNull();
+    // The pointer is over the text, after "One ".
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(editor.view.contentDOM);
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(4);
+    drag(editor, 'drop', 5);
+    expect(editor.view.state.doc.toString()).toBe('One ![](img/shot.png)two\n\nThree\n');
+  });
+
+  it('in Plain, off the text, goes in at the caret (#2193)', () => {
+    const { editor } = load('One two\n\nThree\n', { view: 'raw' });
+    editor.view.dispatch({ selection: { anchor: 9 } });
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(null);
+    drag(editor, 'drop', 900);
+    expect(editor.view.state.doc.toString()).toBe('One two\n\n![](img/shot.png)Three\n');
   });
 
   it('writes nothing when the host has no link for it, and leaves other drags alone', () => {
