@@ -24,7 +24,7 @@ import { loadSettings, updateSettings } from '../settings.ts';
 import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
 import { reportWelcome, type WelcomeResult } from '../welcome-request.ts';
-import { applyZoom, initialZoom } from '../zoom.ts';
+import { applyZoom, initialZoom } from '../zoom-level.ts';
 import { forwardKeys, naturalBottom } from './fit.ts';
 import caret from '../../src-tauri/icons/family/caret.png';
 import '@redlines/themes/fonts.css';
