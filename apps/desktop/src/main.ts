@@ -40,6 +40,8 @@ import {
   overProjectImage,
   PLAIN_ONLY_TRACKING,
   READ_ONLY_DOCUMENT,
+  selectByStep,
+  selectEverything,
   setImageSrcs,
   type Author,
   type CropRect,
@@ -176,7 +178,7 @@ import { showChatTip } from './ui/chat-tip.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { closeQuietly } from './close-window.ts';
-import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { historyIsDocuments, routeHistory, takesText, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createNoticeRoom } from './ui/notice-room.ts';
@@ -833,6 +835,9 @@ const editor = createEditor(element('#editor'), {
       text: unreadMessage(files),
     });
   },
+  // What is typed in a grid table of a .qmd or .Rmd file is fitted to its cell by the Quarto
+  // plugin's code, loaded when such a file opens (#2237).
+  gridTables: () => import('@redlines/format/grid-fit').then((module) => module.gridFitting),
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
   // An include of a Quarto document (`{{< include _part.qmd >}}`) is read and opened as a file of
@@ -2274,11 +2279,17 @@ const acceptAllAndStopTracking = () => {
   // The count is the changes at the click: what the notification says it accepted.
   const count = editor.getUiState().acceptAllCount;
   try {
-    if (!editor.acceptAllAndStopTracking()) return;
+    // Said once the changes are accepted: at once, or when the person answers Accept to the
+    // question of a change that holds other people's (#2325). Cancel says nothing.
+    editor.acceptAllAndStopTracking(() => announceAccepted(count));
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     return notices.refuse(error.message);
   }
+};
+
+/** The notification of Accept All Changes and Stop Tracking, after it accepted `count` changes. */
+const announceAccepted = (count: number) => {
   controller.dismissNotice(TRACKING_FOR_EVERYONE);
   const accepted = editor.getDoc();
   // Said with the count, and with the way back: one Undo gives the changes and Track Changes back.
@@ -2998,6 +3009,8 @@ const commands: MenuCommands = {
   toggleResolved,
   undo: () => undoOrRedo(false),
   redo: () => undoOrRedo(true),
+  selectMore: () => selectFromMenu(false),
+  selectAll: () => selectFromMenu(true),
   pastePlain: () =>
     void host.readClipboardText().then(
       (text) => (text ? editor.pastePlain(text) : notice.flash(NO_CLIPBOARD_TEXT)),
@@ -3175,6 +3188,31 @@ async function refreshRecent(): Promise<void> {
   if (isTauri) reportRecent(found);
   recentReported = true;
   render();
+}
+
+/**
+ * Edit › Select More (⌘A) and Select All (⇧⌘A) (#2354). On the Mac the menu's key comes before the
+ * page's keymap, so this is where ⌘A lands. A text field with the keys, wherever it is (a comment
+ * box, a box of the rail and the find bar are inside the editor's element), selects its own text,
+ * as the Mac's own Select All did, and keeps the focus. With the keys in another window (a field of
+ * Preferences, the OpenClaw setup or the first run, which have no menu bar of their own), the app
+ * sends the Mac's `selectAll:` there. Only the document's own text goes by steps.
+ */
+function selectFromMenu(all: boolean): void {
+  if (!document.hasFocus()) {
+    if (isTauri) void invoke<boolean>('select_all_in_field').catch(() => false);
+    return;
+  }
+  const active = document.activeElement;
+  const isDocument = active instanceof Node && editor.view.contentDOM.contains(active);
+  if (active && !isDocument && takesText(active)) {
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      active.select();
+    else document.execCommand('selectAll');
+    return;
+  }
+  (all ? selectEverything : selectByStep)(editor.view);
+  focusEditor();
 }
 
 /**
