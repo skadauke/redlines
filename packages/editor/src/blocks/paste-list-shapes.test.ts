@@ -596,15 +596,14 @@ describe('a list, a heading and more bullets after it', () => {
   ]);
 });
 
-describe('an item that holds code where it has no fine form: the item is replaced, with the items as items', () => {
+describe('an item that holds code where it has no fine form: the list is replaced, with the items as items', () => {
   shapes([
     {
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
       off: '- one⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- three⏎',
-      // The item alone, its closer after the next item's first word (#2311), as at an item's start.
-      on: '- one⏎- <sub ⏎- three>⏎  pqa⏎  ```⏎  pqb⏎  ```‸⏎- three</sub>',
+      on: '<sub - one⏎- ⏎- three>⏎- one⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- three</sub>',
     },
     {
       name: 'at the start of an item',

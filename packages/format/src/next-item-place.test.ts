@@ -1,9 +1,11 @@
 // A letter typed in fenced code that starts an item of a tight list, with another person's pending
 // change in the next item (#2311). The code's replacement has no line of its own for its closer
-// there (a line would loosen the list), so it was widened to the whole list, with Bo's change in
-// its old text. The closer now stands after the next item's first plain word, inside its text,
-// where it draws nothing: the replacement is the item and that word, the same in old and new text,
-// and Bo's change stays his. Where the next item has no such word, the write is as before.
+// there (a line would loosen the list), so it widens to the whole list, with Bo's change in its old
+// text. A closer placed after the next item's first word instead (#2440) was sound for the first
+// key, but made the next item straddle the replacement: deleting that item's first word, or moving,
+// indenting or numbering it, then folded the replacement into the later change's old text (#2311's
+// comment, the later edits in `next-item-later-edits.test.ts`). The whole-list write stays: these
+// rows hold it, sound in every order, for every shape that place would have taken.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
@@ -14,13 +16,12 @@ import { parse } from './parse.ts';
 import { ada, bodyOf, context, everyOrder, exactly, file, problemsOf } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { newestView } from './views.ts';
-import { withoutNextItemPlace } from './widen.ts';
 
 const BO = '<!--ins k3x9-->q<!--/k3x9-->';
 const CODE = (marker: string, indent: string) =>
   `${marker}\`\`\`\n${indent}let a = 1;\n${indent}\`\`\``;
 
-/** [name, body, the text the closer follows, or null where the write is as before] */
+/** [name, body, the next item's line start that the closer would have followed] */
 const PLACED: [string, string, string][] = [
   ['the issue: a closed fence', `${CODE('- ', '  ')}\n- b${BO}\n`, '- b'],
   ['an open fence', `- \`\`\`\n  let a = 1;\n- b${BO}\n`, '- b'],
@@ -78,25 +79,32 @@ function sound(text: string): string[] {
   return [...out, ...stuck.map((s) => `stuck ${s}`)];
 }
 
-describe('the closer after the next item’s first word (#2311)', () => {
+describe('a code item’s replacement with a sibling item after it (#2311): the whole list', () => {
   for (const eol of ['LF', 'CRLF'] as const) {
     for (const [name, body, word] of PLACED) {
-      it(`${name}, ${eol}: the item alone is replaced, Bo’s change stays his`, () => {
+      it(`${name}, ${eol}`, () => {
         const conv = eol === 'LF' ? (s: string) => s : crlf;
         const doc = conv(file(body, { k3x9: 'bo' }));
         const written = write(doc);
-        expect(written).toContain(`${word}<!--/n8fx-->`);
-        expect(parse(written).marks.map((mark) => mark.id)).toContain('k3x9');
-        expect(written).not.toContain('<!-\\-ins k3x9');
+        // No closer inside the next item's text.
+        expect(written).not.toContain(`${word}<!--/n8fx-->`);
         expect(sound(written)).toEqual([]);
         expect(bodyOf(applyChanges(written, reject(written, 'n8fx')))).toBe(bodyOf(doc));
       });
     }
   }
   for (const [name, body] of BEFORE) {
-    it(`${name}: written as before`, () => {
-      const doc = file(body, { k3x9: 'bo' });
-      expect(write(doc)).toBe(withoutNextItemPlace(() => write(doc)));
+    it(`${name}: sound`, () => {
+      const written = write(file(body, { k3x9: 'bo' }));
+      if (!written.startsWith('refused')) expect(sound(written)).toEqual([]);
     });
   }
+  // A next item whose marker is followed by five columns starts with indented code: a closer after
+  // its first word would be code text to every reader (#2440's review).
+  it('a next item that starts with indented code, in a quote, CRLF', () => {
+    const doc = crlf(file(`> * \`\`\`\n>   let a = 1;\n>   \`\`\`\n> *     b rest\n`, {}));
+    const written = write(doc);
+    expect(written).not.toMatch(/b<!--\/n8fx-->/);
+    if (!written.startsWith('refused')) expect(sound(written)).toEqual([]);
+  });
 });

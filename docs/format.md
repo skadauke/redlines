@@ -4693,28 +4693,16 @@ differ by order (#2318 is the writer's change that will place the inner closer).
 
 A unit that ends in a fenced block, in a tight item with a sibling item right after it, has no
 line of its own for its closer: a line there would loosen the list, and no blank line is there to
-take (#2311). Its closer stands after the next item's first word instead, inside that item's text,
-where it draws nothing and adds no line; the replacement's old and new text both end in that line's
-start, the same in each, so deciding it leaves the next item as it was, and another person's change
-further on in that item stays theirs:
-
-````
-- <!--sub k3x9 \x60\x60\x60\n  let a = 1;\n  \x60\x60\x60\n- b-->
-  ```
-  lxet a = 1;
-  ```
-- b<!--/k3x9--><!--ins m2bd-->q<!--/m2bd-->
-````
-
-The word is the item's first run of letters, digits and combining marks, at its text's start (after
-a task's box), followed by a space, a tab, the line's end or a marker; any other start (a delimiter,
-a code span, a link, an entity, a tag, another person's mark), an empty item, or a word that goes on
-into anything else (`http:`, `amp;`, `b*`, `b_`) is no place, and neither is the list's last item:
-the rung goes on as before. The write is kept only where it reads as its newest view in every order
-of decisions; elsewhere the next rung decides. The closer never starts the item's line, which would
-make it an HTML block (§3.2). A reader older than the one that writes closing
-fences (#2284) reads such a file as this one does, but declines to reject such a replacement over an
-open fence.
+take. Its replacement widens to the list (#2311), and another person's change in a later item of
+the list is in its old text. A closer after the next item's first word would keep that change out,
+and the first write would be sound, but the next item would then hold the replacement's closer and
+not its opener: deleting that item's first word, or moving, indenting or numbering the item,
+could then only fold the replacement into the later change's old text, or ask, where with the
+whole list replaced each of those edits is written inside its new text. The whole-list write
+stays until a first-word deletion in front of another person's closer has a sound form that
+starts no line with a marker, and the list commands can leave a replacement that straddles their
+item out. (Nor is every next item's first word a place: after a marker and five columns or more,
+it is indented code, and a closer after it would be code text to every reader.)
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the

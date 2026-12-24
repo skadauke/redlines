@@ -1287,24 +1287,14 @@ function tryRung(
     rung.prefix === '' &&
     /^\r?\n(?:<!--\/[a-z0-9]+-->)+[ \t]*(?:\r?\n|$)/.test(next) &&
     endsInDefinition(now);
-  const writeAs = (
-    asTight: boolean,
-    keepBlank = false,
-    /** The next sibling item's line start, as far as its first word (`- b`, `2. b`, `- [ ] b`):
-     * the closer stands right after it, the replacement's old and new text both ending in it. */
-    marker?: string,
-  ): string | undefined => {
-    const takesBlank = (blankAfter || closersAfter) && !keepBlank && marker === undefined;
-    const payload =
-      marker !== undefined ? `${old}${eol}${marker}` : takesBlank ? `${old}${eol}` : old;
+  const writeAs = (asTight: boolean, keepBlank = false): string | undefined => {
+    const takesBlank = (blankAfter || closersAfter) && !keepBlank;
+    const payload = takesBlank ? `${old}${eol}` : old;
     const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
     const lead = scaffold(rung.prefix, eol, asTight);
     let written: string;
     let end = to;
-    if (marker !== undefined) {
-      written = `${opener}${lead}${body}${eol}${marker}${closer}`;
-      end = to + eol.length + marker.length;
-    } else if (atomic) {
+    if (atomic) {
       const line =
         codeColumn !== null && rung.prefix !== '' && !rung.atomic
           ? `${codeQuote}${' '.repeat(codeColumn)}${closer}`
@@ -1338,20 +1328,8 @@ function tryRung(
     // that stays is as tight as the new text makes it, not as the old one was (#1482): the
     // opener's scaffold is tried that way too, and the gate decides.
     const other = codeColumn !== null ? writeAs(!tight) : undefined;
-    // An item that ends in a fence, in a tight list, with a sibling item right after it: the closer
-    // has no line of its own (a line there would loosen the list, and a blank one is not there to
-    // take). It stands after the next item's first word, inside its text, where it draws nothing
-    // and adds no line: the replacement is the item and that word's line start, the same in its old
-    // and new text, and another person's change further on stays theirs (format §3.12, #2311).
-    const marker =
-      nextItemPlace && atomic && (endsInFence(now) || endsInFence(old))
-        ? siblingStart(next, rung.prefix)
-        : null;
-    const besideNext =
-      !other && marker !== null ? writeAs(tight, false, marker.slice(eol.length)) : undefined;
-    if (besideNext && passes(text, parsed, besideNext, meant, id)) done = besideNext;
-    else if (!other || !passes(text, parsed, other, meant, id)) return undefined;
-    else done = other;
+    if (!other || !passes(text, parsed, other, meant, id)) return undefined;
+    done = other;
   }
   // (Read exactly, line breaks and all: in a tight item the closer's line adds one before `</li>`.)
   if (divEnd && readsOtherExactly(done)) return giveUp('div end');
@@ -1866,44 +1844,6 @@ function riskyByPrefix(text: string, prefix: string, after: string): boolean {
   if (isPandoc() && INCLUDE_LINE.test(line)) return true;
   // A definition's address or title on a line of its own, as well as its first line (#1997).
   return RISKY_LINES.some((risky) => risky.test(line)) || endsInDefinition(`${prefix}${text}`);
-}
-
-/** Whether a closer may stand after the next item's first word (#2311); off only in a test that
- * compares with the writes before it. */
-let nextItemPlace = true;
-
-/** `run` as the ladder wrote before #2311's place after the next item's first word. */
-export function withoutNextItemPlace<T>(run: () => T): T {
-  const was = nextItemPlace;
-  nextItemPlace = false;
-  try {
-    return run();
-  } finally {
-    nextItemPlace = was;
-  }
-}
-
-/**
- * The start of the next line, as far as the end of its first word, where it is a sibling item in
- * the container of `prefix` whose text starts with a plain word: the line break, the container's
- * prefix, the marker, its spaces, a task's box, and the word's letters and digits, after which a
- * closer stands inside the item's text and draws nothing (format §3.12, #2311). The same in the
- * old text and the new. Null where the next line is no such item: the list's last item, a blank
- * line, an empty item, text that starts with anything but a letter or a digit (a delimiter, a
- * code span, a link, an entity, a tag, another person's mark), or a word that goes on into
- * anything but a space, the line's end or a marker (`http:`, `amp;`, `b*`, `b_`, `b[`): the
- * closer would cut an autolink, an entity or a delimiter run. A word's combining marks are its
- * own: the closer never parts a letter from them.
- */
-function siblingStart(next: string, prefix: string): string | null {
-  const container = continuationPrefix(prefix.replace(/(?:[-*+]|\d{1,9}[.)])[ \t]+$/, ''));
-  const line = /^(\r?\n)([^\r\n]*)/.exec(next);
-  if (!line || !line[2]!.startsWith(container)) return null;
-  const item =
-    /^(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?[\p{L}\p{N}\p{M}]+(?=[ \t]|$|<!--)/u.exec(
-      line[2]!.slice(container.length),
-    );
-  return item ? `${line[1]}${container}${item[0]}` : null;
 }
 
 function giveUp(why: string): undefined {

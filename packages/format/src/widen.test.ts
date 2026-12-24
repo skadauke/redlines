@@ -108,14 +108,13 @@ describe('every kind of unit', () => {
     check('tight item', text, 'one two', '## one two', 'block');
   });
 
-  it('code that starts an item of a tight list: the item, to the next item’s first word (format 3.12, #2311)', () => {
+  it('code that starts an item of a tight list goes up to the list (format 12.3)', () => {
     const text = file(
       'Intro.\n\n- ```js\n  let a = 1;\n  ```\n- two <!--ins k3x9-->more<!--/k3x9-->\n\nOutro.',
       { k3x9: 'bo' },
     );
-    const done = check('tight code', text, 'let a = 1;', 'let a = 2;', 'code');
-    expect(done.text).toContain('- two<!--/');
-    expect(done.text).toContain('<!--ins k3x9-->more');
+    const done = check('tight code', text, 'let a = 1;', 'let a = 2;', 'list');
+    expect(done.unit.rung).toBeGreaterThan(0);
   });
 
   it('a fenced block of code', () => {
