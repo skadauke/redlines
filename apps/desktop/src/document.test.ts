@@ -1404,6 +1404,31 @@ describe('DocumentController', () => {
     expect(editor.dialects).toEqual(['pandoc', 'pandoc', 'gfm']);
   });
 
+  it('shows a .qmd only once what its dialect needs has come (#2237)', async () => {
+    const { editor, controller } = setup({ '/a/talk.qmd': '# Talk\n', '/a/notes.md': '# N\n' });
+    let come: () => void = () => {};
+    const asked: string[] = [];
+    const prepare = vi.fn((dialect: string) => {
+      asked.push(dialect);
+      return new Promise<void>((done) => (come = done));
+    });
+    Object.assign(editor, { prepare });
+    const opening = controller.open('/a/talk.qmd');
+    await settle();
+    expect(asked, 'asked while the file is read').toEqual(['pandoc']);
+    expect(editor.dialects, 'not shown yet').toEqual([]);
+    come();
+    await opening;
+    expect(editor.dialects).toEqual(['pandoc']);
+    prepare.mockImplementation((dialect: string) => {
+      asked.push(dialect);
+      return Promise.resolve();
+    });
+    await controller.open('/a/notes.md');
+    expect(asked).toEqual(['pandoc', 'gfm']);
+    expect(editor.dialects).toEqual(['pandoc', 'gfm']);
+  });
+
   it('opens no file that isn’t a document, and asks nothing of the one open', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { host, editor, controller, state } = setup({
@@ -2162,6 +2187,22 @@ describe('Open…, with one document per window', () => {
     expect(host.openedWindows).toEqual([]);
   });
 
+  it('keeps what is typed while a .qmd waits for what it needs, and opens the file in a new window (#2237)', async () => {
+    const { host, editor, controller } = setup();
+    await controller.create();
+    let come: () => void = () => {};
+    Object.assign(editor, { prepare: () => new Promise<void>((done) => (come = done)) });
+    host.picked = { path: '/docs/talk.qmd', text: '# Talk\n' };
+    const opening = controller.openWithDialog();
+    await settle();
+    editor.type('Typed meanwhile.\n');
+    expect(controller.untouched).toBe(false);
+    come();
+    await opening;
+    expect(editor.getDoc()).toBe('Typed meanwhile.\n');
+    expect(host.openedWindows).toEqual(['/docs/talk.qmd']);
+  });
+
   it('says that Redlines opens Markdown and text files when the host refused what was picked', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { host, editor, controller, state } = setup();
@@ -2837,6 +2878,19 @@ describe('a read-only document (#1597)', () => {
 
 describe('the document to try the app in (#2351)', () => {
   const WELCOME = '# Welcome to Redlines\n\nTry it here.\n';
+
+  it('is read as GFM, which has no grid tables: it asks for no fitting, and a copy saved as a .qmd is Pandoc (#2237)', async () => {
+    const { host, editor, controller } = setup();
+    const prepare = vi.fn(() => Promise.resolve());
+    Object.assign(editor, { prepare });
+    await controller.showDemo('Welcome to Redlines', WELCOME);
+    expect(editor.dialects).toEqual(['gfm']);
+    expect(prepare).not.toHaveBeenCalled();
+    host.saveAsPath = '/docs/welcome.qmd';
+    await controller.saveAs();
+    // `setKind` loads what Pandoc needs itself (`Editor.setKind`, `prepareDialect`).
+    expect(editor.setKind).toHaveBeenLastCalledWith('markdown', 'pandoc');
+  });
 
   it('takes edits, and never has unsaved ones: nothing asks to save it', async () => {
     const { host, editor, controller, state } = setup();

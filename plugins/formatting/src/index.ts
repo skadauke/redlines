@@ -55,6 +55,8 @@ import {
 } from '@redlines/editor';
 import {
   type BlockType,
+  CODE_LINK,
+  CODE_PICTURE,
   EditError,
   GITHUB_TYPES,
   type FormatOp,
@@ -725,6 +727,54 @@ function inlineReason(state: EditorState): string | undefined {
   }
   if (nodes.some(({ name }) => name === 'LinkReference')) return DEFINES_HINT;
   return undefined;
+}
+
+/**
+ * Why Code is off: the selection is a picture (linked or not) or an autolink and nothing else, whose
+ * Markdown Code would show in place of it (#2083). Text beside one takes the code, and the picture
+ * or the link is skipped (the format's own rule). Read from the syntax tree alone, in time linear in
+ * the selection, and stopped at the first text: the menus ask it on every selection change, where
+ * a write of the format would cost seconds on a large file (#2322's review).
+ */
+function codeReason(state: EditorState): string | undefined {
+  const reason = inlineReason(state);
+  if (reason !== undefined) return reason;
+  const range = formatTarget(state);
+  if (!range || range.from >= range.to) return undefined;
+  // Code on already: the command takes it off, which shows no Markdown.
+  if (atSelection(state).some(({ name }) => name === INLINE_NODE.code)) return undefined;
+  const textIn = (from: number, to: number) =>
+    from < to && /\S/.test(state.sliceDoc(from, to).replace(/<!--[^]*?-->/g, ''));
+  let at = range.from;
+  let found: string | undefined;
+  let text = false;
+  ensureSyntaxTree(state, range.to, 50)?.iterate({
+    from: range.from,
+    to: range.to,
+    enter: (node) => {
+      if (text) return false;
+      if (node.to <= range.from || range.to <= node.from) return undefined;
+      // The text between the nodes is read as the walk goes, once: it stops at the first.
+      if (node.from > at) {
+        if (textIn(at, node.from)) {
+          text = true;
+          return false;
+        }
+        at = node.from;
+      }
+      const picture =
+        node.name === 'Image' || (node.name === 'Link' && !!node.node.getChild('Image'));
+      if (!picture && node.name !== 'Autolink') return undefined;
+      if (node.from < range.from || range.to < node.to) {
+        text = true;
+        return false;
+      }
+      found = picture ? CODE_PICTURE : (found ?? CODE_LINK);
+      at = node.to;
+      return false;
+    },
+  });
+  return !text && found && !textIn(at, range.to) ? found : undefined;
 }
 
 /**
@@ -1866,7 +1916,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title,
       shortcut,
       run: inline(format_),
-      disabledReason: inlineReason,
+      disabledReason: format_ === 'code' ? codeReason : inlineReason,
       isActive: (state) => atSelection(state).some(({ name }) => name === INLINE_NODE[format_]),
     });
 

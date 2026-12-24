@@ -128,6 +128,7 @@ import { parseAhead } from './blocks/parse-ahead.ts';
 import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
+import { prepareDialect } from './grid-tables.ts';
 import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
@@ -460,6 +461,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const readOnlyCompartment = new Compartment();
   let dialect: MarkdownDialect = options.dialect ?? 'gfm';
   let kind: DocumentKind = options.kind ?? 'markdown';
+  void prepareDialect(dialect, options.gridTables);
   let author = options.author;
   /** Who decided which marks, for "Ada accepted this a moment ago" (tracked/decided.ts). */
   const decided = new DecidedLog();
@@ -870,6 +872,20 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     seen?: readonly string[],
     bulk = false,
     asked = false,
+    done?: () => void,
+  ): DecisionOutcome => {
+    const outcome = decideNow(decision, id, seen, bulk, asked, done);
+    // Once the decision is made: not while the person is asked, nor when nothing was decided.
+    if (outcome.applied.length) done?.();
+    return outcome;
+  };
+  const decideNow = (
+    decision: 'accept' | 'reject',
+    id: string | readonly string[],
+    seen: readonly string[] | undefined,
+    bulk: boolean,
+    asked: boolean,
+    done: (() => void) | undefined,
   ): DecisionOutcome => {
     const who = author;
     const { random, now } = view.state.facet(editSourceFacet);
@@ -902,7 +918,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         askAccept(view, {
           title: heldQuestion(parsed, marks, held, author.handle),
           confirm: 'Accept',
-          make: () => void decide(decision, id, seen, bulk, true),
+          make: () => void decide(decision, id, seen, bulk, true, done),
         });
         return { applied: [], skipped };
       }
@@ -1022,10 +1038,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     view,
     commands,
     getDoc: () => fileText(view.state),
+    prepare: (next) => prepareDialect(next, options.gridTables),
     setKind: (next, nextDialect = 'gfm') => {
       if (next === kind && nextDialect === dialect) return;
       kind = next;
       dialect = nextDialect;
+      void prepareDialect(dialect, options.gridTables);
       view.dispatch({
         effects: [
           plainOnlyCompartment.reconfigure(plainOnlyFacet.of(kind === 'plain-only')),
@@ -1037,6 +1055,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     setDoc: (doc, next, nextDialect) => {
       kind = next ?? 'markdown';
       dialect = nextDialect ?? 'gfm';
+      void prepareDialect(dialect, options.gridTables);
       view.setState(stateFor(loadFile(doc, plain())));
       trackingChosen = null;
       shownLook = lookOf(view.state);
@@ -1224,12 +1243,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       view.dispatch({ effects: peopleCompartment.reconfigure(peopleFacet.of(next)) });
       tellNewPeople();
     },
-    accept: (id) => {
-      decide('accept', id);
+    accept: (id, done) => {
+      decide('accept', id, undefined, false, false, done);
     },
     acceptAllAndStopTracking: (done) => acceptAndStopAsked(false, done),
-    reject: (id) => {
-      decide('reject', id);
+    reject: (id, done) => {
+      decide('reject', id, undefined, false, false, done);
     },
     decideSeen: (decision, ids, seen, options) =>
       decide(decision, ids, seen, options?.bulk === true),
