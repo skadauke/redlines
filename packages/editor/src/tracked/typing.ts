@@ -1396,7 +1396,28 @@ function writtenBelowOpenBlock(
     if (!entries.people.has(handle)) entries.people.set(handle, person);
   }
   const final = applyChanges(withLines, setLedgerEntries(withLines, entries));
-  const changes = ChangeSet.of(lineChanges(docText, final), doc.length);
+  // The body and the ledger apart: one stretch from the edit to the ledger's change would be taken
+  // back as a whole, and another window's letter typed in it would land after the words (#2420).
+  // (The blank lines before the ledger go with it: a ledger written new brings one.)
+  const ledgerAt = (text: string) => {
+    let at = text.search(/^<!-- redlines/m);
+    if (at < 0) at = text.length;
+    while (at > 0 && text[at - 1] === '\n') at--;
+    return at;
+  };
+  const docLedger = ledgerAt(docText);
+  const finalLedger = ledgerAt(final);
+  const changes = ChangeSet.of(
+    [
+      ...lineChanges(docText.slice(0, docLedger), final.slice(0, finalLedger)),
+      ...lineChanges(docText.slice(docLedger), final.slice(finalLedger)).map((change) => ({
+        ...change,
+        from: change.from + docLedger,
+        to: change.to + docLedger,
+      })),
+    ],
+    doc.length,
+  );
   // The open lines untouched: what the edit wrote is after them.
   let touched = false;
   below.back.iterChanges((from, to) => {

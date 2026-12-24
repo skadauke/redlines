@@ -532,20 +532,20 @@ The window, on the desktop:
   always shown. Docked, it is centered under the text column, not the window, with the sidebar
   open or closed (#1896). Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
-  small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
-  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘K, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
+  small card in one row: **Ask · Comment | Insert · Format · [Paragraph] · [Table] · [Image] · Review · Edit**, a vertical line after
+  Comment, its menus in the menu bar's order (#2358). Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘K, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
   with a header, then one line for each item: icon, name and shortcut, with no descriptions.
-  Related actions share a line (Accept | Reject). Insert holds Link, Image, Table, Code Block,
-  Quote and Callout (and a place for Collapsible Section, which appears when its command is
-  registered); Review holds Highlight, Accept | Reject (the change at the selection),
-  and Review Changes; Format holds Bold, Italic, Strikethrough, Code, Subscript, Superscript and
-  Clear Formatting; Edit holds Cut, Copy and Paste. **List** (#506) is in the bar, between Review
-  and Format, only where the selection holds a paragraph or a list item (anywhere in it, not only
-  at its start; a heading, a code block or a table has none): Bullets, Numbers, Checkboxes and No
-  List, which make the selected paragraphs one list of that kind, turn the selected items into
-  another kind, or take them out of the list, with Track Changes on and off, as the Paragraph
-  menu's commands do. No List is grayed, with its reason, where the selection holds no list item,
-  and a conversion the block commands can't make (in a table cell, in Plain while tracking) is
+  Related actions share a line (Accept | Reject). Insert holds Link…, Image…, Table, Code Block,
+  Callout, Collapsible Section, Horizontal Rule and Citation…; Format holds Bold, Italic,
+  Strikethrough, Code, Subscript, Superscript and Clear Formatting; Review holds Accept | Reject (the
+  change at the selection), Review Changes and Highlight; Edit holds Cut, Copy and Paste.
+  **Paragraph** (#506, #2358) is in the bar only where the selection holds a paragraph, a heading or
+  a list item (anywhere in it, not only at its start; a code block or a table has none): Body, a
+  line of six short buttons H1 to H6 (each one's hint gives its name and key), Quote, Bulleted List,
+  Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
+  list of that kind, or turn the selected items into another kind, with Track Changes on and off,
+  as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
+  run. A conversion the block commands can't make (in a table cell, in Plain while tracking) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
@@ -587,7 +587,8 @@ The window, on the desktop:
   the button; with none, the button is grayed with the reason. Others (Codex, ACP agents) are not
   yet asked. The items are the editor's own commands
   (`image.align.*`, `image.size.*`, `image.edit`), so the toolbar's search and the shortcuts see the same; they
-  exist where the host can open image files, and the menu is only there.
+  exist where the host can open image files, and the menu is only there; the menu bar has them as
+  Format › Image, but for a step bigger or smaller, the palette's alone until #2344.
   An item that can't be used here is dimmed, and
   its hover hint (after the title bar's delay) says why, from the command's own reason. A menu
   opens on the side of the bar with room and scrolls when taller, never over the bar. A docked
@@ -595,7 +596,16 @@ The window, on the desktop:
   text, so that the last lines can be scrolled clear of it. Its items are commands of the one
   registry (§5.9), so that it, the Format and Paragraph menus and the shortcuts never disagree
   about names, keys or whether an item is available; an item whose command isn't registered is
-  left out, and so is a menu with no items. The arrow keys move along the bar; ↓ or Return opens a
+  left out, and so is a menu with no items. **The palette and the menu bar list the same commands,
+  in the same menus and order** (#2358): Insert (Link…, Image…, Table, Code Block, Callout,
+  Collapsible Section, Horizontal Rule, Citation…), Format (and its Image), Paragraph (Body, the
+  headings, a line of H1 to H6 in the palette, Quote, the lists, Check Item, Indent and Outdent),
+  Table, Review (Accept Change and Reject Change, Review Changes, Highlight; Add Comment and Ask…,
+  the bar's own buttons) and Edit. The palette's menus are the one list, and the menu bar orders
+  each menu's commands by it; `apps/desktop/src/menu-alignment.test.ts` fails when a command is in
+  one and not the other, but for a short list of exceptions, each with its reason. The Paragraph
+  menu shows where the selection holds a paragraph, an item or a heading; Check Item, Indent and
+  Outdent only where they can run. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
   Where an inserted block goes (#555), the same
   for Insert's Table, Code Block and Callout and for Horizontal Rule: in an empty paragraph
@@ -609,7 +619,7 @@ The window, on the desktop:
   goes at the end of the block before it (the format can't write an insertion that ends in line
   breaks in front of a heading, a list or a quote), and below the first block of the document
   where there is none before. **Quote is one command** (#1882, `block.quote`, ⌥⌘Q): the Paragraph
-  menu's Quote, the toolbar's and the search's "Make Quote". It puts the blocks of the selection (the
+  menu's Quote, the toolbar's and the search's. It puts the blocks of the selection (the
   block the caret is in) in a quote, and is checked where one quote holds all of the selection,
   which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
   (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
@@ -620,17 +630,28 @@ The window, on the desktop:
   change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
   Quote" or "Formatted: Removed quote" on its card; where
   no tracked change can hold it (more than eight blocks at once), it asks to make it without
-  tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
+  tracking ([format §2.6](format.md#26-format-changes), "Quote levels"). Backspace at the start of
+  the text of a quote in a quote, with Track Changes on, makes the same change as Quote on that
+  block: one level off, a format change with nothing struck (#2359), and each further press the
+  next level, in a replacement of the author's around the change before it. Over another person's
+  change or comment in what that change replaces (the whole inner quote, and the block above where
+  their change ends at its edge), which it would hold in its old text, it writes the join it always
+  did, so that their change stays theirs and live. Where another person's mark or comment is in
+  what the key writes, between the block above and the end of the outermost item or quote (an item
+  right under a paragraph), and Backspace at the start of its text would hold it in one
+  replacement's old text, it writes the replacement so that it ends before their mark, or starts
+  after it, which keeps it live and theirs (#2413); where no such write reads alike (on the
+  file's first line), it asks to make the edit without tracking (#2405).
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
   offers (Track Changes, Show Resolved Comments, Appearance, the views, Preferences…); a command that
-  doesn't work here is left out. A line has an icon, what the command does (a verb phrase that may
-  differ from the menu's word: Link… is Insert Link, Bullets is Make Bulleted List; the menu's word
-  and synonyms are searched too), its control or state, and its shortcut in a column of its own, with
-  no menu name. Matching is by whole word ("ordered list" finds Numbered List, never "unordered
+  doesn't work here is left out. A line has an icon, the command's one name, the menu bar's (Link…,
+  Bulleted List, Plain), its control or state, the menu it is in, in gray (Insert, Paragraph,
+  View), and its shortcut in a column of its own; the menu's word and synonyms are searched too, so
+  "insert link" finds Link… and "make quote" Quote. Matching is by whole word ("ordered list" finds Numbered List, never "unordered
   list"), every word of the query must match, and a word of the name ranks above a synonym ("todo"
-  finds Make Checklist, "dark mode" Appearance, "h2o" Subscript, "picture" Insert Image). A setting is
+  finds Checklist, "dark mode" Appearance, "h2o" Subscript, "picture" Image…). A setting is
   a live control in its line and the palette stays open: a switch, a choice (← and → change it) or a
   slider; Return flips a switch. ↑ and ↓ move among the lines, Return runs one (a command puts the
   toolbar away and gives the text the keyboard; a docked toolbar stays, with the bar back), and Esc
@@ -639,8 +660,9 @@ The window, on the desktop:
   what a web page or Word put on the clipboard is converted to Markdown as ⌘V converts it (§5.10),
   and with Track Changes on it is the paster's insertion; where the app can't (a browser tab, or
   nothing on the clipboard to paste) it pastes the clipboard's plain text, as ⇧⌘V does, and says
-  when there is none. In the menu bar, Add Comment and Ask… are in Review, Image…, Table, Code Block, Alert
-  and Horizontal Rule in Insert (Table is also the first row of the Table menu, as Insert Table), and View
+  when there is none. In the menu bar, Add Comment, Ask…, Highlight, Accept Change and Reject Change are in Review,
+  Link…, Image…, Table, Code Block, Callout, Collapsible Section, Horizontal Rule and Citation… in
+  Insert (Table is also the first row of the Table menu, as Insert Table), and View
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
 - **A right-click shows Redlines' own menu, or none: never WebKit's** (#1575). WebKit's menu
   (Reload, Look Up, Translate, Speech, Writing Tools) shows in no window of the app, but over the
@@ -807,6 +829,14 @@ Redlines covers everything in the Markdown Guide's
   a block of its own, and the space between a table and a table under it is room above the second
   one's first row), so the page keeps its length and the view its place while it is scrolled
   (#1875). The page is as long when the document opens as once every line has been drawn (#1972).
+  While the page is scrolled, the line held still as the counted heights are corrected is the first
+  line drawn in the frame before, wherever it is in the window, and not the line at the window's
+  top, which a fast scroll may not have drawn: the text then moves no further than the wheel turns,
+  at every text size (#1875, #1972). It is the third patch of an internal of CodeMirror's, after
+  `heightForLine` and `HeightMapText.replace`: `ViewState.prototype.scrollAnchorAt`
+  (`packages/editor/src/scroll-anchor.ts`), at the version of `@codemirror/view` the lockfile pins.
+  It costs one comparison each time the view measures after a scroll. Where an update changes that
+  function, CodeMirror's own anchor stays, and the first test of `scroll-anchor.test.ts` fails.
   A line not drawn is counted at the rows it is expected to fill in the column, not in the page's
   padding. A list item's lines and a quote's are counted in the narrower width past their marker or
   rule, and a formula of its own in lines of the text. Each row of a table is counted at the lines
@@ -2303,25 +2333,38 @@ new email under the same name becomes an alias in the ledger ([format §5.3](for
 
 #### 5.11a The first-launch onboarding (#1206)
 
-The first time the app starts it shows an onboarding of about five minutes, in two windows: a
-setup of three screens, and then a tour, which is a thing of its own and no fourth step (#1871).
-The setup is a **window of its own** (#2350), not a sheet over Preferences: the first window opens
-it, and it shows the three screens in the alert's look (§3.1), with the step's place above the title
-("1 of 3"), **Continue** as the default button and **Skip** beside it. It has no window buttons and
-no title drawn; it is as wide as a sheet times the window zoom, as Preferences is, and fits its
-height to each screen as the screen is drawn, so that nothing in it scrolls. Only where a screen
-is taller than the Mac's screen (a large zoom on a small Mac) does the window stop at the screen's
-visible height, and then the screen's words scroll with its buttons in view under them. Esc and
+The first time the app starts it shows an onboarding of a few minutes, in two windows: the first
+run's window, with a welcome, three questions and an offer to try the app (#2351), and then a tour,
+which is a thing of its own (#1871).
+The first run is a **window of its own** (#2350), never a sheet over Preferences or anything inside
+it: the first window opens it, and it shows its screens in the alert's look (§3.1). It has no window
+buttons and no title drawn; it is as wide as a sheet times the window zoom, as Preferences is, and
+fits its height to each screen as the screen is drawn, so that nothing in it scrolls. Only where a
+screen is taller than the Mac's screen (a large zoom on a small Mac) does the window stop at the
+screen's visible height, and then the screen's words scroll with its buttons in view under them,
+and the scroll bar is drawn all the time, so that the person sees there is more (#2351). Esc and
 Tab work wherever the focus is in it; the File menu's Close closes it as ⌘W does, and so for
-Preferences, which has no window buttons either. Its text keeps the
-interface's sizes, and Esc on a screen is its Skip: only Skip Setup ends the setup. It is a
-window of its own because it holds the app's install commands, which the window that draws documents
-is never granted. Then comes the **tour**, which the document window runs when the setup's window
-says it is done (through the page's storage) and closes.
+Preferences, which has no window buttons either. Its text keeps the interface's sizes. It is a
+window of its own because it holds the app's install commands, which the window that draws
+documents is never granted. Then comes the **tour**, which the document window runs when the first
+run's window says it is done (through the page's storage) and closes.
 
-1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
-   General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323). One caption under the two fields says where they came from, in plain words (#1869):
+The screens go from one to the next by the keyboard alone: each opens with the keys on its first
+field, or else on its default button. Every screen's buttons start with **Skip Setup** at the left,
+which ends the first run with no tour, and each question has **Back** and its default button at the
+right. Return in a field goes on as the default button does; on a button it presses that button, on
+a swatch it chooses it. What was typed and chosen is kept going Back and forth, and saved by each
+question's default button.
+
+0. **Welcome to Redlines.** No count. The app's icon, the title, and the website's words: "The most
+   beautiful Markdown editor. **See every change.**" (that line in the theme's red, the one accent),
+   then what the app does in a sentence, and "Three short questions, then a document to try it in."
+   Buttons: Skip Setup, and **Get Started**. Esc is Skip Setup here.
+1. **Sign your changes** ("1 of 3"), with the line "Your name goes on every change and comment you
+   make, so the people you work with can tell who did what." Your name and handle side by side,
+   filled in from git where it can (the same fields as Preferences › General), and else from the
+   Mac's account: its full name, and a handle from its short name (#1323). One caption under the two
+   fields says where they came from, in plain words (#1869):
    "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
    Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
    your git settings." when the handle is git's email and the name the account's. The app's
@@ -2334,21 +2377,32 @@ says it is done (through the page's storage) and closes.
    (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
    that shows a change in it ("Your changes will look like this and this."). The swatches are one
    group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
-   Continue saves the three as Preferences would; Skip saves none.
-2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
-   (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
-   line under the menu says only where to change it. With none found it says so and points to
-   Preferences › Agents.
-3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox
-   and a line on what it does: the Redlines skill for the agents found (what Preferences › Agents
-   installs, for Claude and Codex), the Quick Look preview (the app's two extensions, the preview
-   and Finder's thumbnails: the app turns both on itself, as Preferences' Turn On does, and only
-   where that doesn't take opens System Settings and names the two switches; where both are on
-   already the row says "Already on.", its box checked and greyed, and installs nothing, #1872), and
-   the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs it). Nothing
-   is installed before **Install and Continue**; a row left unchecked is skipped, and a row that
-   fails says why and where Preferences can try it another way. Each install is the app's own
-   command: the onboarding writes nothing itself.
+   **Continue** saves the three as Preferences would; Esc goes on and saves none.
+2. **Your agents** ("2 of 3"), with the line "Mention an agent in a comment, or ask it about what you
+   selected. It answers in the document, and its edits are changes in its own name." The agents
+   found on this Mac, a row each, and, only with more than one, which one answers when no agent is
+   named (Preferences › Agents: the agent's sheet, Use when no agent is named). Under them **Teach
+   them Redlines**, checked: the Redlines skill for the agents found (what Preferences › Agents
+   installs, for Claude and Codex), so that they keep changes and comments when they edit a Markdown
+   file outside Redlines. It is installed as Continue is pressed, and the next screen says so only
+   when it failed. A line at the foot says where other kinds of agent are added: "OpenClaw, or
+   another kind of agent: Preferences › Agents › Add Agent…". With none found it says so, names the
+   kinds Redlines runs and points to Preferences › Agents, and offers no skill; on Windows it says
+   that agents aren't available there yet. Esc goes on and saves and installs nothing.
+3. **Finder and Terminal** ("3 of 3"), with the line "Two things Redlines can add to this Mac. You
+   can add either later in Preferences › General." Two rows, each with a checkbox, checked, and a
+   line on what it does: the Quick Look preview (the app's two extensions, the preview and Finder's
+   thumbnails: the app turns both on itself, as Preferences' Turn On does, and only where that
+   doesn't take opens System Settings and names the two switches; where both are on already the row
+   says "Already on.", its box checked and greyed, and installs nothing, #1872), and the command
+   line (`redlines` in `/usr/local/bin`, as Preferences › General installs it). Nothing is installed
+   before **Install and Continue**, which reads **Continue** when nothing is checked; a row left
+   unchecked is skipped, and a row that fails says why and where Preferences can try it another
+   way. What each install said stays in view until Continue. Each install is the app's own command:
+   the onboarding writes nothing itself. Esc goes on and installs nothing.
+4. **Try it in a real document.** No count. A short document is ready, and a small picture of it
+   shows its first lines with their changes. **Try It** ends the first run and the tour follows;
+   **New Empty Document**, at the left in Skip Setup's place, ends it with no tour, and so does Esc.
 **The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
 document in the first window, if nothing else is open in it, and shows five cards, one at a time
 with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
@@ -2497,7 +2551,14 @@ syntax Markdown needs, and never shows them.
   list (format §3.12), so where another person has a pending change in the list, Return there writes
   as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
   which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
-  before #2070, which with Track Changes on asks to be made without tracking (#2222).
+  before #2070, which with Track Changes on asks to be made without tracking (#2222). Right above
+  a line that starts an HTML block (a person's comment, a block tag of CommonMark's; not a marker
+  of a pending change, nor the ledger), the empty paragraph that Return opens at the end of a
+  block's text (a quote's, a paragraph's, a heading's, an item's, after a closing fence) gets no
+  blank line under it: that line ends the paragraph typed in it, so the text typed is one insertion
+  after the block's text, and another person's pending change in the block stays out of it. With
+  Track Changes on, the empty paragraph is held open there as everywhere, until a letter is typed
+  in it (#2417).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2622,6 +2683,15 @@ syntax Markdown needs, and never shows them.
   start of the lower row, in front of the struck character (Redlines) or the text after it (Simple
   and Clean), and the browser's is made clear while it does. It does so only when the caret asks
   for the lower side (Backspace, or a click on that side).
+- **The caret rests past a quote's marks and an item's marker.** The view hides them, so the
+  layout puts ↑, ↓, Home and a click on such a line at its first column, in front of them, where a
+  letter would be written outside the quote, or as a replacement of the item that takes in another
+  person's change in it. On the empty line Return opened and on a block's first line the caret goes
+  past them to where the text starts, and ← from the text's start goes on to the end of the text
+  above, past blank lines, as it does elsewhere (on the document's first line it stays). The word
+  move, ⌥← on the Mac and Ctrl+← elsewhere, crosses there too. A heading's `#`s are no such syntax,
+  Plain shows the marks and takes the caret where it is put, and a line without them is left as it
+  is (#2309).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. The text reads

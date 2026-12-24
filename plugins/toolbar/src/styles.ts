@@ -154,6 +154,9 @@ export const TOOLBAR_STYLE = `
 }
 .rl-toolbar-item[aria-checked='true'] { background: var(--rl-pressed); }
 .rl-toolbar-item:focus-visible { outline: none; }
+/* A line of short buttons, the headings' H1 to H6: each its label alone, centered. */
+.rl-toolbar-compact { justify-content: center; gap: 0; padding: 0 6px; font-weight: 700; }
+.rl-toolbar-compact .rl-toolbar-label { flex: none; }
 /* Grayed: dimmed, and its hint says why. */
 .rl-toolbar-item[aria-disabled='true'] { opacity: 0.5; }
 
@@ -215,6 +218,12 @@ export const TOOLBAR_STYLE = `
 .rl-toolbar-result-state { display: flex; flex: none; align-items: center; }
 /* The keys have a column of their own, whether the line has any or not. */
 .rl-toolbar-result-keys { min-width: 56px; text-align: right; }
+.rl-toolbar-result-where {
+  flex: none;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+  white-space: nowrap;
+}
 .rl-toolbar-foot {
   display: flex;
   gap: 16px;
