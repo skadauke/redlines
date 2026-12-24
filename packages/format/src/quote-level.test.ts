@@ -451,11 +451,6 @@ describe('a quote level, as a tracked change', () => {
       file('One <!--hl h4mw-->two<!--/h4mw-->.\n\nThree.\n', { h4mw: 'bo' }),
       2,
     ],
-    [
-      'another person’s insertion, which only a replacement holds',
-      file('One <!--ins m2bd-->new <!--/m2bd-->two.\n\nThree.\n', { m2bd: 'bo' }),
-      0,
-    ],
   ] as const)('plain paragraphs: %s', (name, doc, kinds) => {
     const all = { from: 0, to: bodyOf(doc).trimEnd().length };
     const written = applyChanges(doc, trackedFormat(doc, all, ON, context(ada, IDS)).changes);
@@ -479,6 +474,24 @@ describe('a quote level, as a tracked change', () => {
     expectSound(name, written);
   });
 
+  // Where another person's insertion leaves no place for the mark, Quote writes the replacement
+  // parted around it, their insertion left live between the parts, never in an old text (#2289):
+  // Paragraph › Quote wrote it with theirs in the old text.
+  it("plain paragraphs: another person's insertion, which only a replacement holds, parted around it", () => {
+    const doc = file('One <!--ins m2bd-->new <!--/m2bd-->two.\n\nThree.\n', { m2bd: 'bo' });
+    const all = { from: 0, to: bodyOf(doc).trimEnd().length };
+    const changes = trackedFormat(doc, all, ON, context(ada, IDS)).changes;
+    const written = applyChanges(doc, changes);
+    expect(bodyOf(written)).toBe(
+      '<!--sub k3x9 One -->\n\n> One <!--/k3x9--><!--ins m2bd-->new <!--/m2bd-->' +
+        '<!--sub r7s8 two.\\n\\nThree.-->two.\n>\n> Three.<!--/r7s8-->\n',
+    );
+    expect(payloadMarksOf(parse(written)).map((found) => found.mark.id)).toEqual([]);
+    expect(newestView(written).text).toContain('> One new two.\n>\n> Three.');
+    expectEachLineOldOrNew('parted around their insertion', doc, written);
+    expectHolds('parted around their insertion', doc, changes);
+  });
+
   it('a change of kind on each paragraph reads, accepted, as quotes of their own', () => {
     const doc = file('One <!--cmt c8d2-->two<!--/c8d2-->.\n\nThree.\n', {}, thread('c8d2', 'bo'));
     const written = tracked(doc, { from: 0, to: bodyOf(doc).trimEnd().length }, ON);
@@ -489,7 +502,7 @@ describe('a quote level, as a tracked change', () => {
     expect(readAs(newestView(written).text)).toBe(readAs('> One two.\n\n> Three.\n'));
   });
 
-  it('a replacement that holds a comment is still read as a quote level, and one that holds another person’s change is not', () => {
+  it('a replacement that holds a comment is still read as a quote level, and none holds another person’s change', () => {
     const quoteOf = (doc: string) => {
       const written = tracked(doc, { from: 0, to: bodyOf(doc).trimEnd().length }, ON);
       const read = parse(written);
@@ -500,13 +513,20 @@ describe('a quote level, as a tracked change', () => {
     expect(
       quoteOf(file('- a <!--cmt c8d2-->two<!--/c8d2-->\n- b\n', {}, thread('c8d2', 'bo'))),
     ).toBe('on');
-    expect(quoteOf(file('- a <!--hl h4mw-->two<!--/h4mw-->\n- b\n', { h4mw: 'bo' }))).toBe('on');
+    // Another person's highlight is not taken in (#2289): accepting the replacement would lose it.
+    expect(
+      refusal(() => quoteOf(file('- a <!--hl h4mw-->two<!--/h4mw-->\n- b\n', { h4mw: 'bo' }))),
+    ).toMatch(/can't be put in a quote as a tracked change here/);
     // The author's own pending insertion is never taken in: rejecting Quote alone would lose it
     // (#2186). Asked about instead.
     expect(
       refusal(() => quoteOf(file('- a <!--ins n5pd-->two<!--/n5pd-->\n- b\n', { n5pd: 'ada' }))),
     ).toBe(TAKES_IN);
-    expect(quoteOf(file('- a <!--ins m2bd-->two<!--/m2bd-->\n- b\n', { m2bd: 'bo' }))).toBe(null);
+    // Another person's insertion is never taken in either (#2289): where no parting around it reads
+    // right, asked about.
+    expect(
+      refusal(() => quoteOf(file('- a <!--ins m2bd-->two<!--/m2bd-->\n- b\n', { m2bd: 'bo' }))),
+    ).toMatch(/can't be put in a quote as a tracked change here/);
   });
 
   it("another person's change in the blocks stays theirs, in the old text", () => {
@@ -708,9 +728,9 @@ describe('a quote level over random documents', () => {
   });
 
   // Seed 987 of the second random test at 1,000 draws: another person's insertion leaves no place
-  // for a change of kind, and the replacement Paragraph › Quote writes in its place is a quote of
-  // each paragraph too (format §2.6).
-  it("another person's insertion: the replacement is a quote each, as the spec writes it", () => {
+  // for a change of kind, and the replacement in its place is parted around their insertion
+  // (#2289), which makes one quote of the paragraphs, as Track Changes off does (format §2.6).
+  it("another person's insertion: the replacement is parted around it, one quote", () => {
     const doc = file('One <!--ins m2bd-->new <!--/m2bd-->two.\n\nThree.\n', { m2bd: 'bo' });
     const view = newestView(doc).text;
     const range = { from: 0, to: bodyOf(doc).trimEnd().length };
@@ -721,10 +741,12 @@ describe('a quote level over random documents', () => {
       parse(after)
         .marks.filter((mark) => mark.id !== 'm2bd')
         .map((m) => m.kind),
-    ).toEqual(['sub']);
+    ).toEqual(['sub', 'sub']);
     expect(applyChanges(view, edits)).toContain('> One new two.\n>\n> Three.');
-    expect(newestView(after).text).toContain('> One new two.\n\n> Three.');
-    expect(quotesApart(doc, view, edits, after)).toBe(newestView(after).text);
+    // Parted around their insertion, it is one quote, as Track Changes off writes it.
+    expect(newestView(after).text).toContain('> One new two.\n>\n> Three.');
+    // (Not the quotes apart that one replacement in the kinds' place writes.)
+    expect(quotesApart(doc, view, edits, after)).toBeUndefined();
     expectHolds(
       'another person’s insertion',
       doc,

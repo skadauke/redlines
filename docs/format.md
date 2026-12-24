@@ -1358,7 +1358,7 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   Track Changes off makes one quote of them: a mark of a change of type changes one block, and a
   `>` line between two of them would belong to no mark, so rejecting both would leave an empty
   quote. Where another person's change in a paragraph leaves no place for the mark, it is the
-  replacement that Paragraph › Quote wrote, byte for byte (`quote-level.test.ts`).
+  replacement below, which never holds their change (#2289).
 - *Tracked, a replacement where no change of kind can say it.* A heading, a list or its items,
   code, a table, a quote in a quote or in an item, a quote of several blocks, a quote with a lazy
   line or no space after its `>`, and an alert: a heading's or a list's type is what stays, and a
@@ -1367,7 +1367,14 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   the edit is made on the newest view, as Track Changes off makes it, and the unit is the blocks
   put in the quote, or the quote the blocks leave, with the block right before or after where a
   blank line is written between. The old text is the unit as it was, so rejecting gives its bytes
-  back, and other people's pending changes in the unit are in the old text, as in any replacement.
+  back. Putting a quote on never writes a replacement that holds another person's pending change
+  or highlight in its old text (#2289; a comment of theirs is kept as in any replacement): the unit that leaves their marks out is written where one reads right
+  (§3.12); else the replacement is parted around their marks as a level deeper is (above), where
+  each of theirs can still be accepted and rejected in every order (`> One new two.` from
+  `One <!--ins m2bd-->new <!--/m2bd-->two.⏎⏎Three.`:
+  `<!--sub k3x9 One -->⏎⏎> One <!--/k3x9--><!--ins m2bd-->new <!--/m2bd--><!--sub r7s8 two.\n\nThree.-->two.⏎>⏎> Three.<!--/r7s8-->`);
+  else the person is asked whether to make it without tracking, as below. Their marks stay live in
+  the quote, so a decision of theirs is a decision in it.
   A list may become a list, a quote and a list, and a quote a quote, a paragraph and a quote: the
   replacement is kept only where micromark reads its file as the newest view, and where rejecting
   it reads as the original view (tested: `quote-level.test.ts`, on every shape above and on random

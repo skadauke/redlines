@@ -2818,7 +2818,7 @@ function quoteTracked(
       const written = applyChanges(text, kinds.changes);
       // Never where it takes another person's mark into a payload: a quote taken off writes its
       // blocks apart from their marks below (#2423), and a quote put on does too, or asks (#2289).
-      const folds = foldsOthers(parsed, written, ctx);
+      const folds = foldsOthers(parsed, written, ctx, on);
       // Nor where its unit reaches past the quote's lines, into the block before it (a `>` with no
       // space after it, whose light mark can't give the space back, #2423).
       const from = view.map.toSource(level.lines.from, -1);
@@ -2870,8 +2870,10 @@ function quoteTracked(
         done.changes,
       );
     }
+    // (Their changes and highlights: a comment of theirs in the old text keeps its thread, at the
+    // replacement's start once it is accepted, as in any replacement.)
     const foldsTheirs =
-      !keepsMarks && foldsOthers(parsed, applyChanges(text, done.changes), ctx);
+      !keepsMarks && foldsOthers(parsed, applyChanges(text, done.changes), ctx, true);
     // Where its old text holds another person's pending change, the write of the unit alone that
     // leaves theirs out is written, if one reads right (#2411); else this one stands, and the card
     // of the change says what it holds (#2325). The unit told of is the one written.
@@ -3061,10 +3063,15 @@ function aroundMarksAt(
 
 /** Whether every other person's mark in the file after `changes` can still be accepted and
  * rejected (#2289): a write apart from their marks that leaves one of them undecidable isn't kept. */
-function othersDecidable(text: string, changes: readonly TextChange[], ctx: EditContext): boolean {
+export function othersDecidable(
+  text: string,
+  changes: readonly TextChange[],
+  ctx: EditContext,
+): boolean {
   const after = applyChanges(text, changes);
   const theirs = parse(after).marks.filter(
-    (mark) => mark.kind !== 'split' && mark.entry.by !== ctx.author.handle,
+    // (A comment is neither accepted nor rejected, and a split is decided with what it parts.)
+    (mark) => mark.kind !== 'split' && mark.kind !== 'cmt' && mark.entry.by !== ctx.author.handle,
   );
   try {
     for (const mark of theirs) {
@@ -3109,9 +3116,19 @@ function onlyMarkers(text: string, change: TextChange, from: number): boolean {
 }
 
 /** Whether `written` holds another person's mark of `parsed` in a payload. */
-function foldsOthers(parsed: Parsed, written: string, ctx: EditContext): boolean {
+function foldsOthers(
+  parsed: Parsed,
+  written: string,
+  ctx: EditContext,
+  changesOnly = false,
+): boolean {
   const inPayload = new Set(payloadMarksOf(parse(written)).map((found) => found.mark.id));
-  return parsed.marks.some((mark) => inPayload.has(mark.id) && mark.entry.by !== ctx.author.handle);
+  return parsed.marks.some(
+    (mark) =>
+      inPayload.has(mark.id) &&
+      mark.entry.by !== ctx.author.handle &&
+      !(changesOnly && mark.kind === 'cmt'),
+  );
 }
 
 /** Whether `held`, the marks a replacement takes in, has another person's. */
