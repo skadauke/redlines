@@ -324,6 +324,11 @@ export function loadSettings(): Settings {
 const RENAMED_ROWS: Readonly<Record<string, string>> = {
   // The sidebar holds the files and the chat (#1892).
   'View/Show Files': 'View/Show Sidebar',
+  // Rows of the app that became the commands they run, which the palette lists too (#2457).
+  'Review/Review Changes': 'command:review.start',
+  'Review/Next Change': 'command:review.next',
+  'Review/Previous Change': 'command:review.previous',
+  'Edit/Paste as Plain Text': 'command:edit.pastePlain',
 };
 
 /** The shortcuts as stored: ids to a key or "" for none; anything else is dropped. */
