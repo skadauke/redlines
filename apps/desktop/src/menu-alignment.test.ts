@@ -3,16 +3,31 @@
 // Conventions). The palette's menus (`MENUS` of @redlines/toolbar) are the one list: the menu bar
 // lists each menu's registered commands in their order (`MENU_ORDER`). A command in one and not in
 // the other fails here, unless it is in `EXCEPTIONS` below, with its reason. Every line of the
-// palette is named as its row in the menu bar, less a final "…" (`paletteName`).
+// palette is named as its row in the menu bar, less a final "…" (`paletteName`), and a short label
+// in the palette's menus (Accept, H2) is made of its command's name's own words.
 
 import { createEditor, type Author, type Editor } from '@redlines/editor';
 import { createFormatting } from '@redlines/formatting';
 import { createReview } from '@redlines/review';
 import { createTables } from '@redlines/tables';
-import { entriesOf, LEADS, MENU_ORDER, MENUS, paletteName } from '@redlines/toolbar';
+import {
+  entriesOf,
+  LEADS,
+  MENU_ORDER,
+  MENUS,
+  paletteName,
+  type AppCommand,
+} from '@redlines/toolbar';
 import { afterEach, expect, it } from 'vitest';
 import { appMenuModel, type MenuCommands, type MenuModel, type MenuRow } from './menu-model.ts';
-import { HAND_WRITTEN, placedRows } from './menu-palette.ts';
+import {
+  HAND_WRITTEN,
+  menuPaletteCommands,
+  PALETTE_ONLY,
+  paneLine,
+  placedRows,
+  PREFERENCE_PANES,
+} from './menu-palette.ts';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 
 const author: Author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -26,6 +41,8 @@ const EXCEPTIONS: Readonly<Record<string, string>> = {
   // each registers with the menu its palette's menu names (Insert, Review, Format › Image).
   'image.insert': 'registered by main.ts, with menu: insert',
   'citation.insert': 'registered by main.ts, with menu: insert',
+  'edit.pastePlain': 'registered by main.ts, with menu: edit (it reads the app’s clipboard)',
+  'review.acceptAllStop': 'registered by main.ts, with menu: review (it turns Track Changes off)',
   'ask.start': 'registered by the agents’ plugin, with menu: review',
   'image.altText': 'registered by the agents’ plugin, with menu: image',
   // The palette's Review Changes is the menu bar's own row of that name, which runs it.
@@ -51,13 +68,8 @@ const APP_ROWS: Readonly<Record<string, string>> = {
     'named for that menu, with its key shown once, in Insert',
   'Edit/Undo': 'the app’s, for the field that has the keys; the palette, typed in, leaves it out',
   'Edit/Redo': 'the app’s, for the field that has the keys; the palette, typed in, leaves it out',
-  'Edit/Paste as Plain Text': 'reads the system clipboard, which only the app can; search finds it',
   'Review/Review Changes':
     'opens the review from the app, as review.start, the palette’s Review Changes, does',
-  'Review/Accept All Changes and Stop Tracking':
-    'the app’s, as it turns Track Changes off; search finds it',
-  'Review/Next Change': 'the app’s step through the changes; search finds it',
-  'Review/Previous Change': 'the app’s step through the changes; search finds it',
 };
 
 /** Whole families in the menu bar only, by the start of their ids, each with its reason. */
@@ -201,9 +213,23 @@ function commandRows(rows: readonly MenuRow[]): { id: string; text: string }[] {
   });
 }
 
+/** Every line the app adds to the palette, as main.ts's `toolbarCommands` takes them from tables. */
+function appLines(model: MenuModel): AppCommand[] {
+  return [
+    ...Object.entries(HAND_WRITTEN).map(([key, line]) => ({ ...line, menu: key.split('/')[0] })),
+    ...Object.entries(PALETTE_ONLY).map(([id, title]) => ({ id, title })),
+    ...PREFERENCE_PANES.map(([pane, label]) => paneLine(pane, label)),
+    ...menuPaletteCommands(
+      model,
+      () => null,
+      () => undefined,
+    ),
+  ];
+}
+
 it('names each line of the palette as the menu bar names its row, less a final “…”', () => {
   const { editor, model } = mount();
-  const entries = entriesOf(editor.commands.list(), editor.view.state, [], () => {});
+  const entries = entriesOf(editor.commands.list(), editor.view.state, appLines(model), () => {});
   const named = new Map(entries.map((entry) => [entry.id, entry.name]));
   const differ: string[] = [];
   for (const menu of model.menus) {
@@ -215,7 +241,38 @@ it('names each line of the palette as the menu bar names its row, less a final �
     }
   }
   expect(differ).toEqual([]);
-  expect(entries.filter(({ name }) => name.endsWith('…')).map(({ name }) => name)).toEqual([]);
+  // No line ends in "…" or "...": the app's lines too.
+  expect(entries.length).toBeGreaterThan(editor.commands.list().length);
+  const dotted = entries.filter(({ name }) => /(?:…|\.\.\.)$/.test(name)).map(({ name }) => name);
+  expect(dotted).toEqual([]);
+});
+
+it('labels an item of the palette’s menus only with words of its command’s name, in order', () => {
+  const { editor } = mount();
+  const titles = new Map(
+    editor.commands
+      .list()
+      .map((command) => [
+        command.id,
+        typeof command.title === 'string' ? command.title : command.title(editor.view.state),
+      ]),
+  );
+  const words = (text: string) => paletteName(text).split(/\s+/);
+  const wrong: string[] = [];
+  for (const spec of [...LEADS, ...MENUS.flatMap((menu) => menu.rows.flat())]) {
+    const title = titles.get(spec.command);
+    if (!spec.label || title === undefined) continue;
+    // A heading's short label, H1 to H6, stands for Heading 1 to Heading 6.
+    const label = spec.label.replace(/^H([1-6])$/, 'Heading $1');
+    const of = words(title);
+    let at = 0;
+    for (const word of words(label)) {
+      at = of.indexOf(word, at) + 1;
+      if (at === 0) break;
+    }
+    if (at === 0) wrong.push(`${spec.command}: ${spec.label} / ${title}`);
+  }
+  expect(wrong).toEqual([]);
 });
 
 it('names the hand-written lines as their rows, less a final “…”', () => {

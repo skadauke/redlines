@@ -19,7 +19,8 @@ it('puts find in the Edit menu, and Find Next works with focus in the find bar',
   const model = appMenuModel({} as MenuCommands, editor.commands);
   const edit = model.menus.find((menu) => menu.title === 'Edit');
   const all = edit?.rows ?? [];
-  // The Edit menu reads: the Mac's items, Paste as Plain Text, then the find items, set apart.
+  // The Edit menu reads: the Mac's items, then the find items, set apart. (Paste as Plain Text is
+  // main.ts's command, beside Paste: menu-model.test.ts.)
   expect(all.map((row) => ('item' in row ? row.item : 'text' in row ? row.text : ''))).toEqual([
     'Undo',
     'Redo',
@@ -27,7 +28,6 @@ it('puts find in the Edit menu, and Find Next works with focus in the find bar',
     'Cut',
     'Copy',
     'Paste',
-    'Paste as Plain Text',
     'SelectAll',
     'Separator',
     'Find',

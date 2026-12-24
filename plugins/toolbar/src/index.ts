@@ -296,12 +296,13 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       if (menu) {
         const box = menu.getBoundingClientRect();
         const right = box.right + HINT_GAP;
+        const half = tip.offsetWidth / 2;
         const fits = right + tip.offsetWidth + MARGIN <= win.innerWidth;
-        // The hint is centred on its left by its style: its left is its middle.
-        const middle = fits
-          ? right + tip.offsetWidth / 2
-          : box.left - HINT_GAP - tip.offsetWidth / 2;
-        tip.style.left = `${middle}px`;
+        // The hint is centred on its left by its style: its left is its middle. Where neither side
+        // has room (a very narrow window), it stays inside the window, over the menu's edge.
+        const middle = fits ? right + half : box.left - HINT_GAP - half;
+        const most = win.innerWidth - MARGIN - half;
+        tip.style.left = `${Math.max(MARGIN + half, Math.min(middle, most))}px`;
         tip.style.top = `${rect.top + rect.height / 2 - tip.offsetHeight / 2}px`;
         return;
       }

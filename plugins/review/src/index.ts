@@ -325,6 +325,37 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       },
       run: () => decideAtSelection('reject'),
     },
+    // Next and Previous Change: the menu bar's Review menu and the palette's, one command each (#2358).
+    {
+      id: 'review.next',
+      // From a comment box or the find bar too, as the menu bar's row did.
+      runsInFields: true,
+      title: 'Next Change',
+      shortcut: 'Alt-Mod-]',
+      menu: 'review',
+      group: 'go',
+      disabledReason: (state) => (pendingChanges(state).length === 0 ? NO_CHANGES : undefined),
+      run: () => {
+        move(view, ctx, 1);
+        report();
+        return true;
+      },
+    },
+    {
+      id: 'review.previous',
+      // From a comment box or the find bar too, as the menu bar's row did.
+      runsInFields: true,
+      title: 'Previous Change',
+      shortcut: 'Alt-Mod-[',
+      menu: 'review',
+      group: 'go',
+      disabledReason: (state) => (pendingChanges(state).length === 0 ? NO_CHANGES : undefined),
+      run: () => {
+        move(view, ctx, -1);
+        report();
+        return true;
+      },
+    },
     {
       id: 'review.start',
       title: 'Review Changes',

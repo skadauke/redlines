@@ -83,11 +83,13 @@ describe('the toolbar menus', () => {
     ]);
   });
 
-  it('puts Accept and Reject in one line of the Review menu', () => {
+  it('puts Accept and Reject in one line of the Review menu, and Next and Previous in another', () => {
     const review = shownBar(everything, state).menus.find((menu) => menu.id === 'review');
     expect(review?.rows.map((row) => row.map((item) => item.id))).toEqual([
       ['change.accept', 'change.reject'],
+      ['review.acceptAllStop'],
       ['review.start'],
+      ['review.next', 'review.previous'],
       ['highlight.toggle'],
     ]);
   });

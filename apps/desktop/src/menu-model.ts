@@ -66,16 +66,9 @@ export interface MenuCommands {
   /** Shows the word count in the window's corner, or hides it (Preferences' switch). */
   toggleWordCount(): void;
   toggleTracking(): void;
-  /**
-   * Accepts the changes in the selection, or with only a caret all of them, and turns Track Changes
-   * off (`Editor.acceptAllAndStopTracking`).
-   */
-  acceptAllAndStopTracking(): void;
   openReview(): void;
   /** Shows resolved comments in the rail, or hides them. */
   toggleResolved(): void;
-  /** Pastes the clipboard's plain text at the selection. */
-  pastePlain(): void;
   /**
    * Undo, which goes to the document's history, or to the text field that has the keys: a comment
    * box, the find bar, a Preferences field (`MenuState.inDocument`).
@@ -92,8 +85,6 @@ export interface MenuCommands {
   smallerText(): void;
   /** Takes the text size back to the theme's own. */
   actualTextSize(): void;
-  nextChange(): void;
-  previousChange(): void;
   /** Checks for an update now, and says what it found in a notification. */
   checkForUpdates(): void;
   /** Opens the Preferences window, or brings it forward. */
@@ -294,6 +285,9 @@ const acceleratorOf = (shortcut: string | undefined) =>
 
 const SEPARATOR: StandardRow = { item: 'Separator' };
 
+/** Paste as Plain Text's command, which the Edit menu shows beside the Mac's Paste. */
+const PASTE_PLAIN = 'edit.pastePlain';
+
 function commandRow(command: EditorCommand, registry: CommandRegistry): ActionRow {
   const { id } = command;
   return {
@@ -382,7 +376,8 @@ export function appMenuModel(
     rows: readonly MenuRow[],
     last: readonly MenuRow[] = [],
   ): MenuRow[] => {
-    const commandRows = rowsOfCommands(commandsOf(menu));
+    // Paste as Plain Text has its place beside Paste, among the Mac's items.
+    const commandRows = rowsOfCommands(commandsOf(menu).filter(({ id }) => id !== PASTE_PLAIN));
     const body =
       rows.length && commandRows.length
         ? [...rows, SEPARATOR, ...commandRows]
@@ -540,11 +535,8 @@ export function appMenuModel(
         { item: 'Cut' },
         { item: 'Copy' },
         { item: 'Paste' },
-        {
-          text: 'Paste as Plain Text',
-          accelerator: 'Shift+CmdOrCtrl+V',
-          action: () => commands.pastePlain(),
-        },
+        // Paste as Plain Text, a command (#2358), stays beside the Mac's Paste.
+        ...rowsOfCommands(commandsOf('edit').filter(({ id }) => id === PASTE_PLAIN)),
         { item: 'SelectAll' },
       ]),
     },
@@ -689,25 +681,10 @@ export function appMenuModel(
           checked: (state) => state.tracking,
           enabled: (state) => !state.plainOnly,
         },
-        {
-          text: 'Accept All Changes and Stop Tracking',
-          action: () => commands.acceptAllAndStopTracking(),
-          enabled: (state) => state.canAcceptAll,
-        },
         SEPARATOR,
+        // Accept All Changes and Stop Tracking, Next Change and Previous Change are commands (#2358),
+        // in the palette's order with the menu's other commands, below.
         { text: 'Review Changes', action: () => commands.openReview(), enabled: hasRedlines },
-        {
-          text: 'Next Change',
-          accelerator: 'Alt+CmdOrCtrl+]',
-          action: () => commands.nextChange(),
-          enabled: hasRedlines,
-        },
-        {
-          text: 'Previous Change',
-          accelerator: 'Alt+CmdOrCtrl+[',
-          action: () => commands.previousChange(),
-          enabled: hasRedlines,
-        },
         SEPARATOR,
         // A rail option, with the other things the Review menu does to the rail. Any document can
         // show them.

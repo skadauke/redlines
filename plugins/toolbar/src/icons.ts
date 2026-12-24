@@ -117,6 +117,14 @@ const ICONS = {
   /** Copy: two sheets. */
   copy: '<rect x="5.6" y="5.6" width="8" height="8" rx="1.6"/><path d="M10.4 5.6V4.1a1.6 1.6 0 0 0-1.6-1.6H4.1A1.6 1.6 0 0 0 2.5 4.1v4.7a1.6 1.6 0 0 0 1.6 1.6h1.5"/>',
   /** Paste: a clipboard. */
+  /** Accept all: two ticks. */
+  acceptAll: '<path d="M1.8 8.6l2.8 2.8L10.4 5"/><path d="M7.8 11l.4.4L14.2 5"/>',
+  /** Next and Previous Change: an arrow down, an arrow up. */
+  next: '<path d="M8 3v10M4.2 9.2L8 13l3.8-3.8"/>',
+  previous: '<path d="M8 13V3M4.2 6.8L8 3l3.8 3.8"/>',
+  /** Paste as Plain Text: the clipboard with a T. */
+  pastePlain:
+    '<rect x="3" y="3.6" width="10" height="9.9" rx="1.6"/><path d="M6 3.6v-.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v.5"/><path d="M5.8 7.4h4.4M8 7.4v4.4"/>',
   paste:
     '<rect x="3" y="3.6" width="10" height="9.9" rx="1.6"/><path d="M6 3.6v-.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v.5"/><path d="M5.8 7.8h4.4M5.8 10.3h2.8"/>',
 } as const;
