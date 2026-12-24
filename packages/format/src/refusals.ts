@@ -703,7 +703,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/track.ts',
     'TAKES_IN',
     'alert',
-    "#2320: items pasted below a list that holds another person's change, where the list's replacement would fold it into its old text and neither the last item's replacement nor an insertion after the list holds (their change stands apart from neither): the editor asks to make it without tracking, which keeps every mark",
+    "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced. Also #2320: items pasted below a list that holds another person's change, where the list's replacement would fold it into its old text and neither the last item's replacement nor an insertion after the list holds (their change stands apart from neither): the editor asks to make it without tracking, which keeps every mark",
   ],
   [
     'packages/format/src/table-widen.ts',
