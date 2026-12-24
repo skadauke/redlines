@@ -4835,11 +4835,16 @@ it, after the white space of code, reads otherwise in some order of decisions, a
 replaced; where none holds the edit (most often another person's change in it, or a blank line
 typed in a quote in a quote), the edit is asked about (#1765). A line break typed right after the
 white space that starts a line of a container (`    ‸beta`, an item's later paragraph or a nested
-item's) is read the same way: its split stands alone on that line, a block of the item, and the
+item's), or a selection that starts there replaced by text that starts with a line break (a paste,
+an agent's replacement; #2436), is read the same way: its split stands alone on that line, a block of the item, and the
 text after the break, which the white space stays behind, can leave the list. The list then reads
 otherwise than its newest view (a tight list made loose by that block), and the unit is replaced.
 Where that replacement would take another person's pending change into its old text, the edit is
-asked about instead, and is made without tracking only if the person agrees (#2291).
+asked about instead, and is made without tracking only if the person agrees (#2291). Not so a
+selection that ends at a line's start, behind its indentation (right before the next item's
+marker): it leaves no text behind the white space, and is written as a deletion, as before; nor new
+text whose last line is white space as wide as the whole indentation of the line, which keeps the
+text after it in the container.
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the

@@ -2248,10 +2248,33 @@ export function breakAfterLineIndent(text: string, edits: readonly TextChange[])
     // break later on (a picture sized as one edit, `<img …>` and its parting) is written as it was,
     // whose fine write reads as its newest view.
     if (!/^\r?\n/.test(edit.insert)) return false;
-    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    if (edit.from !== edit.to) {
+      // A selection that ends at a line's start, behind its indentation or a quote's `>`, leaves no
+      // text behind the indentation: it is written as a deletion before that line, as before
+      // (the review of #2450).
+      const end = lineStart(text, edit.to);
+      if (end > edit.from && /^[ \t>]*$/.test(unmarked(text.slice(end, edit.to)))) return false;
+      // New text whose last line is white space as wide as the whole indentation of the line the
+      // selection starts on keeps the text after it in the container: nothing is left behind.
+      const start = lineStart(text, edit.from);
+      const indent = /^[ \t>]*/.exec(unmarked(text.slice(start, lineEnd(text, start))))![0];
+      const last = edit.insert.slice(edit.insert.lastIndexOf('\n') + 1);
+      if (/^[ \t>]*$/.test(last) && columns(last) >= columns(indent)) return false;
+    }
+    const before = unmarked(text.slice(lineStart(text, edit.from), edit.from));
     // (a quote's `>` and the one space that goes with it are its marker, not indentation)
     return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
   });
+}
+
+/** `line` without its markers; a marker never runs across `-->`. */
+const unmarked = (line: string): string => line.replace(/<!--(?:(?!-->)[^])*-->/g, '');
+
+/** The columns `prefix` (white space and `>`s) takes, tabs to their stops of four. */
+function columns(prefix: string): number {
+  let column = 0;
+  for (const c of prefix) column = c === '\t' ? column + 4 - (column % 4) : column + 1;
+  return column;
 }
 
 /**
@@ -2511,8 +2534,10 @@ function stretchOf(
       mark.segments.some(
         (segment) =>
           segment.open.from < at &&
-          // (a split is a point, which runs across nothing)
-          (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
+          // (a split and a deletion are points, which run across nothing: a deletion's text is in
+          // its marker, which a stretch holds whole or not at all; the review of #2450)
+          (segment.close?.to ??
+            (mark.kind === 'split' || mark.kind === 'del' ? segment.open.to : Infinity)) > at,
       ),
     );
   if (across(from) || across(to)) return undefined;

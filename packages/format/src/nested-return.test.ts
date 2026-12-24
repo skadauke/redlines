@@ -116,8 +116,47 @@ describe("Return right after a container line's indentation (#2291)", () => {
         expect(newestText(out)).toBe(
           newestText(text.slice(0, edit.from) + edit.insert + text.slice(edit.to)),
         );
+        // The list is replaced (the review of #2450: the reading alone holds for a fine write too).
+        const typed = insert(nl).replaceAll(nl, '\n').slice(2);
+        expect(out.replaceAll('\r\n', '\n').split('\n\n<!-- redlines')[0]).toBe(
+          '<!--sub zcxq - text alpha\\n\\n  - code delta plan\\n\\n    beta alpha plan\\n\\n' +
+            '    gamma note\\n\\n  delta alpha\\n\\n- last-->\n\n- text alpha\n\n' +
+            `  - code delta plan\n\n    \n\n${typed} alpha plan\n\n    gamma note\n\n` +
+            '  delta alpha\n\n- last<!--/zcxq-->',
+        );
       });
     }
+  }
+
+  // The same with Bo's insertion on the item's first line: the list's replacement would take it
+  // in, so the edit is asked about (the review of #2450).
+  for (const crlf of [false, true]) {
+    it(`a selection replaced by a break, Bo's insertion in the item${crlf ? ', CRLF' : ''}: asked`, () => {
+      const lf = `- a one\n  - b <!--ins bchn-->Zed <!--/bchn-->two\n\n    cont of b\n\n- c three\n${LEDGER}`;
+      const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+      const nl = crlf ? '\r\n' : '\n';
+      const at = text.indexOf('    cont') + 3;
+      const edit = { from: at, to: at + 3, insert: `${nl}${nl}   ` };
+      expect(() => trackedEdits(text, [edit], context(ada, ['zcxq', 'zcxr']))).toThrow(TAKES_IN);
+    });
+  }
+
+  // A selection that ends right before the next item's marker leaves no text behind an
+  // indentation: written as Ada's deletion, Bo's mark live, as before (the review of #2450).
+  for (const crlf of [false, true]) {
+    it(`a selection to the next item's marker, replaced by a break${crlf ? ', CRLF' : ''}: Ada's deletion`, () => {
+      const lf = `- top <!--ins bchn-->alpha<!--/bchn-->\n\n  beta word plan\n\n  - sub item\n\n  gamma note\n\n- next item\n\n- last\n${LEDGER}`;
+      const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+      const nl = crlf ? '\r\n' : '\n';
+      const edit = { from: text.indexOf('beta'), to: text.indexOf('- next'), insert: nl + nl };
+      const { changes } = trackedEdits(text, [edit], context(ada, ['zcxq', 'zcxr']));
+      const out = applyChanges(text, changes);
+      expect(out.replaceAll('\r\n', '\n').split('\n<!-- redlines')[0]).toBe(
+        '- top <!--ins bchn-->alpha<!--/bchn--><!--del zcxq \\n\\n  beta word plan\\n\\n  - sub item' +
+          '\\n\\n  gamma note-->\n\n- next item\n\n- last\n',
+      );
+      expectSound('to the next item', out);
+    });
   }
 
   // A replacement whose new text holds a break, at the same place, is no typed Return: a picture
