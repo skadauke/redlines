@@ -678,7 +678,8 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   it on six shapes at every offset around the table, and no random suite draws it yet. Not held:
   a write two blocks or more from the table, which takes their change in as §3.12 lets it in any
   file; the quote command, a block move and a format of several ranges beside the table; an
-  untracked deletion across their markers; an edit into the table's own text, whose ask
+  untracked deletion across their markers (the question names what it does to their highlight,
+  comment or pending text, and never offers a write that parts their change in two, #2467); an edit into the table's own text, whose ask
   (`GRID_TRACK`) is older and whose untracked answer may lose their change; a table the reader
   misses (an opener right above it, or their insertion of a table written with a split marker on
   every line), where nothing is checked; and a refusal where the edit made without tracking is

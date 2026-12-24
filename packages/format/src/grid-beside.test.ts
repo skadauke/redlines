@@ -331,4 +331,57 @@ describe('a tracked edit beside a grid table leaves other people’s changes the
       expect(tableIn(originalView(out).text)).toBe(true);
     }
   });
+
+  it('the question names what the untracked write does to Bo’s work (the review of #2396)', () => {
+    const hl = file(`Above.\n\n<!--hl q2tt-->\n\nBefore<!--/q2tt-->.\n\n${SMALL}\n\nAfter.`, {
+      q2tt: 'bo',
+    });
+    const sub = file(
+      `- Item.\n\n  ${SMALL.replaceAll('\n', '\n  ')}\n\n  <!--sub n9ss More-->\n\n  Most<!--/n9ss--> words.`,
+      {
+        n9ss: 'bo',
+      },
+    );
+    const rows: [string, number, number, string][] = [
+      [hl, 0, hl.indexOf('<!--/q2tt-->'), "removes Bo Chen's highlight."],
+      [
+        sub,
+        sub.indexOf('e-->\n\n  Most'),
+        sub.indexOf('Most') + 4,
+        "changes the text of Bo Chen's pending replacement.",
+      ],
+    ];
+    for (const [text, from, to, words] of rows) {
+      let error: unknown;
+      try {
+        trackedEdits(text, [{ from, to, insert: '' }], pandoc());
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(EditError);
+      expect((error as Error).message).toBe(
+        `${GRID_TRACK} Making it without tracking also ${words}`,
+      );
+      expect(tierOfCode((error as EditError).code)).toBe('widen');
+      expect(pendingInTheWay(error as EditError)).toBe(false);
+    }
+  });
+
+  it('an untracked write that would part Bo’s insertion in two is never offered (#2467)', () => {
+    const text = file(
+      `Before.\n\n<!--ins qbrb-->\n\n\`\`\`\ncode\n\`\`\`\n\n${SMALL}\n<!--/qbrb-->\nAfter.`,
+      {
+        qbrb: 'bo',
+      },
+    );
+    const from = text.indexOf('```') + 2;
+    let error: unknown;
+    try {
+      trackedEdits(text, [{ from, to: text.indexOf('\n\n+--') + 2, insert: 'z' }], pandoc());
+    } catch (caught) {
+      error = caught;
+    }
+    expect((error as Error).message).toBe(GRID_THEIRS);
+    expect(pendingInTheWay(error as EditError)).toBe(true);
+  });
 });

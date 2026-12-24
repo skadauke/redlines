@@ -17,7 +17,7 @@ import { parse } from './parse.ts';
 import { maxOf, minOf } from './many.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import type { TrackedEdits } from './track.ts';
-import type { EditContext, Parsed, TextChange } from './types.ts';
+import type { EditContext, MarkRange, Parsed, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
 
 /** Why an edit beside a grid table is refused where its only replacement would take another
@@ -77,9 +77,9 @@ export function besideGrid(
       return around;
     }
   }
-  if (losesTheirs(parsed, text, untracked, author)) {
-    throw new EditError(GRID_THEIRS, 'no-legal-placement');
-  }
+  const harm = untrackedHarm(parsed, text, untracked, author);
+  if (harm && 'decides' in harm) throw new EditError(GRID_THEIRS, 'no-legal-placement');
+  if (harm) throw new EditError(`${GRID_TRACK} ${harm.words}`, 'no-legal-placement');
   throw new EditError(GRID_TRACK, 'no-legal-placement');
 }
 
@@ -226,27 +226,69 @@ function takesTheirs(parsed: Parsed, text: string, written: TrackedEdits, author
   );
 }
 
-/** Whether the edit made without tracking would lose a pending change of another person's (not a
- * comment or a highlight, which it keeps or which has nothing to accept). */
-function losesTheirs(
+/**
+ * What the edit made without tracking (`untracked`) does to another person's work, for the question
+ * that offers it: `decides` where it would lose a pending change of theirs or part it in two, which
+ * is theirs to accept or reject first (`GRID_THEIRS`); the words that name what it does where it
+ * removes their highlight or comment, or changes the text of a pending change of theirs; undefined
+ * where it leaves their work as it was, or can't be made.
+ */
+function untrackedHarm(
   parsed: Parsed,
   text: string,
   untracked: () => readonly TextChange[] | undefined,
   author: string,
-): boolean {
-  const changes = parsed.marks.filter(
-    (mark) => mark.entry.by !== author && mark.kind !== 'cmt' && mark.kind !== 'hl',
-  );
-  if (changes.length === 0) return false;
+): { decides: true } | { words: string } | undefined {
+  const theirs = parsed.marks.filter((mark) => mark.entry.by !== author);
+  if (theirs.length === 0) return undefined;
+  let made: string;
   let after: Parsed;
   try {
     const edits = untracked();
-    if (!edits) return false;
-    after = parse(applyChanges(text, edits));
+    if (!edits) return undefined;
+    made = applyChanges(text, edits);
+    after = parse(made);
   } catch (error) {
-    if (error instanceof EditError) return false;
+    if (error instanceof EditError) return undefined;
     throw error;
   }
-  const kept = new Set(after.marks.map((mark) => mark.id));
-  return changes.some((mark) => !kept.has(mark.id));
+  const before = new Set(parsed.marks.map((mark) => mark.id));
+  const byId = new Map(after.marks.map((mark) => [mark.id, mark]));
+  const isChange = (kind: string) => kind !== 'cmt' && kind !== 'hl';
+  // A pending change of theirs gone, or parted into a new mark of theirs: deciding it.
+  if (theirs.some((mark) => isChange(mark.kind) && !byId.has(mark.id))) return { decides: true };
+  if (after.marks.some((mark) => mark.entry.by !== author && !before.has(mark.id)))
+    return { decides: true };
+  const name = (handle: string) =>
+    parsed.ledger.people.find((person) => person.handle === handle)?.name ?? handle;
+  const gone = theirs.find((mark) => !byId.has(mark.id));
+  if (gone) {
+    const what = gone.kind === 'hl' ? 'highlight' : 'comment';
+    return { words: `Making it without tracking also removes ${name(gone.entry.by)}'s ${what}.` };
+  }
+  const words = (of: string, mark: MarkRange) =>
+    mark.segments.map((segment) => of.slice(segment.content.from, segment.content.to)).join('');
+  const changed = theirs.find((mark) => {
+    const now = byId.get(mark.id)!;
+    return (
+      isChange(mark.kind) &&
+      (words(text, mark) !== words(made, now) || mark.payload !== now.payload)
+    );
+  });
+  if (changed) {
+    const what = KIND_WORDS[changed.kind] ?? 'change';
+    return {
+      words: `Making it without tracking also changes the text of ${name(changed.entry.by)}'s pending ${what}.`,
+    };
+  }
+  return undefined;
 }
+
+/** A kind of mark in the question's words. */
+const KIND_WORDS: Partial<Record<string, string>> = {
+  ins: 'insertion',
+  del: 'deletion',
+  sub: 'replacement',
+  fmt: 'format change',
+  split: 'line break',
+};

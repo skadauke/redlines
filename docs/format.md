@@ -6540,11 +6540,16 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   replacement of the table that holds it apart), then the unit alone, inside their insertion,
   comment or highlight around it, their change beside it left out where every order reads alike.
   The table stands in the file and in both views. Where no such write exists, the edit is refused
-  with `GRID_TRACK`, and the editor asks to make it untracked, which keeps their changes; or,
-  where the edit made untracked would lose a pending change of theirs (a deletion of a paragraph
-  that holds it), with "This edit beside a grid table would take in another person's pending
-  change. Accept or reject it first.", and the editor asks whether to accept it, naming whose it
-  is, then makes the edit tracked (as for another person's line break, §3.12). Where the edit made
+  with `GRID_TRACK`, and the editor asks to make it untracked, which keeps their changes. Where the
+  edit made untracked removes their highlight or comment, or changes the text of a pending change
+  of theirs, `GRID_TRACK` says so and names them ("Making it without tracking also removes Bo
+  Chen's highlight.", "… also changes the text of Bo Chen's pending replacement."), and the
+  question offers it in those words. Where the edit made untracked would lose a pending change of
+  theirs (a deletion of a paragraph that holds it), or part it into two marks of theirs, it is
+  refused with "This edit beside a grid table would take in another person's pending change.
+  Accept or reject it first.", and the editor asks whether to accept it, naming whose it is, then
+  makes the edit tracked (as for another person's line break, §3.12); the edit made untracked is
+  never offered there. Where the edit made
   untracked is refused too, nothing is asked: the refusal stands. Elsewhere, and two blocks or more
   from a table, the old text of a replacement may hold another person's marks (§3.12).
 - **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
