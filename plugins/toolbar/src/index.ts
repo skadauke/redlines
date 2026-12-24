@@ -44,7 +44,7 @@ import { drawSearch, type Search } from './search.ts';
 import { installStyle } from './styles.ts';
 
 export { pageClipboard } from './edit.ts';
-export type { AppCommand } from './palette.ts';
+export { entriesOf, paletteName, type AppCommand } from './palette.ts';
 export { LEADS, MENU_ORDER, MENUS, shownBar } from './items.ts';
 
 export interface ToolbarOptions {
@@ -292,7 +292,11 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       const room = win.innerHeight - below - tip.offsetHeight;
       tip.style.left = `${rect.left + rect.width / 2}px`;
       // An item of a menu that opened over the bar has its hint above it: below would cover the bar.
-      const over = button.closest('.rl-toolbar-menu-up') !== null;
+      // A short button of a shared line (H1 to H6) has it below, under its line: above, it would
+      // cover the name of the row above (Body), which the short labels are read against (#2358).
+      const over =
+        button.closest('.rl-toolbar-menu-up') !== null &&
+        !button.classList.contains('rl-toolbar-compact');
       const under = !over && (room >= MARGIN || tip.offsetHeight === 0);
       tip.style.top = `${under ? below : rect.top - HINT_GAP - tip.offsetHeight}px`;
     }, tooltipMs);

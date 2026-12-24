@@ -588,7 +588,7 @@ The window, on the desktop:
   yet asked. The items are the editor's own commands
   (`image.align.*`, `image.size.*`, `image.edit`), so the toolbar's search and the shortcuts see the same; they
   exist where the host can open image files, and the menu is only there; the menu bar has them as
-  Format › Image, but for a step bigger or smaller, the palette's alone until #2344.
+  Format › Image.
   An item that can't be used here is dimmed, and
   its hover hint (after the title bar's delay) says why, from the command's own reason. A menu
   opens on the side of the bar with room and scrolls when taller, never over the bar. A docked
@@ -603,7 +603,11 @@ The window, on the desktop:
   Table, Review (Accept Change and Reject Change, Review Changes, Highlight; Add Comment and Ask…,
   the bar's own buttons) and Edit. The palette's menus are the one list, and the menu bar orders
   each menu's commands by it; `apps/desktop/src/menu-alignment.test.ts` fails when a command is in
-  one and not the other, but for a short list of exceptions, each with its reason. The Paragraph
+  one and not the other, but for a short list of exceptions, each with its reason. Each line is
+  named as its row in the menu bar, less a final "…" (Link… is the palette's Link: the bar's dots
+  say a window or a question comes next, and a line runs at once from its name), and the test
+  holds every name to it. Insert Table, in the Table menu, is Insert › Table's command again,
+  named for its menu. The Paragraph
   menu shows where the selection holds a paragraph, an item or a heading; Check Item, Indent and
   Outdent only where they can run. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.

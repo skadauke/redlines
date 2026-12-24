@@ -61,6 +61,10 @@ test.describe('the Paragraph menu @lists', () => {
     // The headings are one line of short buttons; each one's hint gives its name and key.
     await menu.locator('[data-command="block.h2"]').hover();
     await expect(j.page.locator('.rl-toolbar-tip')).toContainText('Heading 2');
+    // Under the line of headings, never over the Body row above it (#2358).
+    const tip = (await j.page.locator('.rl-toolbar-tip').boundingBox())!;
+    const h2 = (await menu.locator('[data-command="block.h2"]').boundingBox())!;
+    expect(tip.y, 'the hint is under the headings').toBeGreaterThanOrEqual(h2.y + h2.height);
     await j.shot('paragraph-menu');
     await menu.locator('.rl-toolbar-item', { hasText: 'Checklist' }).click();
     await j.settle();
