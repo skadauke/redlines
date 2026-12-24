@@ -301,6 +301,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a block command run past its gray in a table cell says the gray reason and writes nothing (#1784)',
   ],
   [
+    'packages/editor/src/blocks/keys.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
+  ],
+  [
+    'packages/editor/src/nesting.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
+  ],
+  [
     'packages/editor/src/images.ts',
     'RAW_READ_ONLY',
     'disable',

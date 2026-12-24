@@ -1103,9 +1103,13 @@ rest of the line is a paragraph in the deepest one, its `>`, `-` or `1.` drawn a
 after it that would continue it lazily is read on its own. No document a person writes comes near
 it: it is there for a line of `> > > …` or `1. 1. 1. …` a megabyte long, which otherwise takes the
 parse gigabytes or minutes, and now parses in about a tenth of a second. A shorter line nests as
-deep as it says. The bound is on what is drawn, never on what a key writes: on a line it cut, the
-block keys leave the line to the plain keys, and the format reads the file whole. The bound reads
-the text alone, and the file is unchanged: it opens, and saves, byte for byte.
+deep as it says. The bound is on what is drawn, never on what a key writes: on a line it cut, no
+key and no command plans a write from the tree. Typing and deleting in the line's text go through,
+and the format reads them with the whole line. Return, Backspace or Delete across the line's markers
+or its line break, Tab and Shift-Tab, a paste of lines, and the list and quote commands write
+nothing, and say so: the line nests its quotes and lists too deeply to change them there, and Plain
+edits all of it. The bound reads the text alone, and the file is unchanged: it opens, and saves,
+byte for byte.
 
 Redlines remembers its look, the one a click on a change bar or the Simple Look switch chose last,
 the full markup at first.

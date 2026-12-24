@@ -119,6 +119,9 @@ export function heldStart(state: EditorState, pos: number): number {
 export const CUT_LINE =
   'This line nests its quotes and lists too deeply to change them here. Typing in its text still works, and Plain edits all of it.';
 
+/** The quote and list markers at the start of a cut line's held text, with their spaces. */
+const MARKERS = /^(?:[ \t]*(?:>|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))*[ \t]*/;
+
 /** The edits a person makes: the guard reads these, and lets anything else (undo, a reload) be. */
 const PERSONS = ['input', 'delete', 'move', 'indent'];
 
@@ -126,12 +129,15 @@ const PERSONS = ['input', 'delete', 'move', 'indent'];
  * On a line the bound cut, outside Plain, the editor's tree holds fewer quotes and lists than the
  * file, and no key may plan a write from it: CodeMirror's Markdown keys (Return continues the
  * markup, Backspace takes a marker out) would write the tree's markup, not the file's (#2258's
- * review, round 2). An edit there goes through where it stays inside the line's text past the
- * bound, on that line, with no line break, which the format reads with the whole line; anything
+ * review, round 2). An edit there goes through where it stays inside the line's text, past the
+ * bound and the markers after it, on that line, with no line break, which the format reads with
+ * the whole line; anything
  * else that touches the line (Return, Backspace or Delete across its markers or its line break, a
  * paste of lines, a list or quote command) writes nothing, and the person is told why.
  */
-export const cutLineGuard = Prec.highest(
+// CodeMirror runs the filters from the lowest precedence to the highest: this one runs first, before
+// the tracked layer's.
+export const cutLineGuard = Prec.lowest(
   EditorState.transactionFilter.of((tr) => {
     if (!tr.docChanged || !PERSONS.some((event) => tr.isUserEvent(event))) return tr;
     const state = tr.startState;
@@ -145,8 +151,13 @@ export const cutLineGuard = Prec.highest(
         const line = state.doc.line(n);
         const held = line.length > LONG_LINE ? heldStart(state, line.from) : -1;
         if (held < 0) continue;
+        // The text starts past the markers the bound left as text, which the file reads as quotes
+        // and lists all the same.
+        const markers = MARKERS.exec(state.doc.sliceString(held, line.to))![0].length;
         const inside =
-          first.number === last.number && from >= held && !/[\r\n]/.test(inserted.toString());
+          first.number === last.number &&
+          from >= held + markers &&
+          !/[\r\n]/.test(inserted.toString());
         if (!inside) told = true;
       }
     });

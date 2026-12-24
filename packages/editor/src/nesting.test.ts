@@ -8,7 +8,7 @@ import { GFM } from '@lezer/markdown';
 import { describe, expect, it } from 'vitest';
 import { checkInvariants, runScript, type Step } from './blocks/script.ts';
 import { createEditor } from './index.ts';
-import { boundedNesting, cutByBound, LONG_LINE, MAX_DEPTH } from './nesting.ts';
+import { boundedNesting, CUT_LINE, cutByBound, LONG_LINE, MAX_DEPTH } from './nesting.ts';
 import { originalView } from '@redlines/format';
 
 /** Text that makes a line longer than `LONG_LINE`. */
@@ -160,39 +160,149 @@ describe('keys on a short line past 100 deep', () => {
   }
 });
 
-// On a long line the bound cut, the editor's tree holds fewer blocks than the file, so the block
-// keys leave the line to CodeMirror's keys and the format: nothing is refused, and every write is
-// the file's, which Reject All takes back.
+// On a long line the bound cut, the editor's tree holds fewer blocks than the file, and no key may
+// plan a write from it: CodeMirror's Markdown keys (Return continues the markup, Backspace takes a
+// marker out) would write the tree's markup, not the file's (#2258's review, round 2). An edit
+// inside the line's text goes through, and the format reads it with the whole line; one that would
+// change the line's quotes and lists writes nothing and is told, Track Changes on and off alike.
 describe('keys on a long line the bound cut', () => {
-  const docs = [
-    ['the caret at the end', `Top.⏎⏎${'- '.repeat(75)}deep text${TAIL}‸⏎⏎After.⏎`],
-    ['the caret at the start', `Top.⏎⏎${'> - 1) * '.repeat(15)}> ‸deep text${TAIL}⏎⏎After.⏎`],
-  ] as const;
-  const keys: [string, Step[]][] = [
-    ['Return and a letter', ['Enter', { type: 'y' }]],
-    ['Return twice', ['Enter', 'Enter']],
-    ['Backspace', ['Backspace']],
+  const MIX = '> - 1) * ';
+  const crlf = (doc: string) => doc.replaceAll('⏎', '\r⏎');
+  // The review's rows, by name: [name, document, steps, what the steps do]
+  const rows: [string, string, Step[], 'told' | 'told, then typed' | 'typed'][] = [
+    // S1: an untracked line break with Track Changes on.
+    [
+      'S1: Return at the end',
+      `Top.⏎⏎${MIX.repeat(15)}> deep text${TAIL}‸⏎⏎After.⏎`,
+      ['Enter'],
+      'told',
+    ],
+    [
+      'S1: Return and a letter',
+      `Top.⏎⏎${MIX.repeat(15)}> deep text${TAIL}‸⏎⏎After.⏎`,
+      ['Enter', { type: 'y' }],
+      'told, then typed',
+    ],
+    [
+      'S1: Bo’s insertion on the line',
+      `Top.⏎⏎${MIX.repeat(15)}> deep <ins>bo</ins> text${TAIL}‸⏎⏎After.⏎`,
+      ['Enter'],
+      'told',
+    ],
+    ['S1: CRLF', crlf(`Top.⏎⏎${MIX.repeat(15)}> deep text${TAIL}‸⏎⏎After.⏎`), ['Enter'], 'told'],
+    [
+      'S1: CRLF, Return and a letter',
+      crlf(`Top.⏎⏎${MIX.repeat(15)}> deep text${TAIL}‸⏎⏎After.⏎`),
+      ['Enter', { type: 'y' }],
+      'told, then typed',
+    ],
+    // Decisions that read two ways.
+    [
+      'decisions: Return and a letter at the start, 200 deep',
+      crlf(`Top.⏎⏎${MIX.repeat(29)}> ‸deep text${TAIL}⏎⏎After.⏎`),
+      ['Enter', { type: 'y' }],
+      'told, then typed',
+    ],
+    [
+      'decisions: Return and a letter at a fence opener',
+      `Top.⏎⏎${'- '.repeat(51)}‸\`\`\`${TAIL}⏎⏎After.⏎`,
+      ['Enter', { type: 'y' }],
+      'told, then typed',
+    ],
+    // The file read otherwise than its newest view.
+    [
+      'render: Backspace after the last marker, at a fence opener',
+      `Top.⏎⏎${'- '.repeat(50)}- ‸\`\`\`${TAIL}⏎⏎After.⏎`,
+      ['Backspace'],
+      'told',
+    ],
+    [
+      'render: Backspace at the start of the text',
+      `Top.⏎⏎${MIX.repeat(15)}> ‸deep text${TAIL}⏎⏎After.⏎`,
+      ['Backspace'],
+      'told',
+    ],
+    [
+      'render: Delete at the end of the line, a line under it',
+      `Top.⏎⏎${MIX.repeat(15)}> deep text${TAIL}‸⏎After.⏎`,
+      ['Delete'],
+      'told',
+    ],
+    [
+      'render: lines pasted at the end of a fence line',
+      `Top.⏎⏎${'- '.repeat(51)}\`\`\`${TAIL}‸⏎⏎After.⏎`,
+      [{ paste: 'one\ntwo' }],
+      'told',
+    ],
+    [
+      'render: lines pasted in the text',
+      `Top.⏎⏎${MIX.repeat(15)}> deep ‸text${TAIL}⏎⏎After.⏎`,
+      [{ paste: 'one\ntwo' }],
+      'told',
+    ],
+    [
+      'render: Shift-Return',
+      `Top.⏎⏎${MIX.repeat(15)}> deep text${TAIL}‸⏎⏎After.⏎`,
+      ['Shift-Enter'],
+      'told',
+    ],
+    // Tab and Shift-Tab change the line's lists.
+    ['Tab', `Top.⏎⏎${'- '.repeat(75)}deep text${TAIL}‸⏎⏎After.⏎`, ['Tab'], 'told'],
+    ['Shift-Tab', `Top.⏎⏎${'- '.repeat(75)}deep text${TAIL}‸⏎⏎After.⏎`, ['Shift-Tab'], 'told'],
+    // The list and quote commands.
+    [
+      'the bullet list command',
+      `Top.⏎⏎${MIX.repeat(15)}> deep ‸text${TAIL}⏎⏎After.⏎`,
+      [{ command: 'block.ul' }],
+      'told',
+    ],
+    [
+      'the quote command',
+      `Top.⏎⏎${MIX.repeat(15)}> deep ‸text${TAIL}⏎⏎After.⏎`,
+      [{ command: 'block.quote' }],
+      'told',
+    ],
+    // Typing and deleting inside the text: the format reads them with the whole line.
+    [
+      'a letter in the text',
+      `Top.⏎⏎${MIX.repeat(15)}> deep ‸text${TAIL}⏎⏎After.⏎`,
+      [{ type: 'y' }],
+      'typed',
+    ],
+    [
+      'Backspace in the text',
+      `Top.⏎⏎${MIX.repeat(15)}> deep ‸text${TAIL}⏎⏎After.⏎`,
+      ['Backspace'],
+      'typed',
+    ],
+    [
+      'a word pasted in the text',
+      `Top.⏎⏎${MIX.repeat(15)}> deep ‸text${TAIL}⏎⏎After.⏎`,
+      [{ paste: 'word ' }],
+      'typed',
+    ],
   ];
-  // Tab types a tab at the caret, as in a line of text; Shift-Tab takes back the line's indent, and
-  // a line with none is as it was.
-  const tabs: [string, Step[], boolean][] = [
-    ['Tab', ['Tab'], true],
-    ['Shift-Tab', ['Shift-Tab'], false],
-  ];
-  for (const [name, doc] of docs) {
-    for (const [what, steps, writes] of [
-      ...keys.map(([what, steps]) => [what, steps, true] as const),
-      ...(name === 'the caret at the end' ? tabs : []),
-    ]) {
-      for (const tc of [false, true]) {
-        it(`${name}: ${what}, Track Changes ${tc ? 'on' : 'off'}`, () => {
-          const result = runScript({ name, doc, keys: steps, tc, expect: {} });
-          expect(result.refusals, 'no refusal').toEqual([]);
-          expect(result.file !== result.start, 'a write').toBe(writes);
-          if (tc)
-            expect(originalView(result.file).text === originalView(result.start).text).toBe(true);
-        });
-      }
+  for (const [name, doc, steps, does] of rows) {
+    for (const tc of [false, true]) {
+      it(`${name}, Track Changes ${tc ? 'on' : 'off'}`, () => {
+        const others = doc.includes('<ins>') ? { others: 'bo' } : {};
+        const expected = does === 'typed' ? {} : { refusal: CUT_LINE };
+        const result = runScript({ name, doc, keys: steps, tc, expect: expected, ...others });
+        if (does === 'typed') {
+          expect(result.refusals, 'nothing told').toEqual([]);
+          expect(result.file).not.toBe(result.start);
+        } else {
+          expect(result.refusals, 'told').toEqual([CUT_LINE]);
+          if (does === 'told') expect(result.file, 'nothing written').toBe(result.start);
+          // The letter after it goes in the text, as typing it alone writes it.
+          else {
+            const alone = runScript({ name, doc, keys: steps.slice(1), tc, expect: {}, ...others });
+            expect(result.file).toBe(alone.file);
+          }
+        }
+        if (tc) expect(originalView(result.file).text).toBe(originalView(result.start).text);
+        checkInvariants(result);
+      });
     }
   }
 });
