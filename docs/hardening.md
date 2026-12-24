@@ -33,8 +33,9 @@ isn't held*, and a gap is a bug.
    no fine form can write soundly is written as a replacement of the smallest unit that holds it,
    with other people's pending changes in its old text (except on a link reference definition's
    lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997;
-   and a block command, which keeps their edit a change of its own inside a change of kind where a
-   bounded reading proves every order alike: #2252, format §3.12),
+   and a block command, which keeps their edit a change of its own inside a change of kind where
+   the write as before would take it in or refuse, and a bounded reading proves every order alike:
+   #2252, format §3.12),
    or, where no unit can be written, made
    without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). One
    exception: a list command that touches an item with no text never takes a pending change or a
