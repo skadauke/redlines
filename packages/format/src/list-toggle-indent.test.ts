@@ -1,0 +1,107 @@
+// A list item's type, changed and changed back, gives the file back byte for byte (#2477): a wider
+// marker moves the lines under the item in with its text, and a narrower one moves them back out,
+// so that toggling never walks a sublist into indented code.
+import { describe, expect, it } from 'vitest';
+import { applyChanges } from './changes.ts';
+import { acceptAll, rejectAll } from './decide.ts';
+import { EditError } from './errors.ts';
+import type { BlockType } from './format-ops.ts';
+import { trackedFormat, untrackedFormat } from './formatting.ts';
+import { ada, bodyOf, context } from './test-helpers.ts';
+
+const at = (text: string) => {
+  const i = text.indexOf('a');
+  return { from: i, to: i };
+};
+
+const off = (text: string, to: BlockType) =>
+  applyChanges(text, untrackedFormat(text, at(text), { kind: 'block', to }, { author: ada }));
+
+const on = (text: string, to: BlockType) =>
+  applyChanges(
+    text,
+    trackedFormat(text, at(text), { kind: 'block', to }, context(ada, ['m2bd', 'n8fx', 'p7qd']))
+      .changes,
+  );
+
+/** The file after each of six toggles, Numbered first. */
+const toggles = (text: string, write: (text: string, to: BlockType) => string, first = 'ol') => {
+  const out: string[] = [];
+  let now = text;
+  for (let i = 0; i < 6; i++) {
+    now = write(now, (i % 2 === 0) === (first === 'ol') ? 'ol' : 'ul');
+    out.push(now);
+  }
+  return out;
+};
+
+describe('a list item toggled between Numbered and Bulleted (#2477)', () => {
+  const rows: [string, string, string][] = [
+    // [the bulleted file, the numbered one, what]
+    ['- a\n  - b\n', '1. a\n   - b\n', 'a sublist'],
+    ['- a\n  - b\n    - c\n      - d\n', '1. a\n   - b\n     - c\n       - d\n', 'three levels'],
+    ['- a\n\n  more\n', '1. a\n\n   more\n', 'a continuation paragraph'],
+    ['- a\n  ```\n  x\n  ```\n', '1. a\n   ```\n   x\n   ```\n', 'a code fence'],
+    ['- a\n  - b\n- c\n', '1. a\n   - b\n- c\n', 'a sibling after it'],
+    ['- a\r\n  - b\r\n', '1. a\r\n   - b\r\n', 'CRLF'],
+    ['- a\n  - b\nlazy\n', '1. a\n   - b\n lazy\n', 'a lazy line under the sublist'],
+  ];
+  for (const [bulleted, numbered, what] of rows) {
+    it(`gives the file back, Track Changes off: ${what}`, () => {
+      const seen = toggles(bulleted, off);
+      expect(seen[0]).toBe(numbered);
+      for (const [i, now] of seen.entries())
+        expect(now, `toggle ${i + 1}`).toBe(i % 2 ? bulleted : numbered);
+    });
+    it(`decides to the same files, Track Changes on: ${what}`, () => {
+      const written = on(bulleted, 'ol');
+      // (Accepted, a closer after a fence leaves its line at the end of the file, as at the Epic.)
+      expect(applyChanges(written, acceptAll(written)).trimEnd(), 'accepted').toBe(
+        numbered.trimEnd(),
+      );
+      expect(applyChanges(written, rejectAll(written)), 'rejected').toBe(bulleted);
+      // Changed back by its author, the file reads as it was: the change goes (or, where the first
+      // was written as a replacement, as with a fence, the replacement's new text is the old file).
+      const back = on(written, 'ul');
+      expect(applyChanges(back, acceptAll(back)).trimEnd()).toBe(bulleted.trimEnd());
+      if (what !== 'a code fence') expect(bodyOf(back)).toBe(bodyOf(bulleted));
+      // From the numbered file: the narrower marker moves them out, and back in when rejected.
+      // (Where a fence ends the lines, its closer has no place after the fence: the item is
+      // replaced, as a wider marker's is.)
+      const narrowed = on(numbered, 'ul');
+      expect(applyChanges(narrowed, acceptAll(narrowed)).trimEnd(), 'accepted').toBe(
+        bulleted.trimEnd(),
+      );
+      expect(applyChanges(narrowed, rejectAll(narrowed)), 'rejected').toBe(numbered);
+    });
+  }
+
+  it('moves them back by the width of `10. `', () => {
+    expect(off('10. a\n    - b\n', 'ul')).toBe('- a\n  - b\n');
+    expect(toggles('- a\n  - b\n', off).at(-1)).toBe('- a\n  - b\n');
+  });
+
+  it('moves them with a task, whose box is part of its text', () => {
+    expect(off('1. a\n   - b\n', 'task')).toBe('- [ ] a\n  - b\n');
+  });
+
+  it('leaves a quote under the item where it stands, as before', () => {
+    // `> q` three columns in is the item's under `- ` and under `1. `: no column moves it.
+    expect(toggles('- a\n   > q\n', off)).toEqual(
+      Array.from({ length: 6 }, (_, i) => (i % 2 ? '- a\n   > q\n' : '1. a\n   > q\n')),
+    );
+  });
+
+  it('leaves a sublist indented by a tab as it was: the wider marker is refused, as before', () => {
+    expect(() => off('- a\n\t- b\n', 'ol')).toThrow(EditError);
+    // From a numbered item, the tab stays and no space is taken from it.
+    expect(off('1. a\n\t- b\n', 'ul')).toBe('- a\n\t- b\n');
+  });
+
+  it('keeps a line it can give nothing back from where it is, and walks no further', () => {
+    // The lazy line has no space to give back: nothing moves, and the next toggles go back and forth.
+    const seen = toggles('1. a\n   - b\nlazy\n', off, 'ul');
+    expect(seen.slice(2)).toEqual([seen[0], seen[1], seen[0], seen[1]]);
+    expect(seen.every((now) => !/\n {4,}- b/.test(now.replace(/^1\. a\n {4}/, '')))).toBe(true);
+  });
+});

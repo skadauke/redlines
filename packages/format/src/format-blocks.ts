@@ -1195,6 +1195,48 @@ function firstAfter(reading: string): { line: string; blank: boolean } | undefin
  *
  * @throws EditError where the block can't change to it.
  */
+/** Whether a narrower marker moves the lines under its item back (#2477); off only in the test that
+ * compares with the writes before it. */
+let narrowerMoves = true;
+
+/** Whether a plan since `narrowerOrAsBefore` began moved lines back under a narrower marker. */
+let narrowerPlanned = false;
+
+/**
+ * `run`, and where a write that moved lines back under a narrower marker is refused, `run` again as
+ * the marker wrote before #2477 (the lines left where they stand): moving them back never adds a
+ * refusal. `again` runs it the second time (with the ids the first drew).
+ */
+export function narrowerOrAsBefore<T>(run: () => T, again: () => T = run): T {
+  // Inside another, the outer one decides: it holds the rungs that may still write the move (a
+  // replacement of the unit, tracked).
+  if (!narrowerMoves || narrowerDepth > 0) return run();
+  narrowerPlanned = false;
+  narrowerDepth++;
+  try {
+    return run();
+  } catch (error) {
+    if (!(error instanceof EditError) || !narrowerPlanned) throw error;
+    return withoutNarrowerMove(again);
+  } finally {
+    narrowerDepth--;
+    narrowerPlanned = false;
+  }
+}
+
+let narrowerDepth = 0;
+
+/** `run` as a narrower marker wrote before #2477: for the differential that holds it. */
+export function withoutNarrowerMove<T>(run: () => T): T {
+  const was = narrowerMoves;
+  narrowerMoves = false;
+  try {
+    return run();
+  } finally {
+    narrowerMoves = was;
+  }
+}
+
 function planType(
   reader: BlockReader,
   block: Block,
@@ -1348,6 +1390,20 @@ function planType(
         } catch {
           throw refused(UNDER_IT);
         }
+      }
+    } else if (narrowerMoves && width < old && children && !between && !own) {
+      // A narrower marker moves the lines under the item back with its text, as a wider one moves
+      // them in, so that a change of type and its way back give the file back byte for byte (#2477):
+      // `- a⏎  - b`, `1. a⏎   - b`, `- a⏎  - b`. Only where every line under it has the spaces to give
+      // back (a lazy line a wider marker moved has them); else, or with a tab, they stay as they were.
+      const under = linesUnder(reader, block, lead + old);
+      const back = old - width;
+      if (under && under.lines.every((at) => text.startsWith(' '.repeat(back), at))) {
+        ({ lines: moved, last: end } = under);
+        shift = -back;
+        narrowerPlanned = true;
+        assertNoBreakPending(reader, block, end);
+        if (tracked) assertPlace(reader, end);
       }
     } else if (between) {
       // A narrower marker keeps the column its text starts at, with spaces after it, so that what
@@ -1539,7 +1595,13 @@ function planType(
       }
       if (!quoted && to === 'quote') changes.push({ from: at, to: at, insert: '> ' });
     }
-    for (const at of moved ?? []) changes.push({ from: at, to: at, insert: ' '.repeat(shift) });
+    for (const at of moved ?? []) {
+      changes.push(
+        shift < 0
+          ? { from: at, to: at - shift, insert: '' }
+          : { from: at, to: at, insert: ' '.repeat(shift) },
+      );
+    }
     if (own?.segment.close) changes.push({ ...own.segment.close, insert: '' });
     const eol = eolOf(text);
     changes.push({ from: end, to: end, insert: close + (blankBelow ? eol : '') });
@@ -2490,9 +2552,14 @@ export function blockUndo(
   if (isColumnOps(ops)) {
     const n = Number(ops[1]?.value?.slice('column='.length));
     const shift = columnOf(container) - n;
-    if (!isList(was.type) || columnOf(was.syntax) !== n || shift < 0) throw refused(LOST);
+    if (!isList(was.type) || columnOf(was.syntax) !== n) throw refused(LOST);
     for (const at of lines) {
       if (isBlank(text, at)) continue;
+      // A narrower marker moved them out: they move back in (#2477).
+      if (shift < 0) {
+        changes.push({ from: at, to: at, insert: ' '.repeat(-shift) });
+        continue;
+      }
       if (!text.startsWith(' '.repeat(shift), at)) throw refused(LOST);
       changes.push({ from: at, to: at + shift, insert: '' });
     }

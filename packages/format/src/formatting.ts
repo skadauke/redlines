@@ -61,6 +61,7 @@ import {
   BOX_IN_HEADING,
   TAKES_IN,
   isBlockOp,
+  narrowerOrAsBefore,
   planBlock,
 } from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
@@ -2448,6 +2449,22 @@ export function trackedFormat(
 /** A format change as a tracked change: in a grid table its own form, else its fine form, or where
  * that has no place, the replacement of the unit that holds it. */
 function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditContext): TrackedEdits {
+  if (!isBlockOp(op)) return formatOrWidenedOnce(text, range, op, ctx);
+  // A move of the lines under a narrower marker that neither the fine form nor a replacement can
+  // write is left out, as before #2477 (`narrowerOrAsBefore`), with the ids the first try drew.
+  const recorded = recordIds(ctx);
+  return narrowerOrAsBefore(
+    () => formatOrWidenedOnce(text, range, op, recorded.ctx),
+    () => formatOrWidenedOnce(text, range, op, recorded.replay()),
+  );
+}
+
+function formatOrWidenedOnce(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: EditContext,
+): TrackedEdits {
   const recorded = recordIds(ctx);
   const grid = gridFormat(text, range, op, ctx);
   if (grid) return grid;
@@ -2762,6 +2779,23 @@ export const tryingEveryMark = {
 
 /** `trackedFormat`, checked as `checking` says. */
 function formatTracked(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+  checking: Checking,
+): TrackedEdits {
+  if (!isBlockOp(op)) return formatTrackedOnce(text, ranges, op, ctx, checking);
+  // Lines moved back under a narrower marker, where that write is refused, stay where they stood,
+  // as before #2477: with the ids the first try drew.
+  const recorded = recordIds(ctx);
+  return narrowerOrAsBefore(
+    () => formatTrackedOnce(text, ranges, op, recorded.ctx, checking),
+    () => formatTrackedOnce(text, ranges, op, recorded.replay(), checking),
+  );
+}
+
+function formatTrackedOnce(
   text: string,
   ranges: readonly Range[],
   op: FormatOp,
@@ -3843,14 +3877,24 @@ function ownTypeChanged(
 
 /** Whether a change of a block step puts spaces at the start of a line, and nothing else. */
 function movesLine(text: string, change: TextChange): boolean {
-  return (
-    change.from === change.to &&
-    /^ +$/.test(change.insert) &&
-    (change.from === 0 || text[change.from - 1] === '\n')
-  );
+  if (change.from !== 0 && text[change.from - 1] !== '\n') return false;
+  // Spaces put in, or taken out under an item whose marker gets narrower (#2477).
+  if (change.from === change.to) return /^ +$/.test(change.insert);
+  return change.insert === '' && /^ +$/.test(text.slice(change.from, change.to));
 }
 
 function formatUntrackedIn(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: UntrackedContext,
+  checking: Checking,
+): TextChange[] {
+  if (!isBlockOp(op)) return formatUntrackedOnce(text, range, op, ctx, checking);
+  return narrowerOrAsBefore(() => formatUntrackedOnce(text, range, op, ctx, checking));
+}
+
+function formatUntrackedOnce(
   text: string,
   range: Range,
   op: FormatOp,
@@ -3884,14 +3928,18 @@ function formatUntrackedIn(
       } else if (step.kind === 'relink') {
         edits.push({ ...step.url, insert: step.insert });
       } else if (step.kind === 'block') {
-        // Spaces put at the start of a line, and nothing else, move the line (under an item whose
-        // marker gets wider, or in any other block step: `movesLine`):
+        // Spaces put at the start of a line, or taken from it, and nothing else, move the line (under
+        // an item whose marker gets wider or narrower, or in any other block step: `movesLine`):
         // they are written there as they are, since typed at the start of a mark's carrier they
         // would go where the caret stands, after the opener (#1601).
         edits.push(
           ...step
             .write('', '')
-            .map((change) => (movesLine(text, change) ? { ...change, was: '' } : change)),
+            .map((change) =>
+              movesLine(text, change)
+                ? { ...change, was: text.slice(change.from, change.to) }
+                : change,
+            ),
         );
         // The first line of a block whose text a mark starts, and the mark's carrier, are written as
         // they are: typed, the syntax would be put where a caret is, and the carrier is no text.
