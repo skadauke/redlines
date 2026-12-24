@@ -2517,13 +2517,17 @@ function containerStart(text: string, from: number): number {
     if (!indented && !ITEM_START.test(text.slice(from, from + 12))) return from;
     // Back over the blank lines above to the end of the paragraph before them, then to its start:
     // each pass moves up, past at least one line that is not blank.
+    // (Back over a blank line's spaces too: from inside a blank line that holds its indentation,
+    // `blankBefore` finds that blank line itself, which ends at `from`, #2558.)
     let end = from;
     while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
     if (end === from) return from;
+    while (end > 0 && /[ \t\r\n]/.test(text[end - 1]!)) end--;
     let above = end > 0 ? (blankBefore(text, end - 1)?.to ?? 0) : 0;
     while (text[above] === '\n' || text[above] === '\r') above++;
     // An item's line goes on up only while the paragraph above is of its list.
     if (!indented && !listy(text, above)) return from;
+    if (above >= from) return from;
     from = above;
   }
 }
@@ -2545,7 +2549,10 @@ function containerEnd(text: string, from: number, to: number, limit = text.lengt
     const indented = text[next] === ' ' || text[next] === '\t';
     if (!indented && !(inList && ITEM_START.test(text.slice(next, next + 12)))) return to;
     const after = blankAfter(text, next)?.from;
-    to = after === undefined || after > limit ? limit : after;
+    const further = after === undefined || after > limit ? limit : after;
+    // (Each pass moves down: `blankAfter` from past the line breaks is after them.)
+    if (further <= to) return to;
+    to = further;
   }
 }
 
