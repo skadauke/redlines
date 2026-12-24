@@ -45,6 +45,21 @@ async function asWindow(
   return { x: 0, y: 0, width: 480, height };
 }
 
+/**
+ * A picture of the first run's window, in the light and dark looks only: the window keeps its own
+ * sizes at every text size (`--rl-size-ui-frame`), so a "-200" picture would be the same pixels as
+ * the 100% one. The window zoom has its own test below, which says what each screen keeps in view.
+ */
+async function windowShot(page: Page, name: string): Promise<void> {
+  const look = test.info().project.name;
+  if (look.endsWith('-200')) return;
+  const clip = await asWindow(page);
+  await expect.soft(page).toHaveScreenshot(`onboarding-${name}-${look}.png`, {
+    clip,
+    timeout: 10_000,
+  });
+}
+
 /** From the welcome to the first question, by the keyboard: the keys start on Get Started. */
 async function begin(page: Page): Promise<void> {
   const start = page.locator('.rl-onb').getByRole('button', { name: 'Get Started' });
@@ -56,16 +71,10 @@ async function begin(page: Page): Promise<void> {
 test('the first run’s window: the welcome, the three questions and the offer, by the keyboard (#2351)', async ({
   page,
 }) => {
-  const look = test.info().project.name;
   // Each screen is reached with the keyboard: after a mouse click WebKit draws the focus ring of the
   // select (or leaves it out) as its timing falls, and the pointer is left over whichever button
   // the next card puts there (hovered, or not). The pointer is also moved to an empty place.
-  const shot = async (name: string) => {
-    const clip = await asWindow(page);
-    await expect
-      .soft(page)
-      .toHaveScreenshot(`onboarding-${name}-${look}.png`, { clip, timeout: 10_000 });
-  };
+  const shot = (name: string) => windowShot(page, name);
   await open(page, '/welcome.html');
   const sheet = page.locator('.rl-onb');
   await expect(sheet).toBeVisible();
@@ -135,7 +144,6 @@ test('the first run’s window: the welcome, the three questions and the offer, 
 test('the extras say the Quick Look preview is on already, and ask nothing for it (#1872)', async ({
   page,
 }) => {
-  const look = test.info().project.name;
   // The dev page's `?quick-look=on` answers as a Mac where both extensions are on.
   await open(page, '/welcome.html?quick-look=on');
   const sheet = page.locator('.rl-onb');
@@ -152,11 +160,7 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
     .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
   await expect(row).toContainText('Already on.');
   await expect(row).not.toContainText('System Settings');
-  const clip = await asWindow(page);
-  await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-on-${look}.png`, {
-    clip,
-    timeout: 10_000,
-  });
+  await windowShot(page, '3-setup-on');
   // Install leaves it as it was.
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-install-result').nth(1)).toContainText('Installed');
@@ -176,7 +180,6 @@ for (const [query, said] of [
   test(`the extras say where to turn Quick Look on when the app can’t (${query}, #1872)`, async ({
     page,
   }) => {
-    const look = test.info().project.name;
     // `fails`: turning them on didn't take; `elsewhere`: a copy that isn't the installed one.
     await open(page, `/welcome.html?quick-look=${query}`);
     const sheet = page.locator('.rl-onb');
@@ -191,11 +194,7 @@ for (const [query, said] of [
       .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
     await expect(row.locator('.rl-onb-install-result')).toHaveText(said);
     await expect(sheet.locator('.rl-onb-install-result').nth(1)).toContainText('Installed');
-    const clip = await asWindow(page);
-    await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-${query}-${look}.png`, {
-      clip,
-      timeout: 10_000,
-    });
+    await windowShot(page, `3-setup-${query}`);
   });
 }
 
@@ -208,7 +207,6 @@ for (const [source, said] of [
   test(`the first step says where the name and handle came from (${source}, #1869)`, async ({
     page,
   }) => {
-    const look = test.info().project.name;
     // A fresh profile (no name in Preferences); the dev page answers as the app does on a Mac
     // where they come from `source`.
     await open(page, `/welcome.html?identity-from=${source}`);
@@ -223,11 +221,7 @@ for (const [source, said] of [
       await expect(sheet.getByLabel('Name')).toHaveValue('Ada Lovelace');
       await expect(from).toHaveText(said);
     }
-    const clip = await asWindow(page);
-    await expect.soft(page).toHaveScreenshot(`onboarding-1-you-from-${source}-${look}.png`, {
-      clip,
-      timeout: 10_000,
-    });
+    await windowShot(page, `1-you-from-${source}`);
     if (said === null) return;
     // VoiceOver reads it with each field.
     await expect(sheet.getByLabel('Name')).toHaveAccessibleDescription(said);

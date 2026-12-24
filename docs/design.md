@@ -588,7 +588,7 @@ The window, on the desktop:
   yet asked. The items are the editor's own commands
   (`image.align.*`, `image.size.*`, `image.edit`), so the toolbar's search and the shortcuts see the same; they
   exist where the host can open image files, and the menu is only there; the menu bar has them as
-  Format › Image, but for a step bigger or smaller, the palette's alone until #2344.
+  Format › Image.
   An item that can't be used here is dimmed, and
   its hover hint (after the title bar's delay) says why, from the command's own reason. A menu
   opens on the side of the bar with room and scrolls when taller, never over the bar. A docked
@@ -603,7 +603,11 @@ The window, on the desktop:
   Table, Review (Accept Change and Reject Change, Review Changes, Highlight; Add Comment and Ask…,
   the bar's own buttons) and Edit. The palette's menus are the one list, and the menu bar orders
   each menu's commands by it; `apps/desktop/src/menu-alignment.test.ts` fails when a command is in
-  one and not the other, but for a short list of exceptions, each with its reason. The Paragraph
+  one and not the other, but for a short list of exceptions, each with its reason. Each line is
+  named as its row in the menu bar, less a final "…" (Link… is the palette's Link: the bar's dots
+  say a window or a question comes next, and a line runs at once from its name), and the test
+  holds every name to it. Insert Table, in the Table menu, is Insert › Table's command again,
+  named for its menu. The Paragraph
   menu shows where the selection holds a paragraph, an item or a heading; Check Item, Indent and
   Outdent only where they can run. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
@@ -630,7 +634,18 @@ The window, on the desktop:
   change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
   Quote" or "Formatted: Removed quote" on its card; where
   no tracked change can hold it (more than eight blocks at once), it asks to make it without
-  tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
+  tracking ([format §2.6](format.md#26-format-changes), "Quote levels"). Backspace at the start of
+  the text of a quote in a quote, with Track Changes on, makes the same change as Quote on that
+  block: one level off, a format change with nothing struck (#2359), and each further press the
+  next level, in a replacement of the author's around the change before it. Over another person's
+  change or comment in what that change replaces (the whole inner quote, and the block above where
+  their change ends at its edge), which it would hold in its old text, it writes the join it always
+  did, so that their change stays theirs and live. Where another person's mark or comment is in
+  what the key writes, between the block above and the end of the outermost item or quote (an item
+  right under a paragraph), and Backspace at the start of its text would hold it in one
+  replacement's old text, it writes the replacement so that it ends before their mark, or starts
+  after it, which keeps it live and theirs (#2413); where no such write reads alike (on the
+  file's first line), it asks to make the edit without tracking (#2405).
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
@@ -818,6 +833,14 @@ Redlines covers everything in the Markdown Guide's
   a block of its own, and the space between a table and a table under it is room above the second
   one's first row), so the page keeps its length and the view its place while it is scrolled
   (#1875). The page is as long when the document opens as once every line has been drawn (#1972).
+  While the page is scrolled, the line held still as the counted heights are corrected is the first
+  line drawn in the frame before, wherever it is in the window, and not the line at the window's
+  top, which a fast scroll may not have drawn: the text then moves no further than the wheel turns,
+  at every text size (#1875, #1972). It is the third patch of an internal of CodeMirror's, after
+  `heightForLine` and `HeightMapText.replace`: `ViewState.prototype.scrollAnchorAt`
+  (`packages/editor/src/scroll-anchor.ts`), at the version of `@codemirror/view` the lockfile pins.
+  It costs one comparison each time the view measures after a scroll. Where an update changes that
+  function, CodeMirror's own anchor stays, and the first test of `scroll-anchor.test.ts` fails.
   A line not drawn is counted at the rows it is expected to fill in the column, not in the page's
   padding. A list item's lines and a quote's are counted in the narrower width past their marker or
   rule, and a formula of its own in lines of the text. Each row of a table is counted at the lines
@@ -1748,8 +1771,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   insertion adds as many rows as the selection touches, with the caret in the first new cell;
   deletion takes the rows the selection touches and puts the caret in the row that is then there;
   moving takes them one place, and they stay selected. A handle shows in the left margin beside
-  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px) at the
-  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
+  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px at 100%
+  text; a table's and a picture's handles follow the text size between 75% and 150%, on whole
+  pixels, #2357, docs/widgets.md) at the table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
   its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
   click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens the
@@ -2151,7 +2175,16 @@ Export as PDF are built.
   the item is asked again then: where it no longer takes the picture, the picture goes under the
   list, as a drag there puts it, and keeps its link. The list's end is read from a parse that
   reaches it; where that can't be had at once, or the gap under the list would move another
-  person's pending change, the links aren't written and a notice says so. A gray drop line shows the gap while files are dragged over the
+  person's pending change, the links aren't written and a notice says so. Beside another person's pending
+  change, a pasted or dropped picture goes only where every order of deciding the two people's
+  changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
+  was put; put on an item's bullet, at the start of the item's text; else after the blocks their
+  change reaches into, else in front of them, and a notice says where it went and whose change
+  kept it there. Where only a write without tracking leaves theirs whole, the person is asked
+  first, in words that name whose change it is and where the picture goes, and before the picture
+  is saved, so that Cancel leaves no file behind. With Track Changes off nothing is asked: the
+  plain write is judged the same way, and where no place leaves theirs whole it goes where it was
+  put. A gray drop line shows the gap while files are dragged over the
   text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
@@ -2325,7 +2358,10 @@ screen is taller than the Mac's screen (a large zoom on a small Mac) does the wi
 screen's visible height, and then the screen's words scroll with its buttons in view under them,
 and the scroll bar is drawn all the time, so that the person sees there is more (#2351). Esc and
 Tab work wherever the focus is in it; the File menu's Close closes it as ⌘W does, and so for
-Preferences, which has no window buttons either. Its text keeps the interface's sizes. It is a
+Preferences, which has no window buttons either. Its text keeps the sizes of the window's frame
+(`--rl-size-ui-frame` and `--rl-size-ui-small-frame`) at every text size, as the title bar does,
+and it takes the window zoom the app hands a new page (`src/zoom-level.ts`), so that it grows with
+the zoom as Preferences does and not with the text size. It is a
 window of its own because it holds the app's install commands, which the window that draws
 documents is never granted. Then comes the **tour**, which the document window runs when the first
 run's window says it is done (through the page's storage) and closes.
@@ -2365,8 +2401,14 @@ question's default button.
    named (Preferences › Agents: the agent's sheet, Use when no agent is named). Under them **Teach
    them Redlines**, checked: the Redlines skill for the agents found (what Preferences › Agents
    installs, for Claude and Codex), so that they keep changes and comments when they edit a Markdown
-   file outside Redlines. It is installed as Continue is pressed, and the next screen says so only
-   when it failed. A line at the foot says where other kinds of agent are added: "OpenClaw, or
+   file outside Redlines. Its line says where it is written (`~/.claude/skills`,
+   `~/.agents/skills`, for the agents found), and, where Claude is found, Preferences' note that
+   Claude Code lists the skill twice beside its plugin. It is installed as Continue is pressed, and
+   the next screen says so only when it failed, for which agent if for one and not the other, with
+   "Preferences › Agents can try it again". Until the agents are found the keys are on the line
+   that says they are looked for (a status, which VoiceOver reads as it changes) and Continue waits;
+   then they go to the choice, or with nothing to choose to Continue. The choice is kept going Back
+   and forth. A line at the foot says where other kinds of agent are added: "OpenClaw, or
    another kind of agent: Preferences › Agents › Add Agent…". With none found it says so, names the
    kinds Redlines runs and points to Preferences › Agents, and offers no skill; on Windows it says
    that agents aren't available there yet. Esc goes on and saves and installs nothing.
@@ -2381,11 +2423,27 @@ question's default button.
    unchecked is skipped, and a row that fails says why and where Preferences can try it another
    way. What each install said stays in view until Continue. Each install is the app's own command:
    the onboarding writes nothing itself. Esc goes on and installs nothing.
-4. **Try it in a real document.** No count. A short document is ready, and a small picture of it
-   shows its first lines with their changes. **Try It** ends the first run and the tour follows;
+4. **Try it in a real document.** No count, and the line "A short document is ready, with changes
+   and a comment in it, and a few cards show you around. It stays in Help › Welcome to Redlines.",
+   which is the way back to it after any ending. A small picture of it shows its first lines with
+   their changes. **Try It** ends the first run and the tour follows;
    **New Empty Document**, at the left in Skip Setup's place, ends it with no tour, and so does Esc.
-**The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
-document in the first window, if nothing else is open in it, and shows five cards, one at a time
+
+**Welcome to Redlines** (#2351) is the app's own document to try it in (`welcome-document.md`,
+bundled into the app alone): a heading, two short paragraphs in the website's words and a line
+that says what to try, with real tracked changes by a made-up colleague, Bo (a substitution and a
+deletion to accept or reject, and a comment), and an insertion by Claude, with its reason, which
+also answers Bo's comment in its thread. It opens with Track Changes on, under its own name. It is
+edited as any document is, but it is no file and never one: it has no path, nothing in it is ever
+unsaved (no "Edited", no question on closing or quitting, no autosave), it is never a recent
+document, and no session or crash recovery brings it back, since nothing holds it. Save and Save
+As ask where to write a copy, and the window then holds that copy, an ordinary document of the
+person's. A file the app is given never takes its window's place. **Help › Welcome to Redlines**,
+in every build, opens it in the window it is chosen in when that window holds nothing, and
+otherwise in a window of its own, of which there is only ever one (`open_welcome_document`).
+
+**The tour,** in the document window, which comes forward. It opens Welcome to Redlines in the
+first window, if nothing else is open in it, and shows five cards, one at a time
 with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
 look for in bold: the Redlines pen (Track Changes); the views button (**Clean**, **Redlines**,
 **Plain**); the command palette (**⇧⌘P**: it has no button, so its card stands in the middle of the
@@ -2397,11 +2455,13 @@ chooses to add it (the lines around a refusal, #1562). After the
 report button's card the sidebar is put back as it was, closed if it was closed. The last card
 says **Done**.
 
-**Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
-the row, apart from Skip and Continue, ends the setup from any screen, and the tour with it (the
-setup's window tells the document window "skipped", and no tour starts). A step's answer is kept when
-it is made. The app notes that the onboarding began, and that it finished when the three screens do
-(`redlines.onboarding` in the page's storage); closing its window (⌘W) or quitting in the middle
+**Skip and resume.** Esc on a question goes on to the next and saves nothing of it; **Skip Setup**,
+a button at the left of the row, ends the setup from any screen, and the tour with it (the setup's
+window tells the document window "skipped", and no tour starts). A question's answers are saved by
+its default button. The app notes that the onboarding began, and that it finished when the person
+leaves the offer, by Try It, New Empty Document or Esc, or leaves the welcome by Esc, or chooses
+Skip Setup on any screen: from then on it is never shown again, and Help › Welcome to Redlines is
+the way back to the document to try it in (`redlines.onboarding` in the page's storage); closing its window (⌘W) or quitting in the middle
 starts it again at the first screen at the next launch,
 with the answers so far filled in. An app that already has settings from an earlier build is not
 on a first launch and never shows it. Only the first window of a launch shows it, never a window
@@ -2532,10 +2592,20 @@ syntax Markdown needs, and never shows them.
   list (format §3.12), so where another person has a pending change in the list, Return there writes
   as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
   which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
-  before #2070, which with Track Changes on asks to be made without tracking (#2222).
+  before #2070, which with Track Changes on asks to be made without tracking (#2222). Right above
+  a line that starts an HTML block (a person's comment, a block tag of CommonMark's; not a marker
+  of a pending change, nor the ledger), the empty paragraph that Return opens at the end of a
+  block's text (a quote's, a paragraph's, a heading's, an item's, after a closing fence) gets no
+  blank line under it: that line ends the paragraph typed in it, so the text typed is one insertion
+  after the block's text, and another person's pending change in the block stays out of it. With
+  Track Changes on, the empty paragraph is held open there as everywhere, until a letter is typed
+  in it (#2417).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
-  block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
+  block, which is taken back when the caret leaves it, as the empty paragraph is. Right next to a
+  hard break, and on that empty line, it writes another: a line of only a backslash, so that an item
+  or a paragraph takes as many line breaks as are typed (#2338; format §3.4); breaks with nothing
+  typed after them go when the caret leaves, since breaks at a paragraph's end read as none. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
   does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
@@ -2641,6 +2711,15 @@ syntax Markdown needs, and never shows them.
   start of the lower row, in front of the struck character (Redlines) or the text after it (Simple
   and Clean), and the browser's is made clear while it does. It does so only when the caret asks
   for the lower side (Backspace, or a click on that side).
+- **The caret rests past a quote's marks and an item's marker.** The view hides them, so the
+  layout puts ↑, ↓, Home and a click on such a line at its first column, in front of them, where a
+  letter would be written outside the quote, or as a replacement of the item that takes in another
+  person's change in it. On the empty line Return opened and on a block's first line the caret goes
+  past them to where the text starts, and ← from the text's start goes on to the end of the text
+  above, past blank lines, as it does elsewhere (on the document's first line it stays). The word
+  move, ⌥← on the Mac and Ctrl+← elsewhere, crosses there too. A heading's `#`s are no such syntax,
+  Plain shows the marks and takes the caret where it is put, and a line without them is left as it
+  is (#2309).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. The text reads
