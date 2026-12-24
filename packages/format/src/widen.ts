@@ -25,8 +25,8 @@ import {
 import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item';
-import { asJudged, readHtml } from './micromark-read.ts';
-import { blankBefore } from './blank-lines.ts';
+import { asJudged, readHtml, readHtmlLines } from './micromark-read.ts';
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { applyChanges, eolOf } from './changes.ts';
 import { accept, isDecidable, reject, rejectMarks } from './decide.ts';
 import { addPerson, changesBetween, paragraphBreaks, workingLedger } from './edit-support.ts';
@@ -2310,6 +2310,38 @@ export function stretchReplacement(
     return undefined;
   }
   // (its newest view is the edit's, and rejecting it gives the file back, byte for byte)
+  // (its stretch reads as its newest view, though the file read otherwise before: the opener
+  // would otherwise sit in another container than the text it replaces)
+  const doneParsed = parse(done);
+  const doneBody = doneParsed.ledgerRange ? done.slice(0, doneParsed.ledgerRange.from) : done;
+  // (read from the start of the top-level block that holds it, so its containers are read too, to
+  // the blank line after it)
+  let top = lineStart(doneBody, Math.min(edit.from, doneBody.length));
+  while (top > 0) {
+    const above = lineStart(doneBody, top - 1);
+    const line = doneBody.slice(above, top).replace(/\r?\n$/, '');
+    if (/^[^ \t\r\n]/.test(doneBody.slice(top, top + 1)) && /^[ \t]*\r?$/.test(line)) break;
+    top = above;
+  }
+  // (to the next top-level block that isn't a list's item or a quote: the rest of the list the
+  // edit leaves is read too)
+  const closer = doneBody.indexOf(`<!--/${id}-->`, edit.from);
+  let bottom = closer < 0 ? doneBody.length : closer;
+  for (;;) {
+    const blank = blankAfter(doneBody, bottom);
+    if (!blank || blank.to >= doneBody.length) {
+      bottom = doneBody.length;
+      break;
+    }
+    const next = doneBody.slice(blank.to, lineEnd(doneBody, blank.to));
+    if (/^\S/.test(next) && !/^(?:>|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$))/.test(next)) {
+      bottom = blank.to;
+      break;
+    }
+    bottom = lineEnd(doneBody, blank.to);
+  }
+  const here = doneBody.slice(top, bottom);
+  if (readHtmlLines(here) !== readHtmlLines(newestView(here).text)) return undefined;
   // (lines of white space and quote markers alone, which read as blank lines, aside)
   const lines = (view: string) =>
     view
@@ -2328,7 +2360,10 @@ export function stretchReplacement(
     return undefined;
   }
   // (and accepting it gives the file the edit makes with Track Changes off)
-  if (bodyOf(applyChanges(done, accept(done, id))) !== bodyOf(applyChanges(text, [edit]))) {
+  if (
+    lines(bodyOf(applyChanges(done, accept(done, id)))) !==
+    lines(bodyOf(applyChanges(text, [edit])))
+  ) {
     return undefined;
   }
   const from = blankBefore(done, Math.max(0, edit.from - 2))?.from ?? 0;

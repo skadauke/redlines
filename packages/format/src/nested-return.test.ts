@@ -192,12 +192,12 @@ describe("Return right after a container line's indentation (#2291)", () => {
   }
 
   // A selection that starts inside its line's indentation, in an item three levels deep, Bo's
-  // insertion in the next top item: the stretch's replacement would put its opener in another
-  // container, and accepting it would not give the Track Changes off file, so it isn't written
-  // (the gate of #2450, round 3); asked, as before.
+  // insertion opening the next top item (so the file read otherwise before): the stretch's
+  // replacement would put its opener in another container, where its stretch reads otherwise, so
+  // it isn't written (the gate of #2450, round 3); asked, as before.
   for (const crlf of [false, true]) {
     it(`a selection from inside the indentation, replaced by a break${crlf ? ', CRLF' : ''}: asked`, () => {
-      const lf = `1. one\n\n   1. two\n\n      1. three here\n\n         beta word plan\n\n         gamma note\n\n      2. four\n\n2. <!--ins bchn-->Zed <!--/bchn-->last\n${LEDGER}`;
+      const lf = `Filler.\n\n1. one\n\n   1. two\n\n      1. three here\n\n         beta word plan\n\n         gamma note\n\n      2. four\n\n2. <!--ins bchn-->\n   Zed <!--/bchn-->last\n${LEDGER}`;
       const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
       const nl = crlf ? '\r\n' : '\n';
       const from = text.indexOf(' beta');

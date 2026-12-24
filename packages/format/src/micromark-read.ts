@@ -49,6 +49,30 @@ export function readHtml(source: string): string {
     .trim();
 }
 
+/** As `readHtml`, with the line breaks in a paragraph kept, which another reading of the same
+ * words can put a space for (`2.⏎Zed` against `2. Zed`): only what shows nowhere is dropped, the
+ * comments, white space at a line's end, the line break after an item's opener and blank lines.
+ * Stricter than `readHtml`, for a write that must read as its newest view line for line. */
+export function readHtmlLines(source: string): string {
+  return micromark(asJudged(source), {
+    allowDangerousHtml: true,
+    extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
+    htmlExtensions: [
+      gfmAutolinkLiteralHtml(),
+      gfmStrikethroughHtml(),
+      gfmTableHtml(),
+      gfmTaskListItemHtml(),
+    ],
+  })
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+(?=<\/|\n|$)/g, '')
+    .replace(/(<li>)\n+/g, '$1')
+    .replace(/\n\s*\n/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
 /** As `readHtml`, in plain CommonMark with GFM: no dialect's judge, which reads a lazy line in a
  * div as ending it (#2386's review). */
 export function readHtmlPlain(source: string): string {
