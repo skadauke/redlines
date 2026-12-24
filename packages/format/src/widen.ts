@@ -2045,6 +2045,8 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
     // So below a list that holds a change's marker, where the list's replacement can't be written
     // (#2320).
     if (itemsBelowList(text, edit, start, true)) return true;
+    // So one item (#2434).
+    if (oneItemBelowList(text, edit)) return true;
     // A key typed into an empty line (a block start typed into an empty paragraph or item) is the
     // typed-syntax code's, not this check's.
     const typed =
@@ -2092,8 +2094,9 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
  * indented later line. Only the blank lines between are read.
  */
 function itemsBelowList(text: string, edit: TextChange, start: number, marks = false): boolean {
-  // One item too, typed or pasted (#2434): its opener alone on its line would end the list as well.
-  if (edit.from !== edit.to || !LIST_LINE.test(edit.insert)) return false;
+  if (edit.from !== edit.to || !edit.insert.includes('\n') || !LIST_LINE.test(edit.insert)) {
+    return false;
+  }
   // (Items that end in a line break, or a run of blank lines above them, keep what they had.)
   if (/\n$/.test(edit.insert)) return false;
   if (!/^[ \t>]*$/.test(text.slice(start, edit.from))) return false;
@@ -2119,6 +2122,17 @@ function itemsBelowList(text: string, edit: TextChange, start: number, marks = f
     end = from - 1;
   }
   return firstItem !== undefined;
+}
+
+/**
+ * Whether `edit` writes one item, on one line, typed or pasted, on an empty line one blank line
+ * below a list (#2434): the lines `itemsBelowList` reads for two or more, a change's marker in the
+ * list or not. Its opener alone on its line between them would end the list as theirs does.
+ */
+export function oneItemBelowList(text: string, edit: TextChange): boolean {
+  if (edit.insert.includes('\n')) return false;
+  const start = lineStart(text, edit.from);
+  return itemsBelowList(text, { ...edit, insert: `${edit.insert}\n${edit.insert}` }, start, true);
 }
 
 /**

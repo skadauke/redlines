@@ -163,6 +163,7 @@ import {
   readsOtherExactly,
   readsOtherMicromark,
   itemsBelowMarkedList,
+  oneItemBelowList,
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
@@ -6616,6 +6617,12 @@ function editsWideningAll(
   if (!grid) {
     if (widening && edits.length === 1 && itemsBelowMarkedList(text, edits[0]!)) {
       return itemsBelowMarked(text, edits[0]!, ctx);
+    }
+    // One item a blank line below a list (#2434): Ada's insertion after the list's last item, as
+    // Return twice and the item write it, where it stands; else the write it had.
+    if (widening && edits.length === 1 && oneItemBelowList(text, edits[0]!)) {
+      const after = insertedAfterBlockAbove(text, edits[0]!, ctx, () => ctx);
+      if (after) return after;
     }
     return editsWideningIn(text, edits, ctx, widening);
   }

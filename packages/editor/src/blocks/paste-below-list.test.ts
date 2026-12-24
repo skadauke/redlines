@@ -286,8 +286,10 @@ describe('lines below a list that don’t join it: the insertion as typed, the e
 });
 
 // One item put on the empty line a blank line below a list (#2434), pasted, typed, or typed and
-// followed by Return and another: written as two or more items are (#2215), so that every reader
-// reads one list, never the insertion's opener alone on its line between the list and the item.
+// followed by Return and another: written as Ada's insertion after the list's last item, as Return
+// twice and the item write it, so that every reader reads one list, never the insertion's opener
+// alone on its line between the list and the item. The empty line the caret stood in stays under
+// the item: no insertion can take its blank lines.
 describe('one item put a blank line below a list (#2434)', () => {
   const docs = [
     ['a list', '- one⏎- two⏎⏎‸⏎⏎para⏎', '- two'],
@@ -305,7 +307,18 @@ describe('one item put a blank line below a list (#2434)', () => {
       for (const eol of ['LF', 'CRLF']) {
         it(`${where}: ${how} (${eol})`, () => {
           const crlf = (s: string) => (eol === 'CRLF' ? s.replaceAll('⏎', '\r⏎') : s);
-          const on = runScript({ name: doc, doc: crlf(doc), keys, tc: true, expect: {} });
+          const on = runScript({
+            name: doc,
+            doc: crlf(doc),
+            keys,
+            tc: true,
+            expect: {},
+            // At the end of the file no blank line follows the item to hold it.
+            skip:
+              where === 'a list at the end'
+                ? {}
+                : { 'empty-paragraph': 'the empty line the caret stood in, kept under the item' },
+          });
           expect(on.refusals, 'written, not refused or asked').toEqual([]);
           // One list in the newest view: the item a blank line under the list's last.
           const view = newestView(on.file).text.replaceAll('\r', '');
