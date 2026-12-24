@@ -444,7 +444,8 @@ repo root.
   leaves by itself the same, never a timer of its own.
 - The menu bar and the palette (`plugins/toolbar`) list the same commands, in the same menus and
   order: a new command goes in the palette's `MENUS` (`plugins/toolbar/src/items.ts`) and gets the
-  same `menu` when registered. `apps/desktop/src/menu-alignment.test.ts` fails when they differ,
+  same `menu` when registered, and each line is named as its row in the menu bar, less a final
+  "…". `apps/desktop/src/menu-alignment.test.ts` fails when they differ,
   but for its short list of exceptions, each with its reason.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,

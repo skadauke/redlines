@@ -114,8 +114,9 @@ describe('a picture’s move handle (#1883)', () => {
   it('is drawn as every handle is: a 24 px reach, the theme’s tokens, no shadow, and no press while hidden (#1893)', () => {
     const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
     expect(rule('.rl-image-move')).toMatchObject({
-      width: '24px',
-      height: '24px',
+      // 24 px at 100%, following the text size within limits (#2357).
+      width: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
+      height: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
       opacity: '0',
       pointerEvents: 'none',
     });
@@ -246,12 +247,14 @@ describe('a press on a picture (#2334)', () => {
       });
       open.push(editor);
       forceParsing(editor.view, doc.length, 10_000);
-      editor.view.dispatch({ selection: { anchor: 0 } });
+      // The caret at the first line's text: in front of an item's marker it never rests (#2309).
+      const start = doc.startsWith('- ') ? 2 : 0;
+      editor.view.dispatch({ selection: { anchor: start } });
       // The file isn't there: the picture is drawn as a box with its name.
       editor.view.contentDOM.querySelector('.rl-image img')!.dispatchEvent(new Event('error'));
       expect(press(editor, {}, '.rl-image-box-name').taken, doc).toBe(false);
       // The button takes its own press, and selects nothing.
-      expect(press(editor, {}, '.rl-image-find').selection, doc).toEqual([0, 0]);
+      expect(press(editor, {}, '.rl-image-find').selection, doc).toEqual([start, start]);
     }
   });
 });

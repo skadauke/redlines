@@ -485,19 +485,14 @@ test.describe('the view holds still while it is scrolled @views', () => {
 
   // A fling faster than CodeMirror draws ahead of (560 px an event) moved the text further than
   // the wheel turned in two places of the long document, by 65–95 px: the lines it drew under the
-  // window's top edge had been counted short (a list item's hard-wrapped lines, a gap of lines not
-  // drawn counted as CodeMirror counts it, and letters wider than the sample's), and each
-  // correction moved the lines under them (`text-size.ts`, `space-estimate.ts`, #1972).
+  // window's top edge had been counted short, and the line held still was the one at the window's
+  // top, never drawn, so every correction of its counted height moved the lines drawn under it.
+  // The counts are closer (`text-size.ts`, `space-estimate.ts`) and the line held still is one
+  // drawn in the frame before (`scroll-anchor.ts`, #1972).
   test('a fling up from where a press in the scrollbar took the long document, through lines never drawn (#1875, #1972)', async ({
     start,
     page,
   }, info) => {
-    // At 200% text it still moves 8–50 px further than the wheel in five places: a known failure
-    // there until the anchor of option B holds a line drawn in the frame before (#1875).
-    test.fail(
-      process.env['JOURNEYS_EVIDENCE'] !== '1' && info.project.name.endsWith('-200'),
-      'known bug #1875 at 200% text',
-    );
     const hover = hoverErrors(page);
     const j = await start();
     await open(j, fixture('Long document.md'));
@@ -529,4 +524,104 @@ test.describe('the view holds still while it is scrolled @views', () => {
       [],
     );
   });
+});
+
+/** How much further than the wheel had turned the text moved, in each frame where it did (as
+ * `jumps` reads a recording, less its slack). */
+function overshoots(frames: readonly Frame[], direction: 1 | -1): number[] {
+  const found: number[] = [];
+  let owed = (frames[0]?.wheel ?? 0) * direction;
+  for (let i = 1; i < frames.length; i++) {
+    const was = new Map(frames[i - 1]!.lines);
+    owed += frames[i]!.wheel * direction;
+    const moves = frames[i]!.lines.filter(([id]) => was.has(id))
+      .map(([id, top]) => (was.get(id)! - top) * direction)
+      .sort((a, b) => a - b);
+    if (moves.length === 0) {
+      owed = 0;
+      continue;
+    }
+    const moved = moves[Math.floor(moves.length / 2)]!;
+    if (moved > owed + 4) found.push(Math.round(moved - owed));
+    owed = Math.max(0, owed - Math.max(0, moved));
+  }
+  return found;
+}
+
+/**
+ * The places of the long document where #2324's review measured a fling up at 200% (its R2): the
+ * window's top at the top of each line, then 40 wheel events of 560 px up, one a frame. How much
+ * further than the wheel the text moved there, jump by jump, on the Epic before #2324 and #2403
+ * (e9f4f07e8; this journey, light-200; dark-200 read the same but at line 760, 254 px together):
+ * the largest jump and their sum. #2403 holds still the line drawn in the frame before, and is held
+ * to be no worse at any of them (#1875).
+ */
+const FLING_PLACES: Record<number, { largest: number; sum: number }> = {
+  109: { largest: 45, sum: 57 },
+  217: { largest: 91, sum: 235 },
+  326: { largest: 71, sum: 172 },
+  434: { largest: 66, sum: 120 },
+  543: { largest: 73, sum: 106 },
+  652: { largest: 55, sum: 55 },
+  760: { largest: 81, sum: 214 },
+  869: { largest: 140, sum: 408 },
+  977: { largest: 56, sum: 310 },
+};
+
+test.describe('a fling up at the places #2324’s review measured @views', () => {
+  test.setTimeout(240_000);
+  for (const line of Object.keys(FLING_PLACES).map(Number)) {
+    test(`a fling up from line ${line} of the long document (#1875, #2403)`, async ({
+      start,
+      page,
+    }, info) => {
+      const j = await start();
+      await open(j, fixture('Long document.md'));
+      await page.mouse.move(640, 420);
+      // The window's top at the line's top, as CodeMirror counts it, and drawn there.
+      for (let i = 0; i < 3; i++) {
+        await page.evaluate((n) => {
+          const { view } = window.__redlines!.editor as unknown as {
+            view: {
+              state: { doc: { line(n: number): { from: number } } };
+              lineBlockAt(pos: number): { top: number };
+              documentTop: number;
+              scrollDOM: HTMLElement;
+            };
+          };
+          const block = view.lineBlockAt(view.state.doc.line(n).from);
+          const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
+          scroller.scrollTop += view.documentTop + block.top - scroller.getBoundingClientRect().top;
+        }, line);
+        await page.waitForTimeout(250);
+      }
+      await j.settle();
+      await startRecording(page);
+      await wheel(page, -1, 40, [[40, 560]]);
+      const up = await stopRecording(page);
+      // The fling went up: the frames were read, and the text moved most of the wheel's way.
+      expect(up.length, `line ${line}: frames were read`).toBeGreaterThan(30);
+      const travelled = up[0]!.scrollTop - up.at(-1)!.scrollTop;
+      // (From line 109 the top of the page is nearer than the wheel's whole way.)
+      expect(travelled, `line ${line}: the page scrolled up`).toBeGreaterThan(
+        Math.min(10_000, up[0]!.scrollTop * 0.9),
+      );
+      const over = overshoots(up, -1);
+      const largest = Math.max(0, ...over);
+      const sum = over.reduce((a, b) => a + b, 0);
+      info.annotations.push({
+        type: 'further than the wheel',
+        description: `line ${line}: ${over.join(', ') || 'none'} (largest ${largest}, sum ${sum})`,
+      });
+      if (!info.project.name.endsWith('-200')) return;
+      const epic = FLING_PLACES[line]!;
+      expect(
+        largest,
+        `line ${line}: the largest jump, the Epic's ${epic.largest}`,
+      ).toBeLessThanOrEqual(epic.largest);
+      expect(sum, `line ${line}: the jumps together, the Epic's ${epic.sum}`).toBeLessThanOrEqual(
+        epic.sum,
+      );
+    });
+  }
 });
