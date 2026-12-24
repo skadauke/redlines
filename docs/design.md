@@ -371,6 +371,21 @@ The window, on the desktop:
   does). A document with no file is no step: Back from it goes to the file it took the place of.
   The keys are not ⌥⌘← and ⌥⌘→, which are a table's Insert Column Left and Right, nor a browser's
   ⌘[ and ⌘], which are Outdent and Indent.
+- **Select by steps.** ⌘A widens the selection a step at a time, from the caret or the selection
+  there is (#2354, `packages/editor/src/select-steps.ts`). Each press takes the smallest thing in
+  the document's structure that holds more than the selection: a heading's, a task's (without its
+  box), a callout's (without its `[!NOTE]` line) or a code block's text,
+  the paragraph, the list item, the item it is nested in, the list, the quote, the code block, the
+  section under a heading, the larger section, and last the whole document. In a table the table's
+  steps come first, as before (the cell's text, then the table), and the steps go on outward: the
+  third press, which was the whole document, is now the section the table is in, when there is one. A
+  step's edges never cut a change: they move outward past its markers, so a step selects whole
+  changes, as a drag over them does, and typing over it with Track Changes on writes what typing
+  over the same selection made by hand writes. ⇧⌘A selects the whole document at once. Edit ›
+  Select More (⌘A) and Select All (⇧⌘A) are the app's own items, and both are in the command
+  palette; in a text field (a comment box, a reply box, the find bar, a field of Preferences)
+  either selects the field's text and keeps the focus there. In a
+  Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
 - **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
   its pictures along, §5.10), Reveal in Finder, Close,
@@ -549,7 +564,13 @@ The window, on the desktop:
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
-  waits on them, and a command run from a stale item still gets the format's real answer.
+  waits on them, and a command run from a stale item still gets the format's real answer. Code is
+  grayed, with the format's words, where the selection is a picture, a linked picture or an
+  autolink and nothing else: it would show the Markdown in place of the picture or the link (#2083).
+  The gray is read from the syntax tree, never from a write of the format, so a selection of a
+  whole long file costs no more than its nodes (#2322). Over a link with text Code goes in the
+  link's text, which reads as code and stays a link; text beside a whole picture or autolink takes
+  the code, and the picture or the link is left as it is.
   Table (#552) is in the bar only with the caret in a
   table. Its header says where the caret is or what is selected ("Table · Row 2, column 2", "Row 3
   selected", "2 columns selected", "Whole table selected"). Its menu is two sides, Row and Column,
@@ -1693,7 +1714,15 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   etc.)", and is drawn as its pluses and pipes (#1901). It stays a grid table as it is edited: typed
   text is fitted to the grid, the column made wider where there is no room, and a tracked change is
   a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
-  table ([format §9.7](format.md)). An **HTML table** with blank lines around
+  table ([format §9.7](format.md)). The fitting is the Quarto plugin's code, loaded when a `.qmd`
+  or `.Rmd` file opens, before it is shown (or after five seconds, should it not come), and when a
+  document is renamed or saved as one, so that a page that never opens one (the website's editor)
+  never holds it: about 1.9 KB gzipped of the website's editor, since finding and reading a grid
+  table stay in the core; the command line has it from the start (#2237). Until it has come, as
+  in the first moment after a rename, an edit in a grid table is written as it is where the table
+  keeps its cells, and refused otherwise, in words that say grid tables are still loading; a host
+  that never loads it does the same, in words that say the Quarto plugin isn't loaded there. A
+  `.md` file reads a `+---+` as a paragraph either way. An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn as one HTML
   block, from its `<table>` to its `</table>`, the Markdown in its cells drawn as its blocks, and its
   whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). It is
@@ -1759,7 +1788,8 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   selects there as it does with no cells selected (#1885). A click on a row's, a column's or the
   table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
-  nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
+  nothing. ⌘A is the cell's text, then the whole table, then the steps outward from the table (the
+  section it is in, the larger sections), then the document (#2354). Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ on whole rows, whole
   columns or the whole table delete them, as a selected picture goes (#1877): by the operation that
   Delete Row, Delete Column and Delete Table run, a tracked deletion with Track Changes on (format
@@ -1984,13 +2014,14 @@ can come with one key where each acts in its own place (⌘L aligns a table's co
 picture), until the person gives one of them another. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
 cancels and ⌫ clears. A key that is another command's asks "⌘I is Italic's" with Replace (which
 leaves the other with no key) or Cancel; a key macOS keeps (⌘Q, ⌘H, ⌘M, ⌘W, ⌘Space, ⌥⌘H, ⌃⌘F, ⌘Tab,
-⌃↑, ⌃↓) and Cut, Copy, Paste and Select All are refused, with the reason in the row. Quit, Undo and
+⌃↑, ⌃↓) and Cut, Copy, Paste, Select More (⌘A) and Select All (⇧⌘A) are refused, with the reason in the row. Quit, Undo and
 Redo keep their keys. The pane has its own Filter (typing in it goes there, not to the window's
 filter) and Reset All. The commands' keymap comes before every other keymap of the editor, so a
 key the person chose beats a binding of the editor's or a plugin's own.
 
 | Action                         | macOS                                                                                         | Windows and Linux         |
 | ------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------- |
+| Select by steps; select all    | ⌘A (each press a step out, the last the whole document); ⇧⌘A (the whole document at once)     | Ctrl+A; Shift+Ctrl+A      |
 | New paragraph, line break      | Return and ⇧Return                                                                            | Enter and Shift+Enter     |
 | Track Changes on or off        | ⌘⇧E                                                                                           | Ctrl+Shift+E              |
 | New comment                    | ⌘⌥M                                                                                           | Ctrl+Alt+M                |
@@ -2021,7 +2052,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | In a table: delete row, move row up, down | ⌥⌘⌫ (also ⇧⌘K), ⌥↑ and ⌥↓                                                            | Ctrl+Alt+Backspace, Alt+Up and Down |
 | Move a paragraph, list item or block up, down | ⌥↑ and ⌥↓ (the blocks a selection covers move together; tracked, it is one change that is accepted or rejected whole, format §3.14) | Alt+Up and Down |
 | In a table: insert column left, right; delete column | ⌥⌘← and ⌥⌘→; ⌃⌘⌫                                                                 | Ctrl+Alt+Left and Right; Ctrl+Win+Backspace |
-| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
+| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, outward), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
 | In a table: clear cells; delete rows, columns, the table | ⌫ or ⌦ on selected cells; on whole rows, whole columns or the whole table, which go                  | Backspace or Delete       |
 | Indent, outdent                | ⌘] and ⌘[                                                                                     | Ctrl+] and Ctrl+[         |
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
@@ -2142,10 +2173,19 @@ Export as PDF are built.
   typed with Track Changes on, then a paste); at a line break inside an item's text the break
   becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
   an item the items follow it. What follows the list in the paste (the sentence after the
-  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
-  of their own (in its quote, where the list is in one), so that no marker of the paste is
-  written into an item's text and the list stays as tight as it was: under the last pasted item it
-  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  bullets, a heading, code, more lists after those) goes right after the last pasted item, as
+  blocks of their own outside the list (in its quote, where the list is in one), and the items that
+  were below the caret go on after it as a list (#2342, the owner's decision on #1876): the pasted
+  block stays together, no marker of the paste is written into an item's text, and both lists stay
+  as tight as the list was (inside the last pasted item it would give every item of the list
+  paragraph spacing). Pasted into a nested item, it goes after the item of the outermost list that
+  holds the items, so that no line below has to move. A numbered list below it goes on from the
+  last pasted number. The same with Track Changes on: the items and what followed them are one
+  insertion where that is written as it is; where it isn't, what followed is tried right after the
+  last pasted item and right after its text, and where neither has a fine form the list's
+  replacement is written, the caret after the last pasted item. A place inside another person's
+  change is never taken, with Track Changes on or off, and where the replacement would write their
+  change again, what followed goes after the whole list instead, as before (#2395). In a tight list a pasted item's blank line
   goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
   tight. One Undo takes back the items and what followed them. With Track Changes on, where the
   items can't be written as one insertion (an item that holds code, anywhere but at the end of an
@@ -2202,7 +2242,8 @@ Export as PDF are built.
   changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
   was put; put on an item's bullet, at the start of the item's text; else after the blocks their
   change reaches into, else in front of them, and a notice says where it went and whose change
-  kept it there. Where only a write without tracking leaves theirs whole, the person is asked
+  kept it there, naming the block it went after or in front of (the list, the table, the quote, the
+  code block, the heading, the text; #2191). Where only a write without tracking leaves theirs whole, the person is asked
   first, in words that name whose change it is and where the picture goes, and before the picture
   is saved, so that Cancel leaves no file behind. With Track Changes off nothing is asked: the
   plain write is judged the same way, and where no place leaves theirs whole it goes where it was
@@ -2315,7 +2356,11 @@ Export as PDF are built.
   Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
   image files go in, by their
   names and by their first bytes, and no larger than the preview shows (50 MB). None goes in code,
-  or in Plain while Track Changes is on, and the editor says why before anything is saved. Images
+  and the editor says why before anything is saved. In Plain, which shows the file's own text, a
+  pasted or dropped picture's Markdown goes in as text at the caret, or at the text it is dropped on,
+  on that line, whatever the line is (an item, a quote, a table row, a code block): no place is
+  looked for and nothing is moved (#2326). With Track Changes on it is asked about first, as a
+  paste of text there is, and goes in without tracking on Make Edit. Images
   pasted from the web keep their URLs: a clipboard with HTML on it, such as an image copied in a
   browser, is left to the HTML.
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
@@ -2403,20 +2448,20 @@ question's default button.
    make, so the people you work with can tell who did what." Your name and handle side by side,
    filled in from git where it can (the same fields as Preferences › General), and else from the
    Mac's account: its full name, and a handle from its short name (#1323). One caption under the two
-   fields says where they came from, in plain words (#1869):
-   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
-   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
-   your git settings." when the handle is git's email and the name the account's. The app's
-   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
-   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
-   There is no caption when the app found neither (the name is `Me`), when the fields are what
-   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
-   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
-   › General › You shows the same guess as placeholders, with no caption. And **your color**
-   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
-   that shows a change in it ("Your changes will look like this and this."). The swatches are one
-   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
-   **Continue** saves the three as Preferences would; Esc goes on and saves none.
+   fields says where they came from, in plain words (#1869): "Filled in from your git settings."
+   when git's `user.name` gave the name, "Filled in from this Mac’s account." when the account did,
+   and "The name is from this Mac’s account, the handle from your git settings." when the handle is
+   git's email and the name the account's. The app's `identity` command says where the name came
+   from (`source`); the page doesn't guess it. Each field is described by the caption
+   (`aria-describedby`), so VoiceOver reads it with the field. There is no caption when the app
+   found neither (the name is `Me`), when the fields are what Preferences already hold, or when they
+   start empty. It goes as soon as either field is edited, since it would no longer be true, and
+   keeps its line, so that the buttons don't move. Preferences › General › You shows the same guess
+   as placeholders, with no caption. And **your color** (#1316): the theme's eight author colors as
+   a row of swatches, red chosen, with a line under them that shows a change in it ("Your changes
+   will look like this and this."). The swatches are one group for the keyboard: the arrows, Home
+   and End choose, and Return on one doesn't go on. **Continue** saves the three as Preferences
+   would; Esc goes on and saves none.
 2. **Your agents** ("2 of 3"), with the line "Mention an agent in a comment, or ask it about what you
    selected. It answers in the document, and its edits are changes in its own name." The agents
    found on this Mac, a row each, and, only with more than one, which one answers when no agent is

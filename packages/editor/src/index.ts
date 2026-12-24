@@ -112,6 +112,7 @@ import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
+import { selectSteps } from './select-steps.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
 import { blockSelection } from './block-selection.ts';
@@ -128,6 +129,7 @@ import { parseAhead } from './blocks/parse-ahead.ts';
 import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
+import { prepareDialect } from './grid-tables.ts';
 import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
@@ -200,6 +202,7 @@ import {
 
 export type * from './api.ts';
 export { followText } from './anchor.ts';
+export { selectByStep, selectEverything } from './select-steps.ts';
 export { blockStartAt } from './blocks/structure.ts';
 export { openingCaret } from './blocks/opening-caret.ts';
 export { type CropRect, type ImageCropper } from './image-crop.ts';
@@ -466,6 +469,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const readOnlyCompartment = new Compartment();
   let dialect: MarkdownDialect = options.dialect ?? 'gfm';
   let kind: DocumentKind = options.kind ?? 'markdown';
+  void prepareDialect(dialect, options.gridTables);
   let author = options.author;
   /** Who decided which marks, for "Ada accepted this a moment ago" (tracked/decided.ts). */
   const decided = new DecidedLog();
@@ -564,6 +568,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),
+    // ⌘A by steps after the table's own ⌘A, ⇧⌘A the whole document (#2354).
+    selectSteps(),
     blockKeys(),
     // After the keys, which it watches the break of, as an update listener.
     breakCorrection(options.correctWord, () => typing?.spellCheck === true),
@@ -1030,10 +1036,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     view,
     commands,
     getDoc: () => fileText(view.state),
+    prepare: (next) => prepareDialect(next, options.gridTables),
     setKind: (next, nextDialect = 'gfm') => {
       if (next === kind && nextDialect === dialect) return;
       kind = next;
       dialect = nextDialect;
+      void prepareDialect(dialect, options.gridTables);
       view.dispatch({
         effects: [
           plainOnlyCompartment.reconfigure(plainOnlyFacet.of(kind === 'plain-only')),
@@ -1045,6 +1053,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     setDoc: (doc, next, nextDialect) => {
       kind = next ?? 'markdown';
       dialect = nextDialect ?? 'gfm';
+      void prepareDialect(dialect, options.gridTables);
       view.setState(stateFor(loadFile(doc, plain())));
       trackingChosen = null;
       shownLook = lookOf(view.state);
