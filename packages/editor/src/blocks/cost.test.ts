@@ -17,8 +17,10 @@ import {
   applyChanges,
   parse,
   readTables,
+  suggestReplaceAsOne,
   tableEdit,
   trackedEdit,
+  trackedEdits,
   trackedFormat,
   widen,
 } from '@redlines/format';
@@ -1260,6 +1262,138 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a lon
     expect(result.ours, 'in a long quote').toBeLessThan(result.limit);
   }, 120_000);
 });
+
+// An image with text right after it on its line, given a size that parts its paragraph, with Track
+// Changes on (#2105): the format checks the write it would make by reading the file with micromark,
+// and that read takes the paragraphs the edit is in, not the whole file. It read the whole file
+// twice over, since a new split counted as a mark that runs across the end of every stretch, and a
+// ledger written for the first time as a change at the end of the body: 520 ms in this 150 KB file
+// (23 parses) and about 4 s in 1 MB on the dev Mac at a load of 12, against 45 ms (2 parses) now.
+// Through the format's writer and an agent's `str_replace`, in a file with a ledger and one
+// without, it is held to five times the document's parse, plus 2 ms: over twice what it measured,
+// and a fifth of the whole-file read. A timing test: it runs with REDLINES_COST set, and a run over
+// the bound is timed twice more, each time with the parse, before it fails.
+const LONE_TAG_PARSES = 5;
+
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of sizing an image with text after it',
+  () => {
+    it('is at most five times the document’s parse plus 2 ms, in 150 KB', () => {
+      const image = '![a](b.png)';
+      const tag = '<img src="b.png" alt="a" width="360">';
+      const marked = documentOf(150_000, 200);
+      const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
+      const withLedger = `${marked.slice(0, middle)}${image}more\n\n${marked.slice(middle)}`;
+      const body = withLedger.slice(0, withLedger.indexOf('<!-- redlines'));
+      const plain = body.replace(/<!--\/?ins [a-z0-9]+-->|<!--\/[a-z0-9]+-->/g, '');
+      for (const doc of [withLedger, plain]) {
+        const at = doc.indexOf(image);
+        const sized = () => {
+          const start = performance.now();
+          trackedEdits(doc, [{ from: at, to: at + image.length, insert: `${tag}\n\n` }], {
+            author: ada,
+            time: '2026-12-21T10:00Z',
+          });
+          return performance.now() - start;
+        };
+        const asked = () => {
+          const start = performance.now();
+          suggestReplaceAsOne(doc, `${image}more`, `${tag}\n\nmore`, {
+            author: ada,
+            time: '2026-12-21T10:00Z',
+          });
+          return performance.now() - start;
+        };
+        for (const [label, timing] of [
+          ['the format’s writer', sized],
+          ['an agent’s str_replace', asked],
+        ] as const) {
+          const which = `${label}, ${doc === plain ? 'no ledger' : 'a ledger'}`;
+          timing();
+          const attempt = (): Held => againstParse(timing, () => doc, LONE_TAG_PARSES);
+          const result = held(attempt(), attempt);
+          console.log(
+            `cost: sizing an image with text after it, ${which}: bound ${result.limit.toFixed(2)} ms (five parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+          );
+          expect(result.ours, which).toBeLessThan(result.limit);
+        }
+      }
+    }, 600_000);
+
+    // In a list item (#2204's review): the paragraphs a 2-space continuation or a nested item is
+    // in are read from the item's own line, not the whole file, which they were at the Epic (4.2-4.3
+    // s in 1 MB) and twice over with the first guard (11.4 s).
+    for (const [where, before] of [
+      ['a loose item’s second paragraph', '- item one\n\n  '],
+      ['a nested item', '- item one\n\n  - '],
+    ] as const) {
+      for (const size of [150_000, 1_000_000]) {
+        it(`in ${where}, in ${size / 1000} KB: at most five times the parse plus 2 ms`, () => {
+          const image = '![a](b.png)';
+          const tag = '<img src="b.png" alt="a" width="360">';
+          const marked = documentOf(size, 200);
+          const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
+          const doc = `${marked.slice(0, middle)}${before}${image}more\n\n${marked.slice(middle)}`;
+          const at = doc.indexOf(image);
+          const sized = () => {
+            const start = performance.now();
+            trackedEdits(doc, [{ from: at, to: at + image.length, insert: `${tag}\n\n` }], {
+              author: ada,
+              time: '2026-12-21T10:00Z',
+            });
+            return performance.now() - start;
+          };
+          sized();
+          const attempt = (): Held => againstParse(sized, () => doc, LONE_TAG_PARSES);
+          const result = held(attempt(), attempt);
+          console.log(
+            `cost: sizing an image with text after it in ${where}, ${size / 1000} KB: bound ${result.limit.toFixed(2)} ms (five parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+          );
+          expect(result.ours).toBeLessThan(result.limit);
+        }, 600_000);
+      }
+    }
+  },
+);
+
+// Return inside the new text of one's own pending substitution, 10 KB of it, in 1 MB (#2031's
+// review, minor 3): the split the writers make is kept as they make it, before the substitution is
+// rejected and two newest views read to see whether the edit gives its old text back. It is held
+// to one parse of the document plus 2 ms, which a micromark read of the whole file would not pass:
+// a guard against such a read, which the order before #2204 passes too (it read none either).
+const RETURN_IN_OWN_SUB_PARSES = 1;
+
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of Return in one’s own substitution',
+  () => {
+    it('is at most the document’s parse plus 2 ms, in 1 MB', () => {
+      const marked = documentOf(1_000_000, 200);
+      const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
+      const fresh = `${WORDS} `.repeat(Math.ceil(10_000 / (WORDS.length + 1))).trimEnd();
+      const sub = `<!--sub q7v3 old words-->${fresh}<!--/q7v3-->`;
+      const doc = `${marked.slice(0, middle)}${sub}\n\n${marked.slice(middle)}`.replace(
+        'marks:\n',
+        'marks:\n  q7v3: {by: ada, at: 2026-12-21T10:00Z}\n',
+      );
+      const at = doc.indexOf(fresh) + (fresh.length >> 1);
+      const key = () => {
+        const start = performance.now();
+        trackedEdits(doc, [{ from: at, to: at, insert: '\n\n' }], {
+          author: ada,
+          time: '2026-12-21T10:00Z',
+        });
+        return performance.now() - start;
+      };
+      key();
+      const attempt = (): Held => againstParse(key, () => doc, RETURN_IN_OWN_SUB_PARSES);
+      const result = held(attempt(), attempt);
+      console.log(
+        `cost: Return in one’s own substitution in 1 MB: bound ${result.limit.toFixed(2)} ms (one parse, plus 2), now ${result.ours.toFixed(2)} ms`,
+      );
+      expect(result.ours).toBeLessThan(result.limit);
+    }, 600_000);
+  },
+);
 
 // A letter typed in a paragraph of a 1 MB file with a callout elsewhere in it (#2018): the callout's
 // own path (⇧↩ at the start of its text opens a paragraph whose first letter with Track Changes on

@@ -110,6 +110,11 @@ export interface MenuCommands {
    */
   writeToLog?(): void;
   revealDevLog?(): void;
+  /**
+   * Help › Welcome to Redlines, in every build (#2351): the app's own document to try it in, here
+   * when the window holds nothing, and otherwise in a window of its own.
+   */
+  welcomeDocument(): void;
   /** Help › Replay Onboarding, in dev builds only (#1206): the first-launch sheet and tour again. */
   replayOnboarding?(): void;
   /**
@@ -732,6 +737,8 @@ export function appMenuModel(
       title: 'Help',
       helpMenu: true,
       rows: [
+        { text: 'Welcome to Redlines', action: () => commands.welcomeDocument() },
+        SEPARATOR,
         { text: 'Report a Problem…', action: () => commands.reportProblem() },
         { text: 'Reveal Log', action: () => commands.revealCrashLog() },
         ...(commands.writeToLog && commands.revealDevLog

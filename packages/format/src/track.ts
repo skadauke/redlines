@@ -6563,7 +6563,45 @@ function editsWideningOnce(
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
   }
-  return whole && !readsOtherMicromark(text, whole.changes) ? whole : written;
+  return whole && !readsOtherOnce(text, whole.changes) ? whole : written;
+}
+
+/**
+ * Changes that make the same file as `changes`: the body's as one change, from the first character
+ * it changes to the last, and the ledger's as another. Reading them reads the paragraphs the edit
+ * is in, where a replacement that `widen` wrote in a file with no ledger yet runs from the unit to
+ * the end of the file, which would be read whole.
+ */
+function narrowed(text: string, changes: readonly TextChange[]): readonly TextChange[] {
+  if (changes.length === 0) return changes;
+  const file = applyChanges(text, changes);
+  const oldEnd = parse(text).ledgerRange?.from ?? text.length;
+  const newEnd = parse(file).ledgerRange?.from ?? file.length;
+  // (white space at the end of the body goes with the ledger)
+  const oldBody = text.slice(0, oldEnd).trimEnd();
+  const newBody = file.slice(0, newEnd).trimEnd();
+  let head = 0;
+  while (head < oldBody.length && head < newBody.length && oldBody[head] === newBody[head]) head++;
+  let tail = 0;
+  while (
+    tail < oldBody.length - head &&
+    tail < newBody.length - head &&
+    oldBody[oldBody.length - 1 - tail] === newBody[newBody.length - 1 - tail]
+  ) {
+    tail++;
+  }
+  const out: TextChange[] = [];
+  if (head < oldBody.length - tail || head < newBody.length - tail) {
+    out.push({
+      from: head,
+      to: oldBody.length - tail,
+      insert: newBody.slice(head, newBody.length - tail),
+    });
+  }
+  if (text.slice(oldBody.length) !== file.slice(newBody.length)) {
+    out.push({ from: oldBody.length, to: text.length, insert: file.slice(newBody.length) });
+  }
+  return out;
 }
 
 /** What `readsOtherMicromark` answered for a list of changes to a text, so that a write it was asked
@@ -6571,11 +6609,12 @@ function editsWideningOnce(
  * read is seconds. */
 const readOther = new WeakMap<readonly TextChange[], { text: string; other: boolean }>();
 
-/** `readsOtherMicromark` of `changes`, read once for each list and text. */
-function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
+/** `readsOtherMicromark` of `changes`, read once for each list and text, over the paragraphs they
+ * change (`narrowed`). */
+export function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
   const known = readOther.get(changes);
   if (known?.text === text) return known.other;
-  const other = readsOtherMicromark(text, changes);
+  const other = readsOtherMicromark(text, narrowed(text, changes));
   readOther.set(changes, { text, other });
   return other;
 }
@@ -7447,8 +7486,25 @@ function delimiterOrdersDiffer(
     const to = text.indexOf('\n\n', edit.to);
     return /<!--fmt [a-z0-9]{4} \+italic/.test(text.slice(from, to < 0 ? text.length : to));
   });
-  const first = Math.min(...changes.map((change) => change.from));
-  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  // The changes of the body: the ledger's is no paragraph, and reading to the body's end would take
+  // in every mark below it (#2204: a `*` typed beside Bo's italic in a long loose list read
+  // 'unread', and the write was widened over his italic).
+  const bodyEnd = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter(
+    (change) => change.from < bodyEnd || !change.insert.includes('<!-- redlines'),
+  );
+  const near = new Set(body.length > 0 ? body : changes);
+  // Where they are in the file they make (`after`): each is moved by the changes before it.
+  let first = Infinity;
+  let last = -Infinity;
+  let delta = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    if (near.has(change)) {
+      first = Math.min(first, change.from + delta);
+      last = Math.max(last, change.from + delta + change.insert.length);
+    }
+    delta += change.insert.length - (change.to - change.from);
+  }
   if (
     italic &&
     (readsOtherMicromark(text, changes) || ordersReadOtherwiseNear(after, first, last))

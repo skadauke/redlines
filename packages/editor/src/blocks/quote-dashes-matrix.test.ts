@@ -55,7 +55,8 @@ describe('Backspace at a quote above dashes that asks: the words say what is the
     ['> ‸two⏎--', FIRST_LINE],
     ['- > ‸two⏎  ---', FIRST_LINE],
     ['| a |⏎| - |⏎| b |⏎⏎> ‸two⏎---', DASHES_READ],
-    ['| a |⏎| - |⏎| b |⏎⏎> > ‸two⏎> -', DASHES_READ],
+    // (`> > ‸two⏎> -` under a table asked here; the quote-level change holds it now, #2359:
+    // `inner-quote-backspace.test.ts`.)
     ['- Above.⏎⏎- > ‸two⏎  ---', DASHES_READ],
   ])('%s', (doc, words) => {
     const result = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });

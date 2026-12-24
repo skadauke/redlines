@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint';
  * file to its count here, and fails when a file has none left and is still listed.
  */
 export const LONG_SPREADS = {
-  'packages/format/src/track.ts': 36,
+  'packages/format/src/track.ts': 34,
   'packages/format/src/formatting.ts': 21,
   'packages/format/src/ledger-write.ts': 13,
   'packages/format/src/table-widen.ts': 5,
