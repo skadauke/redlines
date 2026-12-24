@@ -2323,8 +2323,6 @@ export function stretchReplacement(
   );
   for (const mark of opens)
     if (!mark.mine && mark.from >= edit.to && mark.from < end) end = mark.from;
-  // (no mark of anyone in the old text, so rejecting gives the bytes back)
-  if (opens.some((mark) => mark.from < end && mark.to > edit.from)) return undefined;
   const id = newId(idsIn(text), ctx.random);
   const ledger = workingLedger(parsed.ledger);
   addPerson(ledger, ctx.author);
@@ -2332,54 +2330,63 @@ export function stretchReplacement(
   if (ctx.group !== undefined) entry.group = ctx.group;
   if (ctx.note !== undefined) entry.note = ctx.note;
   ledger.marks[id] = entry;
-  const old = text.slice(edit.from, end);
-  const now = `${edit.insert}${text.slice(edit.to, end)}`;
-  const written = `<!--sub ${id} ${encodePayload(old, eol)}-->${eol}${continuationPrefix(prefix)}${now}<!--/${id}-->`;
-  const done = withLedger(
-    applyChanges(text, [{ from: edit.from, to: end, insert: written }]),
-    ledger,
-  );
-  if (!done) return undefined;
-  const changes = changesBetween(text, done);
-  // (read near it, line for line, below: stricter than `readsOtherMicromark`, and local in CRLF)
-  if (payloadMarksOf(parse(done)).length > 0) {
-    return undefined;
-  }
-  // (its newest view is the edit's, and rejecting it gives the file back, byte for byte)
-  // (its stretch reads as its newest view, though the file read otherwise before: the opener
-  // would otherwise sit in another container than the text it replaces)
-  const closer = done.indexOf(`<!--/${id}-->`, edit.from);
-  if (!readsAsNewestNear(done, edit.from, closer < 0 ? edit.from : closer)) return undefined;
   // (lines of white space and quote markers alone, which read as blank lines, aside)
   const lines = (view: string) =>
     view
       .replace(/\r\n/g, '\n')
       .replace(/^[ \t>]+$/gm, '')
       .replace(/\n{3,}/g, '\n\n');
-  if (lines(newestView(done).text) !== lines(newestView(applyChanges(text, [edit])).text)) {
-    return undefined;
-  }
-  const rejected = applyChanges(done, reject(done, id));
+  const off = applyChanges(text, [edit]);
   const bodyOf = (file: string) => {
     const at = file.lastIndexOf('<!-- redlines');
     return at < 0 ? file : file.slice(0, at);
   };
-  if (bodyOf(rejected) !== bodyOf(text)) {
-    return undefined;
-  }
-  // (and accepting it gives the file the edit makes with Track Changes off)
-  if (
-    lines(bodyOf(applyChanges(done, accept(done, id)))) !==
-    lines(bodyOf(applyChanges(text, [edit])))
-  ) {
-    return undefined;
-  }
-  const from = blankBefore(done, Math.max(0, edit.from - 2))?.from ?? 0;
-  const to = edit.from + written.length;
-  if (ordersReadNear(done, from, to) !== 'alike' || ordersDifferNear(done, from, to)) {
-    return undefined;
-  }
-  return { changes, markIds: [id], extendedIds: [] };
+  // The replacement of `from`–`to`, its new text after `lead` (the opener's own line, when it
+  // goes after the line's prefix).
+  const attempt = (from: number, to: number, lead: string) => {
+    // (no mark of anyone in the old text, so rejecting gives the bytes back)
+    if (from > edit.from || to < edit.to || to > body) return undefined;
+    if (opens.some((mark) => mark.from < to && mark.to > from)) return undefined;
+    const old = text.slice(from, to);
+    const now = `${text.slice(from, edit.from)}${edit.insert}${text.slice(edit.to, to)}`;
+    const written = `<!--sub ${id} ${encodePayload(old, eol)}-->${lead}${now}<!--/${id}-->`;
+    const done = withLedger(applyChanges(text, [{ from, to, insert: written }]), ledger);
+    if (!done) return undefined;
+    if (payloadMarksOf(parse(done)).length > 0) return undefined;
+    // (its stretch reads as its newest view, line for line, though the file read otherwise
+    // before: the opener would otherwise sit in another container than the text it replaces;
+    // stricter than \`readsOtherMicromark\`, and local)
+    if (!readsAsNewestNear(done, from, from + written.length)) return undefined;
+    // (its newest view is the edit's, and rejecting it gives the file back, byte for byte)
+    if (lines(newestView(done).text) !== lines(newestView(off).text)) return undefined;
+    if (bodyOf(applyChanges(done, reject(done, id))) !== bodyOf(text)) return undefined;
+    // (and accepting it gives the file the edit makes with Track Changes off)
+    if (lines(bodyOf(applyChanges(done, accept(done, id)))) !== lines(bodyOf(off))) {
+      return undefined;
+    }
+    const near = blankBefore(done, Math.max(0, from - 2))?.from ?? 0;
+    const far = from + written.length;
+    if (ordersReadNear(done, near, far) !== 'alike' || ordersDifferNear(done, near, far)) {
+      return undefined;
+    }
+    return { changes: changesBetween(text, done), markIds: [id], extendedIds: [] };
+  };
+  // The edited stretch, its opener after the line's prefix and its new text behind that prefix on
+  // the next line; else the paragraph's lines between the blank lines around it, the opener at the
+  // first line's start (in front of the prefix); else those lines parted around another person's
+  // one mark among them, the replacement on the edit's side of it (#2450's third round).
+  const stretch = attempt(edit.from, end, `${eol}${continuationPrefix(prefix)}`);
+  if (stretch) return stretch;
+  const top = blankBefore(text, Math.max(0, edit.from - 1))?.to ?? 0;
+  const bottom = Math.min(blankAfter(text, edit.to)?.from ?? body, body);
+  const paragraph = attempt(top, bottom, '');
+  if (paragraph) return paragraph;
+  const among = opens.filter((mark) => !mark.mine && mark.from < bottom && mark.to > top);
+  const theirs = among.length === 1 ? among[0]! : undefined;
+  if (!theirs || theirs.from < top || theirs.to > bottom) return undefined;
+  if (edit.to <= theirs.from) return attempt(top, theirs.from, '');
+  if (edit.from >= theirs.to) return attempt(theirs.to, bottom, '');
+  return undefined;
 }
 
 /**

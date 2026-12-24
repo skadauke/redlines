@@ -234,6 +234,48 @@ describe("Return right after a container line's indentation (#2291)", () => {
     });
   }
 
+  // The stretch's own replacement at the start of a 0.5 MB file: under 300 ms in LF. In CRLF every
+  // reading of a stretch is the whole file's (`stretchOf` gives up on a `\r`), 3.4 s, as the Epic's
+  // own Return there: #2553.
+  const cost = process.env.REDLINES_COST === 'check';
+  const timed = (crlf: boolean) => {
+    let fill = '';
+    for (let i = 0; fill.length < 500 * 1024; i++) {
+      fill += `Filler ${i} words in a long paragraph here and there, more words.\n\n`;
+    }
+    const lf = `- top <!--ins bchn-->Zed <!--/bchn-->alpha\n\n  beta word plan\n\n  - sub item\n\n  gamma note\n\n- next item\n\n${fill.trimEnd()}\n${LEDGER}`;
+    const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+    const nl = crlf ? '\r\n' : '\n';
+    const from = text.indexOf(' beta');
+    const to = text.indexOf('gamma ', from) + 6;
+    const runs: number[] = [];
+    for (let k = 0; k < 5; k++) {
+      const started = performance.now();
+      const { changes } = trackedEdits(
+        text,
+        [{ from, to, insert: nl + nl }],
+        context(ada, ['zcxq', 'zcxr']),
+      );
+      runs.push(performance.now() - started);
+      expect(changes.some((change) => change.insert.includes('<!--sub zcxq'))).toBe(true);
+    }
+    return runs.sort((a, b) => a - b)[2]!;
+  };
+  (cost ? it : it.skip)(
+    "the stretch's own replacement in 0.5 MB costs under 300 ms",
+    () => {
+      expect(timed(false)).toBeLessThan(300);
+    },
+    120_000,
+  );
+  (cost ? it.fails : it.skip)(
+    "the same in CRLF (#2553: a CRLF file's stretch is read whole)",
+    () => {
+      expect(timed(true)).toBeLessThan(300);
+    },
+    120_000,
+  );
+
   // A selection that ends right before the next item's marker leaves no text behind an
   // indentation: written as Ada's deletion, Bo's mark live, as before (the review of #2450).
   for (const crlf of [false, true]) {
