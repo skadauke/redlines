@@ -1073,7 +1073,14 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       };
     }
   }
-  if (head <= start && first) {
+  // An item whose text is only another person's markers (`- <!--del cq29 pw-->`, which the parse
+  // reads as an HTML block), with the caret after them and nothing of the item below: Return at the
+  // end of the item's text, the new item after the markers, which stay in the item they are in
+  // (#2539). With text of the item below them, as Delete at the text's start leaves it (#292), it is
+  // the start of that text.
+  const afterMarkers =
+    head >= block.text.to && holdsMarkersOnly(state, block) && lastInItem(state, block, item);
+  if (head <= start && first && !afterMarkers) {
     // An empty item above, the caret staying with the text. A task item keeps its own box: the
     // new item's goes in front of it.
     // With Track Changes on, the format takes no marker in front of the box: the empty item above
