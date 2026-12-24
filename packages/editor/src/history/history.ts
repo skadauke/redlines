@@ -1198,12 +1198,19 @@ function joinedAfter(event: HistEvent, state: EditorState, changes: ChangeSet): 
       for (const found of doc.slice(from, to).matchAll(/<!--ins ([a-z0-9]{4})-->/g))
         ids.add(found[1]!);
     });
+    const plain = after;
     ({ changes: joined, after } = joinParted(before, after, changes, notes, { person, ids }));
     // A part its text joined to the part before it (the plain way back of a letter typed between
-    // them) leaves no entry behind in the ledger.
-    const now = new Set(parse(after).marks.map((mark) => mark.id));
-    for (const mark of before.marks) {
-      if (!now.has(mark.id) && mark.kind === 'ins') notes[mark.id] ??= { entry: mark.entry };
+    // them) leaves no entry behind in the ledger: only a part the join took away, not a mark the
+    // way back itself takes (its ledger is the step's).
+    if (after !== plain) {
+      const had = new Set(parse(plain).marks.map((mark) => mark.id));
+      const now = new Set(parse(after).marks.map((mark) => mark.id));
+      for (const mark of before.marks) {
+        if (had.has(mark.id) && !now.has(mark.id) && mark.kind === 'ins') {
+          notes[mark.id] ??= { entry: mark.entry };
+        }
+      }
     }
   } catch {
     return changes;

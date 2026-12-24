@@ -156,3 +156,42 @@ describe('Bo’s insertion parted by Ada’s letter, after both take everything 
           expect(Object.keys(parse(end).ledger.marks)).toEqual(['k3x9']);
         });
 });
+
+// Undo of a tracked insertion in a file whose ledger Redlines didn't write (no header line), with
+// Bo's marks in it: the file comes back byte for byte, its ledger as it was (the review's keys,
+// round 3: the join after the way back wrote the ledger again on every Undo).
+describe('Undo of a tracked letter leaves a ledger it didn’t touch as it was', () => {
+  const start = [
+    'apples <!--ins k3x9-->new <!--/k3x9-->pears <!--del w2rf old -->plums',
+    '',
+    'Next.',
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  k3x9: {by: bo, at: 2026-11-01T10:00Z}',
+    '  w2rf: {by: bo, at: 2026-11-01T10:00Z}',
+    '-->',
+    '',
+  ].join('\n');
+  for (const eol of ['\n', '\r\n'])
+    for (const at of ['apples', 'pears', 'Next.'])
+      it(`in front of ${at}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+        const text = start.replaceAll('\n', eol);
+        const ed = window(text, 'ada', true, []);
+        const pos = ed.view.state.doc.toString().indexOf(at);
+        ed.view.dispatch({
+          changes: { from: pos, insert: 'X' },
+          selection: { anchor: pos + 1 },
+          userEvent: 'input.type',
+        });
+        parsed(ed);
+        expect(ed.getDoc()).not.toBe(text);
+        undoSayingWhy(ed.view);
+        parsed(ed);
+        expect(ed.getDoc()).toBe(text);
+      });
+});
