@@ -781,7 +781,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/blocks/joins.ts',
     'TAKES_IN',
     'alert',
-    "#2405, #2413: Backspace at an item's start or in a quote whose tracked write would take another person's mark or comment into the author's old text, and no replacement that leaves it outside reads alike: the editor asks to make it without tracking, which keeps every mark; it wrote the fold before. Also Backspace in front of a heading's `#` in a quote or an item (lang-markdown's key, `inFrontOfText`, #2451), which on the file's first line has no such replacement: the format writes only the heading's text, which reads otherwise, or the whole quote or list",
+    "#2405, #2413: Backspace at an item's start or in a quote whose tracked write would take another person's mark or comment into the author's old text, and no replacement that leaves it outside reads alike: the editor asks to make it without tracking, which keeps every mark; it wrote the fold before. Also Backspace in front of a heading's `#` in a quote or an item (lang-markdown's key, `inFrontOfText`, #2451) where no replacement leaves their mark outside; where their change is further down in the quote or item, the format writes the heading's line alone, from the line's start, and nothing is asked (#2496)",
   ],
   [
     'packages/format/src/table-widen.ts',
