@@ -1108,6 +1108,13 @@ function leaveNestedItem(view: EditorView): boolean {
   return true;
 }
 
+/** Whether the caret is on the open empty line Shift-Return left. */
+function onOpenLine(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -1121,6 +1128,11 @@ const returnKey = blockKey((view) => {
     // paragraph below the block (two steps: replacing the line break in one edit would leave the
     // split pending).
     if (!takeBackEmptyLine(view)) return true;
+    // After Shift-Return again on it (#2338), the line it was held on before is open again: every
+    // one is taken back, so that Return starts the item as after one Shift-Return.
+    for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
+      if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
+    }
     const again = planReturn(view.state);
     return again
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
@@ -1202,6 +1214,34 @@ const nothingAt = (state: EditorState): KeyEdit => ({
   userEvent: 'input.break.line',
 });
 
+/**
+ * Shift-Return on the empty line Shift-Return opened at a paragraph's end (#2338): one more hard
+ * break, a line of only a backslash where the empty line was, and the empty line under it. Kept in
+ * the record of Returns with the first: leaving the line with nothing typed takes them all back,
+ * since breaks at a paragraph's end read as none.
+ */
+function breakAgainOnLine(view: EditorView): boolean {
+  const { state } = view;
+  const open = openBlock(state);
+  const { head } = state.selection.main;
+  if (!open?.line || head < open.empty.from || head > open.empty.to) return false;
+  const line = state.doc.lineAt(head);
+  const lead = state.sliceDoc(line.from, head);
+  if (!/^[ \t>]*$/.test(lead)) return false;
+  const insert = `\\\n${lead}`;
+  return applyKeyEdit(view, {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length),
+    userEvent: 'input.break.line',
+    open: { at: head, assoc: 1, down: 1, line: true },
+    caretInOpen: true,
+    record: true,
+    // With Track Changes on, the line and its break are the author's own insertion already, which
+    // this line break goes into as it is (#2338).
+    plain: true,
+  });
+}
+
 const shiftReturnKey = blockKey((view) => {
   const { main } = view.state.selection;
   if (!main.empty) {
@@ -1240,6 +1280,7 @@ const shiftReturnKey = blockKey((view) => {
     return true;
   }
   if (leaveNestedItem(view)) return true;
+  if (breakAgainOnLine(view)) return true;
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
