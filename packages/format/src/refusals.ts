@@ -700,6 +700,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
   [
+    'packages/format/src/widen.ts',
+    'TAKES_IN',
+    'alert',
+    "#2445: an edit on a lazy line that looks like a block's start (`1.`, `#` four columns into an item, `2.` under a paragraph), where the line alone and its paragraph would each hold another person's pending mark in the replacement's old text: it folded the mark before; the editor asks to make it without tracking, which keeps every mark",
+  ],
+  [
     'packages/format/src/takes-in.ts',
     'TAKES_IN',
     'alert',
