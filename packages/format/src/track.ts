@@ -5001,8 +5001,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
     const inside = (p: number) => breaks.some((b) => b.start < p && p < b.end);
     let head = 0;
     while (head < old.length && head < typed.length && same(old[head], typed[head])) head++;
-    // Only a break that is typed again, not any white space.
-    if (!old.slice(0, head).includes('\n')) head = 0;
+    // Only a break that is typed again, not any white space; and not where what is typed after it
+    // starts with a line of only a hard break's backslash, which no change can start (#2478).
+    if (!old.slice(0, head).includes('\n') || /^\\\r?\n/.test(typed.slice(head))) head = 0;
     let start = from;
     for (let i = 0; i < head; i++) start = stepRight(text, markers, start);
     if (inside(start)) {
