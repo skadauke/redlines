@@ -1229,11 +1229,16 @@ function tryRung(
   // is a block of its own once the table is gone: no table's closer is then in its way)
   const tableLeft = rung.kind === 'table' && now.includes('|');
   if (html && (rung.prefix !== '' || tableLeft)) return giveUp('html');
-  const atomic =
+  // A closing fence that the edit makes text of (a letter typed left of its `>`, `x> ````): the last
+  // line is text then, which a closer on the line after it would go on, adding a line break to it.
+  // The closer ends that line instead, where it stands outside the code (#2293).
+  const fenceMadeText =
+    endsInFence(old) && !endsInFence(now) && /\S/.test(lastLineOf(now, rung.prefix));
+  let atomic =
     html ||
     rung.atomic ||
     rung.kind === 'table' ||
-    endsInFence(old) ||
+    (endsInFence(old) && !fenceMadeText) ||
     endsInFence(now) ||
     endsInBare(now) ||
     endsInDelimiter(now) ||
@@ -1289,6 +1294,10 @@ function tryRung(
     return withLedger(applyChanges(before, [{ from, to: end, insert: written }]), ledger);
   };
   let done = writeAs(tight);
+  if (fenceMadeText && !atomic && done && !parse(done).marks.some((mark) => mark.id === id)) {
+    atomic = true;
+    done = writeAs(tight);
+  }
   if (!done) return giveUp('ledger');
   // Text right after the blank line that the closer took goes on from the closer's line: the closer
   // stands before the blank line instead, which stays.

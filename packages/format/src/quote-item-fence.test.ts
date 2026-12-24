@@ -3,6 +3,7 @@
 // code. The scan reads the fence now, and a key in the code is written as in fenced code anywhere
 // else (format §3.5, §3.8): a replacement of the block, or the editor asks.
 
+import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { EditError } from './errors.ts';
 import { expectWidened } from './oracle.ts';
@@ -70,8 +71,13 @@ describe('#2293: a key in fenced code in a quote that starts a list item', () =>
               try {
                 changes = trackedEdits(text, [change], context(ada, ['m2bd', 'n8fx'])).changes;
               } catch (error) {
-                // The editor asks to make the edit without tracking.
+                // The editor asks to make the edit without tracking, in the words of code that
+                // starts a list item.
                 expect(error).toBeInstanceOf(EditError);
+                expect((error as EditError).code).toBe('inside-code');
+                expect((error as EditError).message).toBe(
+                  "A change in code that starts a list item can't be tracked.",
+                );
                 return;
               }
               const after = expectWidened(name, text, changes);
@@ -90,4 +96,120 @@ describe('#2293: a key in fenced code in a quote that starts a list item', () =>
       }
     }
   }
+});
+
+// The review of #2385: files that micromark and the scan read alike before, and the first fix read
+// otherwise. Each mark is read as a mark exactly where micromark reads its marker as text, and not
+// where micromark reads it as code. (Their marks have no entry in a ledger: the scan reads markers
+// all the same.)
+const READ_ALIKE: [string, string[]][] = [
+  ['- a\n- >    ~~~~ a b\n      > ~~~~~\n      > c<!--ins pbbb-->z<!--/pbbb-->\n   > ~~~~\n', []],
+  [
+    '> q\n - > ```\n      > ````\n      > ````\n  >\tc<!--ins pbbb-->z<!--/pbbb-->\n  > c<!--ins pbbc-->z<!--/pbbc-->\n\nAfter <!--ins pbbd-->z<!--/pbbd-->.\n',
+    ['pbbb', 'pbbc', 'pbbd'],
+  ],
+  [
+    'Para.\n* > ~~~ js\n      > c<!--ins pbbb-->z<!--/pbbb-->\n  >\tc<!--ins pbbc-->z<!--/pbbc-->\n\nAfter <!--ins pbbd-->z<!--/pbbd-->.\n',
+    ['pbbc', 'pbbd'],
+  ],
+  [
+    '> q\n-    > ~~~~ a b\n      > ~~~~\n    >   c<!--ins pbbb-->z<!--/pbbb-->\n\nAfter <!--ins pbbc-->z<!--/pbbc-->.\n',
+    ['pbbc'],
+  ],
+  [
+    'Para.\r\n- >\t````\r\n      > c<!--ins pbbb-->z<!--/pbbb-->\r\n  > > c<!--ins pbbc-->z<!--/pbbc-->\r\n  > ````\r\n  >c<!--ins pbbd-->z<!--/pbbd-->\r\n\r\nAfter <!--ins pbbf-->z<!--/pbbf-->.\r\n',
+    ['pbbc', 'pbbf'],
+  ],
+  [
+    '- a\n- >~~~ js\n    > ~~~~\n      > c<!--ins pbbb-->z<!--/pbbb-->\n   > c<!--ins pbbc-->z<!--/pbbc-->\n\nAfter <!--ins pbbd-->z<!--/pbbd-->.\n',
+    ['pbbc', 'pbbd'],
+  ],
+  [
+    'Para.\n+ > ```\n      > c<!--ins pbbb-->z<!--/pbbb-->\n    > ```\n     > c<!--ins pbbc-->z<!--/pbbc-->\n  >\n\nAfter <!--ins pbbd-->z<!--/pbbd-->.\n',
+    ['pbbd'],
+  ],
+  [
+    '- a\r\n10. > ~~~~ a b\r\n      > ~~~~\r\n  > \r\n      > c<!--ins pbbb-->z<!--/pbbb-->\r\n  >\tc<!--ins pbbc-->z<!--/pbbc-->\r\n\r\nAfter <!--ins pbbd-->z<!--/pbbd-->.\r\n',
+    ['pbbc', 'pbbd'],
+  ],
+  [
+    '> q\n- >````\n  >\tc<!--ins pbbb-->z<!--/pbbb-->\n\t> c<!--ins pbbc-->z<!--/pbbc-->\n      > c<!--ins pbbd-->z<!--/pbbd-->\n    >   c<!--ins pbbf-->z<!--/pbbf-->\n\nAfter <!--ins pbbg-->z<!--/pbbg-->.\n',
+    ['pbbf', 'pbbg'],
+  ],
+  [
+    '- a\n- >  ````\n      > c<!--ins pbbb-->z<!--/pbbb-->\n  >    c<!--ins pbbc-->z<!--/pbbc-->\n  > \n>   > c<!--ins pbbd-->z<!--/pbbd-->\n\nAfter <!--ins pbbf-->z<!--/pbbf-->.\n',
+    ['pbbc', 'pbbd', 'pbbf'],
+  ],
+  [
+    '- a\n\n- >```\n      > c<!--ins pbbb-->z<!--/pbbb-->\n\t> c<!--ins pbbc-->z<!--/pbbc-->\n  >\n\nAfter <!--ins pbbd-->z<!--/pbbd-->.\n',
+    ['pbbc', 'pbbd'],
+  ],
+  ['* > ~~~~ a b\r\n   > ~~~~\r\n    > ~~~~~\r\n> c<!--ins pbbb-->z<!--/pbbb-->\r\n', ['pbbb']],
+  [
+    '- a\n- >  ~~~~ a b\n     > c<!--ins pbbb-->z<!--/pbbb-->\n   > ~~~~\n      > c<!--ins pbbc-->z<!--/pbbc-->\n\nAfter <!--ins pbbd-->z<!--/pbbd-->.\n',
+    ['pbbd'],
+  ],
+  [
+    '- a\n\n* > ~~~~ a b\n      > c<!--ins pbbb-->z<!--/pbbb-->\n  >   c<!--ins pbbc-->z<!--/pbbc-->\n   > ~~~~\n\nAfter <!--ins pbbd-->z<!--/pbbd-->.\n',
+    ['pbbc', 'pbbd'],
+  ],
+  [
+    '> q\n-    > ~~~~ a b\n      > ~~~~\n      > ~~~~\n>c<!--ins pbbb-->z<!--/pbbb-->\n\nAfter <!--ins pbbc-->z<!--/pbbc-->.\n',
+    ['pbbb', 'pbbc'],
+  ],
+  [
+    'Para.\n- >    ~~~~ a b\n  >   ~~~~\n      > c<!--ins pbbb-->z<!--/pbbb-->\n\nAfter <!--ins pbbc-->z<!--/pbbc-->.\n',
+    ['pbbc'],
+  ],
+  [
+    'Para.\n- >~~~~ a b\n      > c<!--ins pbbb-->z<!--/pbbb-->\n  >\tc<!--ins pbbc-->z<!--/pbbc-->\n>c<!--ins pbbd-->z<!--/pbbd-->\n\nAfter <!--ins pbbf-->z<!--/pbbf-->.\n',
+    ['pbbc', 'pbbd', 'pbbf'],
+  ],
+  [
+    '> q\r\n- > ```\r\n      > c<!--ins pbbb-->z<!--/pbbb-->\r\n  >    c<!--ins pbbc-->z<!--/pbbc-->\r\n\tc<!--ins pbbd-->z<!--/pbbd-->\r\n\r\nAfter <!--ins pbbf-->z<!--/pbbf-->.\r\n',
+    ['pbbc', 'pbbd', 'pbbf'],
+  ],
+  [
+    '> q\n- >\t~~~ js\n  > \n      > ~~~\n  >   ~~~~\n>c<!--ins pbbb-->z<!--/pbbb-->\n\nAfter <!--ins pbbc-->z<!--/pbbc-->.\n',
+    ['pbbb', 'pbbc'],
+  ],
+];
+
+describe('#2385: a fence in a quote in a list item ends where CommonMark ends it', () => {
+  READ_ALIKE.forEach(([text, marks], index) => {
+    it(`row ${index + 1}: ${JSON.stringify(text.split(/\r?\n/).find((line) => /```|~~~/.test(line)))}`, () => {
+      const read = scan(text)
+        .markers.filter((marker) => marker.type === 'open')
+        .map((marker) => marker.id);
+      expect(read).toEqual(marks);
+      // The same as micromark reads it: a marker it reads as text is a mark, one in code is code.
+      const html = micromark(text, { allowDangerousHtml: true });
+      for (const id of new Set([...text.matchAll(/<!--ins ([a-z]{4})-->/g)].map((m) => m[1]))) {
+        expect(html.includes(`&lt;!--ins ${id}--&gt;`), id).toBe(!marks.includes(id!));
+      }
+    });
+  });
+
+  it('a letter left of the closing fence’s `>` makes that line text, and the closer ends it', () => {
+    for (const [body, prefix] of [
+      ['- > ```\n  > let a = 1;\n  > ```\n', '  '],
+      ['1. > ```\n   > let a = 1;\n   > ```\n\nAfter.\n', '   '],
+      ['- - > ```\n    > let a = 1;\n    > ```\n', '    '],
+      ['- > - ```\n  >   let a = 1;\n  >   ```\n', '  '],
+    ] as const) {
+      for (const eol of ['\n', '\r\n']) {
+        const text = file(body).replace(/\r?\n/g, eol);
+        const close = text.lastIndexOf('```');
+        const at = text.lastIndexOf('\n', close) + 1 + prefix.length;
+        const name = `${JSON.stringify(body)} ${JSON.stringify(eol)}`;
+        const { changes } = trackedEdits(
+          text,
+          [{ from: at, to: at, insert: 'x' }],
+          context(ada, ['m2bd']),
+        );
+        const after = expectWidened(name, text, changes);
+        expect(after, name).toMatch(/x> *```<!--\/m2bd-->/);
+      }
+    }
+  });
 });

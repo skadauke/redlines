@@ -147,11 +147,20 @@ CommonMark ends it: at a closing fence in the same container, indented at most t
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with
 fewer quote markers, blank or not, or a line with text to the left of its list item's content); or
-at the end of the file. A fence in a quote that starts a list item (`- > ````) is one too: its
-block's lines stand behind the item's indentation and the quote's `>`, and a line with text to the
-left of the item's content ends it with the quote. An ordered list item numbered other than 1 can't interrupt a paragraph, so
-after a line of text a fence after its number opens nothing. Readers take a fence indented four
-columns or more for one too, as they can't always tell which list item it is in.
+at the end of the file. A fence in a quote that starts a list item (`- > ````) ends the same way.
+Its block's lines stand behind the item's indentation and the quote's `>`, and a line with text
+to the left of the item's content ends it with the quote, as does a line whose `>` stands four
+columns or more past that content: that line is indented code in the item. The item's content
+starts one to four spaces after its marker; with five or more the line is indented code, and no
+quote. A fence opened on a later line of such a quote (`- > text`, then `  > ````) stands in the
+item too, and a fence in a quote at the left edge ends at a `>` four columns or more in. Lines
+right under such a block that stand four columns or more past the content of the quote or the item
+they are in are indented code, as no paragraph is open to take them. An ordered list item numbered
+other than 1 can't interrupt a paragraph, so after a line of text a fence after its number opens
+nothing. Readers take a fence indented four columns or more for one too, as they can't always tell
+which list item it is in. Three shapes of such a fence are not read yet, and a marker in their code
+is read as a marker (#2293): in a list item four columns or more in (`- a`, then `    - > ````),
+after a tab (`- a`, then `\t- > ````), and in a list item in a quote (`> - > ````).
 
 But every renderer shows a marker in indented code as code, so no edit puts one there: an edit that
 would write a marker into an indented code block, in a list item or a quote too, as CommonMark reads
@@ -3175,7 +3184,10 @@ Next paragraph.
   (§3.12) that holds the marker in its old text. Code that starts an item of a list (`- ```js`),
   and indented code in a list item or a quote, are written as the replacement of the block, with
   the container's prefix on each line, or, where the text the edit leaves no longer stands in the
-  item, of the item or the list that holds it (§3.12). With Track Changes off every key works in them as in any code. `pre` and `title` (and the
+  item, of the item or the list that holds it (§3.12). A key on the opening fence line of code in
+  a quote that starts a list item (`- > ````: its prefix, the run or the info string), where no such
+  replacement is written, is asked about, as on `- ```` (§3.13). With Track Changes off every key
+  works in them as in any code. `pre` and `title` (and the
   other raw-text elements) inside a quote or a list item are not read as raw text yet (#284): the
   scan finds raw text only where it starts at the left edge, so a change there is written as in
   any HTML block, and the promise that no marker goes inside them holds at the top level only. A `title` element is raw
