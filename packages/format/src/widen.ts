@@ -692,7 +692,13 @@ function lineOutOfContainer(
   const lineFrom = view.map.fromSource(rung.lineFrom);
   const from = view.map.fromSource(rung.from);
   const to = view.map.fromSource(rung.to);
-  if (!edits.some((edit) => edit.from < from)) return undefined;
+  // Only where the edits take marks off the line and type nothing in their place (Backspace), on a
+  // heading's line or a line in a quote: not a Tab, a list type, or an item's own first line, whose
+  // rungs the ladder has as before.
+  if (!edits.some((edit) => edit.from < from && edit.to > edit.from)) return undefined;
+  if (edits.some((edit) => edit.from < from && edit.insert !== '')) return undefined;
+  const heading = /^#{1,6}(?:[ \t]|$)/.test(text.slice(rung.from, rung.to));
+  if (!heading && !rung.prefix.includes('>')) return undefined;
   if (edits.some((edit) => edit.from < lineFrom || edit.to > to || /[\r\n]/.test(edit.insert))) {
     return undefined;
   }
@@ -700,11 +706,7 @@ function lineOutOfContainer(
   // next line is its mark alone: the edit leaves a blank line there, and the line's own replacement
   // the quote mark, so the item would be tight, and read otherwise. A heading reads alike either way.
   const quote = rung.prefix.lastIndexOf('>');
-  if (
-    quote >= 0 &&
-    /(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(rung.prefix.slice(0, quote)) &&
-    !/^#{1,6}(?:[ \t]|$)/.test(text.slice(rung.from, rung.to))
-  ) {
+  if (quote >= 0 && /(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(rung.prefix.slice(0, quote)) && !heading) {
     const mark = rung.prefix
       .slice(0, quote + 1)
       .replace(/[-*+]|\d{1,9}[.)]/g, (marker) => ' '.repeat(marker.length))
