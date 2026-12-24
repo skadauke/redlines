@@ -1,36 +1,151 @@
 // @vitest-environment happy-dom
 // Lines pasted into another person's pending item, with Track Changes on (#2024): Bo typed a bullet
-// below a paragraph, and Ada pastes two lines into it, the second indented as the item's text is.
-// Written as a split between them, the second line's indentation is the item's only while Bo's
-// item stands: rejecting his change makes it text. The breaks between the pasted lines are text
-// of Ada's insertion instead, as where both splits are her own (#1964), and every order of
-// decisions reads alike.
+// (below a paragraph, or after a Return in its middle or at its end), and Ada pastes two lines into
+// it, the second indented as the item's text is. Written as a split between them, the second line's
+// indentation is the item's only while Bo's change stands: rejecting it makes the indentation text.
+// The breaks between the pasted lines are text of Ada's insertion instead, as where both splits are
+// her own (#1964), and every order of decisions reads alike.
+//
+// Each row is played through the editor's paste, in LF and in CRLF, and holds: no refusal, Bo's
+// marks live and his, the file read alike in every order of decisions (`expectSound`), the newest
+// view the text the same paste makes with Track Changes off, and the suite's invariants. The issue's
+// own rows pin the file.
 import { describe, expect, it } from 'vitest';
+import { newestView, parse } from '@redlines/format';
+import { expectSound } from '../../../format/src/oracle.ts';
 import { checkInvariants, runScript } from './script.ts';
 
-const LEDGER =
-  '⏎⏎<!-- redlines⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  m2bd: {by: bo, at: 2026-11-01T10:00Z}⏎  n8fx: {by: bo, at: 2026-11-01T10:00Z}⏎-->';
+const LEDGER = (ids: readonly string[]) =>
+  `⏎⏎<!-- redlines⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎${ids.map((id) => `  ${id}: {by: bo, at: 2026-11-01T10:00Z}⏎`).join('')}-->`;
+
+interface Shape {
+  where: string;
+  doc: string;
+  /** Bo's marks in `doc`. */
+  bos: readonly string[];
+  /** The indentation of the item's text. */
+  indent: string;
+  /** The newest view of `doc`, where the same paste is played with Track Changes off. */
+  plain: string;
+}
+
+const SHAPES: Shape[] = [
+  {
+    where: 'his empty bullet under a paragraph',
+    doc: 'text<!--ins m2bd--><!--split n8fx-->⏎⏎- ‸<!--/m2bd-->',
+    plain: 'text⏎⏎- ‸',
+    bos: ['m2bd', 'n8fx'],
+    indent: '  ',
+  },
+  {
+    where: 'the end of his bullet’s text',
+    doc: 'text<!--ins m2bd--><!--split n8fx-->⏎⏎- ab‸<!--/m2bd-->',
+    plain: 'text⏎⏎- ab‸',
+    bos: ['m2bd', 'n8fx'],
+    indent: '  ',
+  },
+  {
+    where: 'the middle of his bullet’s text',
+    doc: 'text<!--ins m2bd--><!--split n8fx-->⏎⏎- a‸b<!--/m2bd-->',
+    plain: 'text⏎⏎- a‸b',
+    bos: ['m2bd', 'n8fx'],
+    indent: '  ',
+  },
+  {
+    where: 'his numbered item',
+    doc: 'text<!--ins m2bd--><!--split n8fx-->⏎⏎1. ‸<!--/m2bd-->',
+    plain: 'text⏎⏎1. ‸',
+    bos: ['m2bd', 'n8fx'],
+    indent: '   ',
+  },
+  {
+    where: 'his task',
+    doc: 'text<!--ins m2bd--><!--split n8fx-->⏎⏎- [ ] ‸<!--/m2bd-->',
+    plain: 'text⏎⏎- [ ] ‸',
+    bos: ['m2bd', 'n8fx'],
+    indent: '  ',
+  },
+  {
+    where: 'his nested bullet, after a Return in a nested item',
+    doc: '- one⏎  - a<!--split n8fx-->⏎  - ‸',
+    plain: '- one⏎  - a⏎  - ‸',
+    bos: ['n8fx'],
+    indent: '    ',
+  },
+  // As the editor writes a Return and `- ` typed in a paragraph: his split, the bullet after it.
+  {
+    where: 'his bullet after a Return in the middle of a paragraph',
+    doc: 'te<!--split n8fx-->⏎⏎- ‸xt',
+    plain: 'te⏎⏎- ‸xt',
+    bos: ['n8fx'],
+    indent: '  ',
+  },
+  {
+    where: 'his bullet after a Return at the end of a paragraph',
+    doc: 'text<!--split n8fx-->⏎⏎- ‸',
+    plain: 'text⏎⏎- ‸',
+    bos: ['n8fx'],
+    indent: '  ',
+  },
+];
+
+const PASTES = (indent: string) => [
+  `pqa⏎⏎${indent}pqb`,
+  `pqa⏎${indent}pqb`,
+  `pqa⏎⏎${indent} pqb`,
+  'pqa⏎⏎pqb',
+  'pqa⏎pqb',
+];
+
+/** The files the issue's rows write (format §3.12, #2024), the markers shortened. */
+const PINNED: Record<string, string> = {
+  'his empty bullet under a paragraph|pqa⏎⏎  pqb':
+    'text<ins><split>⏎⏎- </ins><ins>⏎  pqa⏎⏎  pqb</ins>',
+  'his empty bullet under a paragraph|pqa⏎  pqb':
+    'text<ins><split>⏎⏎- </ins><ins>⏎  pqa⏎  pqb</ins>',
+};
+
+const lf = (s: string) => s.replace(/\r\n/g, '\n');
 
 describe('lines pasted into Bo’s pending item (#2024)', () => {
-  for (const [where, doc] of [
-    ['empty', 'text<!--ins m2bd--><!--split n8fx-->⏎⏎- ‸<!--/m2bd-->'],
-    ['in its text', 'text<!--ins m2bd--><!--split n8fx-->⏎⏎- a‸b<!--/m2bd-->'],
-    ['at its end', 'text<!--ins m2bd--><!--split n8fx-->⏎⏎- ab‸<!--/m2bd-->'],
-    ['numbered', 'text<!--ins m2bd--><!--split n8fx-->⏎⏎1. ‸<!--/m2bd-->'],
-  ] as const) {
-    for (const paste of ['pqa⏎⏎  pqb', 'pqa⏎  pqb', 'pqa⏎⏎   pqb', 'pqa⏎⏎pqb', 'pqa⏎pqb']) {
-      it(`${where}: ${paste}`, () => {
-        const result = runScript({
-          name: `${where} ${paste}`,
-          doc: doc + LEDGER,
-          keys: [{ paste: paste.replaceAll('⏎', '\n') }],
-          tc: true,
-          expect: {},
+  for (const shape of SHAPES) {
+    for (const paste of PASTES(shape.indent)) {
+      for (const eol of ['lf', 'crlf'] as const) {
+        it(`${shape.where}: ${paste}, ${eol}`, () => {
+          const doc = shape.doc + LEDGER(shape.bos);
+          const play = (tc: boolean) =>
+            runScript({
+              name: `${shape.where} ${paste} ${eol}`,
+              doc: ((d: string) => (eol === 'crlf' ? d.replaceAll('⏎', '\r\n') : d))(
+                tc ? doc : shape.plain,
+              ),
+              keys: [{ paste: paste.replaceAll('⏎', '\n') }],
+              tc,
+              expect: {},
+            });
+          const result = play(true);
+          expect(result.refusals).toEqual([]);
+          const marks = parse(result.file).marks;
+          for (const id of shape.bos) {
+            expect(marks.find((mark) => mark.id === id)?.entry.by, `${id} live and Bo's`).toBe(
+              'bo',
+            );
+          }
+          expect(result.file.includes('-\\-'), 'no mark in a payload').toBe(false);
+          expectSound(`${shape.where}: ${paste}`, result.file);
+          // (Lines pasted flush, the second one at the margin: with Track Changes off the paste
+          // indents it into the item, and with it on it stays a paragraph after the list, #2191.)
+          if (!/⏎(?:⏎)?pqb/.test(paste)) {
+            const off = play(false);
+            expect(lf(newestView(result.file).text)).toBe(lf(newestView(off.file).text));
+          }
+          const pinned = PINNED[`${shape.where}|${paste}`];
+          if (pinned !== undefined) {
+            expect(lf(result.caret).replace('‸', '').replace(/⏎+$/, '')).toBe(pinned);
+          }
+          checkInvariants(result);
         });
-        expect(result.refusals).toEqual([]);
-        expect(result.file).toContain('pqb');
-        checkInvariants(result);
-      });
+      }
     }
   }
 });

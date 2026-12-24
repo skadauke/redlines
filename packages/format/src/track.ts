@@ -5670,7 +5670,7 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
     (own(depends.split) &&
       own(depends.other) &&
       (plan.created.includes(depends.split) || plan.created.includes(depends.other))) ||
-    (own(depends.split) && plan.created.includes(depends.split))
+    (own(depends.split) && plan.created.includes(depends.split) && !own(depends.other))
   ) {
     ownBreaksDepend.add(error);
   }

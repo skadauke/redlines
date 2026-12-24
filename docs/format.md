@@ -2744,11 +2744,13 @@ into a bullet typed just before below a paragraph (empty, or at the start, in th
 end of its text), the second indented as the item's text is, are that
 (`text<!--ins m2bd--><!--split p7qd-->⏎⏎- pqa⏎⏎  pqb<!--/m2bd-->`, #1964): written as splits, the
 second break takes the item's indentation only while the first is accepted. The same holds where
-the bullet is another person's, typed in their pending insertion, and the new split's line goes on
-under it: the split depends on their change, whose rejection takes the item away and makes the
-next line's indentation text, and the breaks between the pasted lines are text of the author's
-insertion (`text<!--ins m2bd--><!--split n8fx-->⏎⏎- <!--/m2bd--><!--ins p7qd-->⏎  pqa⏎⏎  pqb<!--/p7qd-->`,
-#2024). Where that write is no
+the bullet is another person's, typed in their pending insertion or after their split (a Return and
+`- ` typed in a paragraph, `te<!--split n8fx-->⏎⏎- xt`), and the new split's line goes on under it:
+the split depends on their change, whose rejection takes the item's marker away and makes the next
+line's indentation text, and the breaks between the pasted lines are text of the author's insertion
+(`text<!--ins m2bd--><!--split n8fx-->⏎⏎- <!--/m2bd--><!--ins p7qd-->⏎  pqa⏎⏎  pqb<!--/p7qd-->`,
+#2024). Only a split the edit makes, of the author's, that depends on another person's change is
+written so; one that depends on the author's own change was already (#1964). Where that write is no
 legal form either, or the file reads otherwise than its newest view (a paste whose last line is a
 rule or a setext underline, which the insertion's closer behind it makes text), the edit is widened
 as before (§3.12).

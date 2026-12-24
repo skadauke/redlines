@@ -423,6 +423,10 @@ function breakDependsOn(
       // Only the closer of a change that the item's marker is text of: rejecting it takes the
       // marker away. A change that starts behind the marker leaves the item where it is.
       if (change?.role === 'close') return change.id;
+      // Or another split whose break the item's line starts after (a bullet typed after a Return in
+      // a paragraph, `te<!--split n8fx-->⏎⏎- xt`): rejecting it takes the marker away as well.
+      const split = splitEndingAt(text, holder, markerAt);
+      if (split !== undefined && split !== id) return split;
     }
   }
   // The line the break reads its prefix from, and on the line after the break, whether it is
@@ -439,6 +443,32 @@ function breakDependsOn(
     if (read.joined) continue;
     const rest = text.slice(at, line) + read.before + read.rest + read.following;
     if (rest.slice(0, breakLength(linePrefix, rest)) !== now) return named;
+  }
+  return undefined;
+}
+
+/**
+ * The id of the split whose break ends on the line at `holder`, behind blank lines above it: the
+ * last marker of the line with text above them, where that is a split's.
+ */
+function splitEndingAt(
+  text: string,
+  holder: number,
+  markerAt: (position: number) => MarkerAt | undefined,
+): string | undefined {
+  let end = holder - 1;
+  while (end > 0) {
+    const start = lineStart(text, end - (text[end - 1] === '\r' ? 1 : 0));
+    if (
+      withoutMarkers(text.slice(start, end)).trim() !== '' ||
+      /<!--split /.test(text.slice(start, end))
+    ) {
+      const at = text.lastIndexOf('<!--split ', end);
+      if (at < start) return undefined;
+      const marker = markerAt(at);
+      return marker?.kind === 'split' && (marker.breakEnd ?? 0) >= holder ? marker.id : undefined;
+    }
+    end = start - 1;
   }
   return undefined;
 }
