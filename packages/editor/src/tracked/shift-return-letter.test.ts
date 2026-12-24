@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 // Shift-Return in the middle of a line, or at its end, then a letter, a run or a space: the text
 // after the caret goes down with its space in front, and what is typed goes where the caret is, in
-// front of that space (#2475's review, as #2534 in a quote). The bytes are the Epic's before #2475,
-// pinned in `shift-return-letter.json`, LF and CRLF, Track Changes off and on, with Bo's insertion or
-// deletion on the next line.
+// front of that space (#2475's review, as #2534 in a quote; #2559 in a quote). The bytes are pinned in
+// `shift-return-letter.json`, LF and CRLF, Track Changes off and on, with Bo's insertion or deletion
+// on the next line: the Epic's, but in a quote and a quoted item mid-line, where the Epic wrote the
+// letter past the carried space and these are the paragraph's form.
 
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { runScript, type Step } from '../blocks/script.ts';
 
@@ -27,7 +29,7 @@ const KEYS: [string, Step[]][] = [
   ['a space', [{ type: ' ' }]],
 ];
 
-const FILE = new URL('./shift-return-letter.json', import.meta.url);
+const FILE = fileURLToPath(import.meta.url).replace(/\.test\.ts$/, '.json');
 const pinned: Record<string, string> = process.env.SHIFT_RETURN_DUMP
   ? {}
   : (JSON.parse(readFileSync(FILE, 'utf8')) as Record<string, string>);

@@ -466,7 +466,12 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   const blankLine = !/\S/.test(line.text.slice(marks.length));
   // A paragraph's line may start with spaces after the marks, which the view hides too: its text
   // starts past them.
-  const spaces = /^[ \t]*/.exec(line.text.slice(marks.length))![0].length;
+  // But on a line that a hard break ends the line above of, the spaces are text that Shift-Return
+  // carried down with the rest of the line, not indentation: the text starts right after the marks
+  // (#2559, as #2534 has it after an item's marker).
+  const carried =
+    !blankLine && line.number > 1 && HARD_BREAK_END.test(start.doc.line(line.number - 1).text);
+  const spaces = carried ? 0 : /^[ \t]*/.exec(line.text.slice(marks.length))![0].length;
   const text = line.from + (item ? lead.length : marks.length + (blankLine ? 0 : spaces));
   // In front of the marks, or in front of an item's marker (`> ‸- item`). On a blank line between
   // two lines of the quote's text, which the caret steps over whole so that a click lands at either
@@ -613,7 +618,7 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
 
 /** The end of a line that ends in a hard break (`\`, two spaces, or a pending line break), with
  * any closers after it. */
-const HARD_BREAK_END = /(?:\\|  |<!--split [a-z0-9]+-->)(?:<!--\/[a-z0-9]+-->)*$/;
+const HARD_BREAK_END = /(?:\\| {2}|<!--split [a-z0-9]+-->)(?:<!--\/[a-z0-9]+-->)*$/;
 
 /** Where the text of `line` starts when it is a paragraph's line after its first, past its quote
  * marks and its indentation, which are no syntax of its own; null on any other line. */
