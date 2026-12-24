@@ -147,6 +147,12 @@ const MENU_OF = new Map<string, string>([
 const menuName = (menu: EditorCommand['menu']): string | null =>
   menu ? menu.charAt(0).toUpperCase() + menu.slice(1) : null;
 
+/**
+ * A line's name: the menu bar's name for it, less a final "…" (#2358). The bar's "…" says a
+ * window or a question comes next; a line of the palette runs at once from its name, as a button.
+ */
+export const paletteName = (title: string): string => title.replace(/…$/, '');
+
 const titleOf = (command: EditorCommand, state: EditorState): string =>
   typeof command.title === 'function' ? command.title(state) : command.title;
 
@@ -161,7 +167,7 @@ export function entriesOf(
     // The toolbar's own commands aren't for the palette that is in it.
     if (command.id === 'toolbar.show') return [];
     if (disabledReasonOf(command, state) !== undefined) return [];
-    const title = titleOf(command, state).replace(/…$/, '');
+    const title = paletteName(titleOf(command, state));
     const name = title;
     const menu = MENU_WORD.get(command.id);
     const block = BLOCKS[command.id] ?? null;
@@ -190,7 +196,7 @@ export function entriesOf(
     .filter((each) => each.available?.() !== false)
     .map((each): Entry => ({
       id: each.id,
-      name: each.title,
+      name: paletteName(each.title),
       where: each.menu ?? null,
       icon: 'command',
       keys: each.keys ?? null,
