@@ -371,6 +371,21 @@ The window, on the desktop:
   does). A document with no file is no step: Back from it goes to the file it took the place of.
   The keys are not ⌥⌘← and ⌥⌘→, which are a table's Insert Column Left and Right, nor a browser's
   ⌘[ and ⌘], which are Outdent and Indent.
+- **Select by steps.** ⌘A widens the selection a step at a time, from the caret or the selection
+  there is (#2354, `packages/editor/src/select-steps.ts`). Each press takes the smallest thing in
+  the document's structure that holds more than the selection: a heading's, a task's (without its
+  box), a callout's (without its `[!NOTE]` line) or a code block's text,
+  the paragraph, the list item, the item it is nested in, the list, the quote, the code block, the
+  section under a heading, the larger section, and last the whole document. In a table the table's
+  steps come first, as before (the cell's text, then the table), and the steps go on outward: the
+  third press, which was the whole document, is now the section the table is in, when there is one. A
+  step's edges never cut a change: they move outward past its markers, so a step selects whole
+  changes, as a drag over them does, and typing over it with Track Changes on writes what typing
+  over the same selection made by hand writes. ⇧⌘A selects the whole document at once. Edit ›
+  Select More (⌘A) and Select All (⇧⌘A) are the app's own items, and both are in the command
+  palette; in a text field (a comment box, a reply box, the find bar, a field of Preferences)
+  either selects the field's text and keeps the focus there. In a
+  Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
 - **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
   its pictures along, §5.10), Reveal in Finder, Close,
@@ -1751,7 +1766,8 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   selects there as it does with no cells selected (#1885). A click on a row's, a column's or the
   table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
-  nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
+  nothing. ⌘A is the cell's text, then the whole table, then the steps outward from the table (the
+  section it is in, the larger sections), then the document (#2354). Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ on whole rows, whole
   columns or the whole table delete them, as a selected picture goes (#1877): by the operation that
   Delete Row, Delete Column and Delete Table run, a tracked deletion with Track Changes on (format
@@ -1976,13 +1992,14 @@ can come with one key where each acts in its own place (⌘L aligns a table's co
 picture), until the person gives one of them another. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
 cancels and ⌫ clears. A key that is another command's asks "⌘I is Italic's" with Replace (which
 leaves the other with no key) or Cancel; a key macOS keeps (⌘Q, ⌘H, ⌘M, ⌘W, ⌘Space, ⌥⌘H, ⌃⌘F, ⌘Tab,
-⌃↑, ⌃↓) and Cut, Copy, Paste and Select All are refused, with the reason in the row. Quit, Undo and
+⌃↑, ⌃↓) and Cut, Copy, Paste, Select More (⌘A) and Select All (⇧⌘A) are refused, with the reason in the row. Quit, Undo and
 Redo keep their keys. The pane has its own Filter (typing in it goes there, not to the window's
 filter) and Reset All. The commands' keymap comes before every other keymap of the editor, so a
 key the person chose beats a binding of the editor's or a plugin's own.
 
 | Action                         | macOS                                                                                         | Windows and Linux         |
 | ------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------- |
+| Select by steps; select all    | ⌘A (each press a step out, the last the whole document); ⇧⌘A (the whole document at once)     | Ctrl+A; Shift+Ctrl+A      |
 | New paragraph, line break      | Return and ⇧Return                                                                            | Enter and Shift+Enter     |
 | Track Changes on or off        | ⌘⇧E                                                                                           | Ctrl+Shift+E              |
 | New comment                    | ⌘⌥M                                                                                           | Ctrl+Alt+M                |
@@ -2013,7 +2030,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | In a table: delete row, move row up, down | ⌥⌘⌫ (also ⇧⌘K), ⌥↑ and ⌥↓                                                            | Ctrl+Alt+Backspace, Alt+Up and Down |
 | Move a paragraph, list item or block up, down | ⌥↑ and ⌥↓ (the blocks a selection covers move together; tracked, it is one change that is accepted or rejected whole, format §3.14) | Alt+Up and Down |
 | In a table: insert column left, right; delete column | ⌥⌘← and ⌥⌘→; ⌃⌘⌫                                                                 | Ctrl+Alt+Left and Right; Ctrl+Win+Backspace |
-| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
+| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, outward), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
 | In a table: clear cells; delete rows, columns, the table | ⌫ or ⌦ on selected cells; on whole rows, whole columns or the whole table, which go                  | Backspace or Delete       |
 | Indent, outdent                | ⌘] and ⌘[                                                                                     | Ctrl+] and Ctrl+[         |
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
@@ -2134,10 +2151,19 @@ Export as PDF are built.
   typed with Track Changes on, then a paste); at a line break inside an item's text the break
   becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
   an item the items follow it. What follows the list in the paste (the sentence after the
-  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
-  of their own (in its quote, where the list is in one), so that no marker of the paste is
-  written into an item's text and the list stays as tight as it was: under the last pasted item it
-  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  bullets, a heading, code, more lists after those) goes right after the last pasted item, as
+  blocks of their own outside the list (in its quote, where the list is in one), and the items that
+  were below the caret go on after it as a list (#2342, the owner's decision on #1876): the pasted
+  block stays together, no marker of the paste is written into an item's text, and both lists stay
+  as tight as the list was (inside the last pasted item it would give every item of the list
+  paragraph spacing). Pasted into a nested item, it goes after the item of the outermost list that
+  holds the items, so that no line below has to move. A numbered list below it goes on from the
+  last pasted number. The same with Track Changes on: the items and what followed them are one
+  insertion where that is written as it is; where it isn't, what followed is tried right after the
+  last pasted item and right after its text, and where neither has a fine form the list's
+  replacement is written, the caret after the last pasted item. A place inside another person's
+  change is never taken, with Track Changes on or off, and where the replacement would write their
+  change again, what followed goes after the whole list instead, as before (#2395). In a tight list a pasted item's blank line
   goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
   tight. One Undo takes back the items and what followed them. With Track Changes on, where the
   items can't be written as one insertion (an item that holds code, anywhere but at the end of an
