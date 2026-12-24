@@ -1020,6 +1020,13 @@ function doneTaskAbove(
 }
 
 /** Return in a paragraph of a list item. */
+/** Whether `item` is the first of its list right under a line of text, which it interrupts (walk
+ * seed 54): a line of text above it, not blank, of a container no deeper than the list. */
+function underText(state: EditorState, item: Item, depth: number): boolean {
+  const above = item.node.prevSibling ? null : lineAbove(state, item.line);
+  return !!above && !BLANK.test(above.text) && itemDepth(state, above) < depth;
+}
+
 function returnInItem(state: EditorState, block: Block, head: number): KeyEdit | null {
   const items = itemsAround(state, block);
   const item = items[0];
@@ -1081,7 +1088,23 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       };
     }
   }
-  if (head <= start && first) {
+  // An item whose text is only markers (`- <!--del cq29 pw-->`, which the parse reads as an HTML
+  // block), with Track Changes off, the caret after them and nothing of the item below: Return at
+  // the end of the item's text, the new item after the markers, which stay in the item they are in
+  // (#2539). With text of the item below them, as Delete at the text's start leaves it (#292), it is
+  // the start of that text. With Track Changes on the format writes the split after them already,
+  // and the start's path keeps a task's own writes (#2551's review). Not for a list's first item
+  // right under a line of text, nor an item with a list under it, which keep the start's path: the
+  // new item after the markers is not what reaches the file there (#2551's review).
+  const afterMarkers =
+    head >= block.text.to &&
+    !state.field(trackingField, false) &&
+    holdsMarkersOnly(state, block) &&
+    lastInItem(state, block, item) &&
+    !item.node.getChild('BulletList') &&
+    !item.node.getChild('OrderedList') &&
+    !underText(state, item, items.length);
+  if (head <= start && first && !afterMarkers) {
     // An empty item above, the caret staying with the text. A task item keeps its own box: the
     // new item's goes in front of it.
     // With Track Changes on, the format takes no marker in front of the box: the empty item above
