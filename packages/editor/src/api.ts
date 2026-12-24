@@ -6,7 +6,15 @@ import type { Language, LanguageDescription } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { DecisionOutcome } from './tracked/decided.ts';
-import type { Handle, MarkRange, Parsed, Range, Twin, TwinKind } from '@redlines/format';
+import type {
+  GridFitting,
+  Handle,
+  MarkRange,
+  Parsed,
+  Range,
+  Twin,
+  TwinKind,
+} from '@redlines/format';
 
 /**
  * How the document is shown (design §5.3): Clean, Redlines or Plain, and Redlines in one of its two
@@ -415,6 +423,15 @@ export interface EditorOptions {
    * embed) never holds it, and it is called only when a document has a formula. Default: none, and
    * a formula shows its source.
    */
+  /**
+   * Loads the fitting of edits to grid tables, the Quarto plugin's part of them
+   * (`import('@redlines/format/grid-fit').then((m) => m.gridFitting)`, #2237), which puts what is
+   * typed in a table of a `.qmd` or `.Rmd` file into its cell. It is the host's to import, so that
+   * a page that doesn't (the website's embed) never holds it, and it is called once, the first time
+   * a pandoc document is opened (`prepare`). Default: none, and an edit in a grid table is written
+   * as it is where the table keeps its cells, and refused otherwise (format §9.7).
+   */
+  gridTables?: () => Promise<GridFitting>;
   math?: () => Promise<{
     renderToString(
       tex: string,
@@ -626,6 +643,13 @@ export interface Editor {
    * document is read again as that kind, and its text stays as it is.
    */
   setKind(kind: DocumentKind, dialect?: MarkdownDialect): void;
+  /**
+   * Loads what a document of `dialect` needs before it is edited: for pandoc's, the fitting of
+   * grid tables (`gridTables`). A host awaits it before it shows a `.qmd` or `.Rmd` file, so that
+   * no key reaches a grid table before the fitting has come; `setDoc` and `setKind` start it too.
+   * Resolves at once where there is nothing to load or it has come, and never rejects.
+   */
+  prepare(dialect: MarkdownDialect): Promise<void>;
   /**
    * Brings in a new version of the same file, such as one an agent changed on disk. Only the
    * lines that differ are replaced, each trimmed to the characters that differ, so the selection

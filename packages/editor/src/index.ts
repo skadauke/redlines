@@ -123,6 +123,7 @@ import { parseAhead } from './blocks/parse-ahead.ts';
 import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
+import { prepareDialect } from './grid-tables.ts';
 import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
@@ -446,6 +447,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const readOnlyCompartment = new Compartment();
   let dialect: MarkdownDialect = options.dialect ?? 'gfm';
   let kind: DocumentKind = options.kind ?? 'markdown';
+  void prepareDialect(dialect, options.gridTables);
   let author = options.author;
   /** Who decided which marks, for "Ada accepted this a moment ago" (tracked/decided.ts). */
   const decided = new DecidedLog();
@@ -952,10 +954,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     view,
     commands,
     getDoc: () => fileText(view.state),
+    prepare: (next) => prepareDialect(next, options.gridTables),
     setKind: (next, nextDialect = 'gfm') => {
       if (next === kind && nextDialect === dialect) return;
       kind = next;
       dialect = nextDialect;
+      void prepareDialect(dialect, options.gridTables);
       view.dispatch({
         effects: [
           plainOnlyCompartment.reconfigure(plainOnlyFacet.of(kind === 'plain-only')),
@@ -967,6 +971,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     setDoc: (doc, next, nextDialect) => {
       kind = next ?? 'markdown';
       dialect = nextDialect ?? 'gfm';
+      void prepareDialect(dialect, options.gridTables);
       view.setState(stateFor(loadFile(doc, plain())));
       trackingChosen = null;
       shownLook = lookOf(view.state);

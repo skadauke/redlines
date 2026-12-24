@@ -16,7 +16,6 @@ import { applyChanges } from './changes.ts';
 import { isPandoc } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
 import { EditError } from './errors.ts';
-import { gridFitting } from './grid-fit.ts';
 import {
   CLOSERS,
   GRID_BREAK,
@@ -73,17 +72,19 @@ export interface GridFitting {
   caret(before: string, edit: TextChange, after: string): number | undefined;
 }
 
-// Registered by default until the Quarto plugin registers it (#2237): nothing changes yet.
-let fitting: GridFitting | null = gridFitting;
+// Empty until a host registers it (#2237): the code of the fitting is `grid-fit.ts`, which the
+// library never imports, so that a page that never opens a `.qmd` or `.Rmd` file never holds it.
+// The command line registers it at startup, the app's editor when a pandoc file opens.
+let fitting: GridFitting | null = null;
 
 /**
- * Registers the fitting of edits to grid tables, or with `null` takes it away, and gives back the
- * one it replaced. Without one, an edit in a table is written as it is where the table keeps its
- * cells (with Track Changes on, a replacement of the whole table), and refused otherwise.
+ * Registers the fitting of edits to grid tables (`gridFitting` of `@redlines/format/grid-fit`), or
+ * with `null` takes it away, and gives back the one it replaced. Without one, an edit in a table is
+ * written as it is where the table keeps its cells (with Track Changes on, a replacement of the
+ * whole table), and refused otherwise.
  *
- * The slot is one for every editor in the process: a plugin that gives back the fitting it
- * replaced when it is put away empties it for an editor still open with it. Step 3 of #2237
- * registers it once for the page, or counts who registered it.
+ * The slot is one for every editor in the process, so a host registers it once and never takes it
+ * away: the editor does so the first time a pandoc file opens (`gridTables` in its options).
  */
 export function useGridTables(next: GridFitting | null): GridFitting | null {
   const was = fitting;

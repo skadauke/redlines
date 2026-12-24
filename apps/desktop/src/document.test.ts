@@ -1404,6 +1404,31 @@ describe('DocumentController', () => {
     expect(editor.dialects).toEqual(['pandoc', 'pandoc', 'gfm']);
   });
 
+  it('shows a .qmd only once what its dialect needs has come (#2237)', async () => {
+    const { editor, controller } = setup({ '/a/talk.qmd': '# Talk\n', '/a/notes.md': '# N\n' });
+    let come: () => void = () => {};
+    const asked: string[] = [];
+    const prepare = vi.fn((dialect: string) => {
+      asked.push(dialect);
+      return new Promise<void>((done) => (come = done));
+    });
+    Object.assign(editor, { prepare });
+    const opening = controller.open('/a/talk.qmd');
+    await settle();
+    expect(asked, 'asked while the file is read').toEqual(['pandoc']);
+    expect(editor.dialects, 'not shown yet').toEqual([]);
+    come();
+    await opening;
+    expect(editor.dialects).toEqual(['pandoc']);
+    prepare.mockImplementation((dialect: string) => {
+      asked.push(dialect);
+      return Promise.resolve();
+    });
+    await controller.open('/a/notes.md');
+    expect(asked).toEqual(['pandoc', 'gfm']);
+    expect(editor.dialects).toEqual(['pandoc', 'gfm']);
+  });
+
   it('opens no file that isn’t a document, and asks nothing of the one open', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { host, editor, controller, state } = setup({
