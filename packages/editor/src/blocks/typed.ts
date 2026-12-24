@@ -391,12 +391,15 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   });
   const [typed] = inserted;
   if (!single || !typed || /\n/.test(typed)) return tr;
-  // A `>` or white space typed there is the line's syntax, not its text, and so is a lone `-`, `*` or
-  // `+`, an item in waiting: it is written where it is typed, as before.
-  if (/^(?:[>\s]+|[-*+])$/.test(typed)) return tr;
+  // A `>` or white space typed there is the line's syntax, not its text, and so is a lone `-`, `*`,
+  // `+` or `#`, an item or a heading in waiting: it is written where it is typed, as before.
+  if (/^(?:[>\s]+|[-*+#])$/.test(typed)) return tr;
   const line = start.doc.lineAt(main.head);
   const marks = /^(?: {0,3}>[ \t]?)+/.exec(line.text)?.[0];
   if (!marks) return tr;
+  // A callout's title line (`> [!NOTE]`): its marker is the callout's syntax, and a letter in front
+  // of it would end the callout. Written as typed.
+  if (/^\[!/.test(line.text.slice(marks.length).trimStart())) return tr;
   // Where the line's text starts: past an item's marker and the spaces around it, which the view
   // draws apart from the text; on a line of text alone, right after the marks, as typing there
   // writes it.

@@ -2709,8 +2709,8 @@ syntax Markdown needs, and never shows them.
   line itself it would join the blocks around it. Inside another person's pending change that
   spans the blocks around the blank line, the paragraph is written after the change's closer where
   that ends its paragraph, and otherwise the key writes as before, never parting their change in
-  two. A `>`, a space, or a lone `-`, `*` or `+` typed there is the line's syntax and is written
-  where it is typed. Blank
+  two. A `>`, a space, or a lone `-`, `*`, `+` or `#` typed there is the line's syntax and is
+  written where it is typed, and so is a letter in front of a callout's title (`> [!NOTE]`). Blank
   lines of a quote at the very start of the file, and blank lines right after an empty item, are
   left as they are; so is a letter composed with a dead key (⌥E E).
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to

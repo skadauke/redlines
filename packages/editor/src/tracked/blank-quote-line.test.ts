@@ -317,8 +317,17 @@ describe('a letter on a blank quote line, round 2 of the review of #2429', () =>
     expect(bodyOf(back), text).toBe(bodyOf(doc));
   }
 
+  it('in front of a callout’s title, the letter is written as typed: the callout stays', () => {
+    const doc = '> [!NOTE] Title\n> one';
+    for (const col of [0, 1]) {
+      const editor = load(doc, false);
+      typeAt(editor, col, 'x');
+      expect(editor.view.state.doc.toString()).toBe(doc.slice(0, col) + 'x' + doc.slice(col));
+    }
+  });
+
   const FMT = '> <!--fmt bdf5 +bold-->**one**<!--/bdf5-->\n>\n> two' + ledgerOf('bdf5');
-  for (const typed of ['x', '7', '#'])
+  for (const typed of ['x', '7'])
     for (const col of [0, 1])
       it(`Bo’s format change on the line above, \`${typed}\` at column ${col}: his mark stays his`, () => {
         const editor = load(FMT, true);
@@ -345,7 +354,7 @@ describe('a letter on a blank quote line, round 2 of the review of #2429', () =>
       '> one<!--del bdf6 \\n>\\n> more-->\n>\n> two' + ledgerOf('bdf6'),
     ],
   ] as const)
-    for (const typed of ['*', '-', '+'])
+    for (const typed of ['*', '-', '+', '#'])
       it(`a lone \`${typed}\` at the end of the blank line after ${name} is written as typed, and keeps his mark`, () => {
         const editor = load(doc, true);
         typeAt(editor, editor.view.state.doc.line(2).from + 1, typed);
