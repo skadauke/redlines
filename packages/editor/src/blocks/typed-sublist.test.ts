@@ -230,7 +230,7 @@ describe('a list type changes its own level only (#2339)', () => {
         on: {
           caret: '- <!--cmt cq29-->pw<!--/cq29-->⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw⏎- d',
           refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+            "Some items of this list keep their type beside Bo's comment: change them with Track Changes off.",
         },
       },
       {
@@ -244,7 +244,7 @@ describe('a list type changes its own level only (#2339)', () => {
         on: {
           caret: '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw⏎    - kw <ins>bo</ins>⏎- d',
           refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+            "Some items of this list keep their type beside another person's pending change: accept or reject it, then change them.",
         },
       },
       {
@@ -342,8 +342,29 @@ describe('a list type changes its own level only (#2339)', () => {
           caret:
             '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw <ins>bo</ins>⏎  1. <fmt was=ul>⏎     tw</fmt>⏎- d',
           refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+            "Some items of this list keep their type beside another person's pending change: accept or reject it, then change them.",
         },
+      },
+      {
+        // More than six items: written as one replacement of the level, as a selection over them
+        // is; item by item the format checks up to six (#2378's second review).
+        name: 'a level of eight items',
+        doc: '- l‸a⏎- lb⏎- lc⏎- ld⏎- le⏎- lf⏎- lg⏎- lh',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. l‸a⏎1. lb⏎1. lc⏎1. ld⏎1. le⏎1. lf⏎1. lg⏎1. lh' },
+        on: {
+          caret:
+            '<sub - la⏎- lb⏎- lc⏎- ld⏎- le⏎- lf⏎- lg⏎- lh>⏎1. l‸a⏎1. lb⏎1. lc⏎1. ld⏎1. le⏎1. lf⏎1. lg⏎1. lh</sub>',
+        },
+      },
+      {
+        // No mark of anyone else's (#2378's second review): the caret's item changes alone, as at
+        // the Epic (#2370), and nothing is said of another person's change.
+        name: 'a bulleted sublist of a numbered item, no one else’s mark',
+        doc: '1. pw⏎   - c‸w⏎   - sw⏎2. e',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. pw⏎   1. c‸w⏎   - sw⏎2. e' },
+        on: { caret: '1. pw⏎   1. <fmt was=ul>⏎      c‸w</fmt>⏎   - sw⏎2. e' },
       },
     ]),
   );

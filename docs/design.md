@@ -2559,13 +2559,19 @@ syntax Markdown needs, and never shows them.
 - **A list's type changes for its level.** Bulleted List, Numbered List and Task List from the
   Paragraph menu, the palette or the keys, with the caret in an item, change every item of that
   item's level of its list, task items too: not the items of the list it is nested in, and not the
-  sublists under its items (#2339). Where the format can't write the whole level (#2370), the item
-  the caret is in changes alone, as before. Where another person's mark is in the level, the parent
-  or a sublist, every item whose marker can change with their marks kept as they are changes, as
-  one group, and the items that can't (an item that holds their pending change, or whose sublist
-  does, which its new marker would move) keep their type, and the notice says so. With the caret in
-  such an item, the others change, and the editor asks about the caret's item alone, to make it
-  without tracking; where that can't be made either, it says why.
+  sublists under its items (#2339). With Track Changes on, a level of up to six items is written
+  item by item, each item's marker a change of its own; a longer level is written as one
+  replacement of its items, as a selection over them is, since the format checks the changes it
+  adds to one list item by item for up to six items. Where the format can't write the whole level
+  (#2370), the item the caret is in changes alone, as before, and nothing is said. Where another
+  person's mark is in the level or the item that holds it, the caret's item changes with every item
+  whose lines hold no mark of theirs, as one group, where the format writes them so, and else
+  alone; the items left keep their type, and the notice says whose pending change, comment or
+  highlight they keep it beside. With the caret's item in their mark's way, the editor asks about it
+  first, saying that the other items keep their type, and writes nothing before the answer: Make
+  Edit makes it without tracking, Cancel leaves the level as it was; where it can't be made either,
+  it says why. The format is asked a few times for this, never once an item (#2378's second
+  review).
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or

@@ -3,7 +3,6 @@
 // and made without tracking on Make Edit (#1601, format §2.6 "Track Changes off").
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '@redlines/editor';
-import { TAKES_IN } from '@redlines/format';
 import { createFormatting } from './index.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -35,6 +34,7 @@ function mount(
   const parent = document.createElement('div');
   document.body.append(parent);
   const asked: string[] = [];
+  const details: (string | undefined)[] = [];
   const refused: string[] = [];
   const editor = createEditor(parent, {
     doc,
@@ -45,6 +45,7 @@ function mount(
           askUntracked: {
             ask: (_reason, words) => {
               asked.push(words.title);
+              details.push(words.detail);
               return Promise.resolve(answers.shift() ?? 'cancel');
             },
             skip: () => false,
@@ -56,7 +57,7 @@ function mount(
   open.push({ editor, remove });
   const at = doc.indexOf(word);
   editor.view.dispatch({ selection: { anchor: at, head: at + word.length } });
-  return { editor, asked, refused };
+  return { editor, asked, details, refused };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -184,18 +185,19 @@ const CLEAN_ROWS: [body: string, word: string, command: string, changed: number]
     1,
   ],
 ];
-const BO_ROWS: [body: string, word: string, command: string, made: string, kept: string][] = [
+const BO_ROWS: [body: string, word: string, command: string, made: string][] = [
   [
     '- wick <!--ins k3x9-->oil<!--/k3x9-->\n- glass brass\n- flame soot',
     'wick',
     'block.ol',
-    '1. wick <!--ins k3x9-->oil<!--/k3x9-->\n1. <!--fmt ',
-    '- wick <!--ins k3x9-->oil<!--/k3x9-->\n1. <!--fmt ',
+    '1. wick <!--ins k3x9-->oil<!--/k3x9-->\n- glass brass\n- flame soot',
   ],
 ];
 
 const LEFT =
-  "Some items of this list keep their type beside another person's change: accept or reject it, then change them.";
+  "Some items of this list keep their type beside Bo Chen's pending change: accept or reject it, then change them.";
+const ONLY_THIS =
+  'Only this item changes: the other items of this list keep their type. Without tracking, the edit leaves no change to accept or reject.';
 
 describe('a list type where Bo’s insertion is in the level (#2339, #2378)', () => {
   for (const [body, word, command, changed] of CLEAN_ROWS) {
@@ -212,43 +214,88 @@ describe('a list type where Bo’s insertion is in the level (#2339, #2378)', ()
     });
   }
 
-  for (const [body, word, command, made, kept] of BO_ROWS) {
-    it(`${JSON.stringify(body)}, caret in Bo’s item: the others tracked, his asked, made untracked on Make Edit`, async () => {
-      const { editor, asked } = mount(`${body}${LEDGER}`, true, ['make'], true, word);
+  // Asked first, and nothing written before the answer: the question says that the other items
+  // keep their type, Make Edit changes his item alone, and Cancel leaves the level as it was
+  // (#2378's second review).
+  for (const [body, word, command, made] of BO_ROWS) {
+    it(`${JSON.stringify(body)}, caret in Bo’s item: asked first, made untracked alone on Make Edit`, async () => {
+      const { editor, asked, details } = mount(`${body}${LEDGER}`, true, ['make'], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
       expect(asked).toHaveLength(1);
+      expect(details).toEqual([ONLY_THIS]);
       const doc = editor.getDoc();
       expect(doc.startsWith(made)).toBe(true);
       expect(doc).not.toContain('<!-\\-ins');
-      expect(doc.match(/<!--fmt /g)).toHaveLength(2);
+      expect(doc).not.toContain('<!--fmt ');
     });
 
-    it(`${JSON.stringify(body)}, caret in Bo’s item: his left as it was on Cancel`, async () => {
+    it(`${JSON.stringify(body)}, caret in Bo’s item: the level as it was on Cancel`, async () => {
       const { editor, asked } = mount(`${body}${LEDGER}`, true, ['cancel'], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
       expect(asked).toHaveLength(1);
-      const doc = editor.getDoc();
-      expect(doc.startsWith(kept)).toBe(true);
-      expect(doc.match(/<!--fmt /g)).toHaveLength(2);
+      expect(editor.getDoc()).toBe(`${body}${LEDGER}`);
     });
   }
 });
 
-// The caret in Bo's item, which holds a sublist (#2378's review, F10): the level's other item
-// changes, tracked; his item can't change without taking his insertion in, tracked or not (its
-// sublist moves with its marker), and the person is told why; his insertion kept.
+// The caret in Bo's item, which holds a sublist (#2378's review, F10): asked about first, nothing
+// written before the answer (#2378's second review); made without tracking on Make Edit, his
+// insertion live, its sublist moved with its marker, the other item as it was.
 describe('a list type in Bo’s item that holds a sublist (#2378)', () => {
   const body = '- cw <!--ins k3x9-->bo<!--/k3x9-->\n  - kw\n- sw';
-  it('the other item changes, his says why, his insertion kept', async () => {
-    const { editor, asked, refused } = mount(`${body}${LEDGER}`, true, ['make'], true, 'cw');
+  it('asked first; Make Edit changes his item alone, his insertion kept', async () => {
+    const { editor, asked, details, refused } = mount(
+      `${body}${LEDGER}`,
+      true,
+      ['make'],
+      true,
+      'cw',
+    );
     expect(editor.commands.run('block.ol')).toBe(true);
     await settle();
-    expect(asked).toEqual([]);
-    expect(refused).toEqual([TAKES_IN]);
-    const doc = editor.getDoc();
-    expect(doc.startsWith('- cw <!--ins k3x9-->bo<!--/k3x9-->\n  - kw\n1. <!--fmt ')).toBe(true);
-    expect(doc).not.toContain('<!-\\-ins');
+    expect(asked).toHaveLength(1);
+    expect(details).toEqual([ONLY_THIS]);
+    expect(refused).toEqual([]);
+    expect(editor.getDoc().startsWith('1. cw <!--ins k3x9-->bo<!--/k3x9-->\n   - kw\n- sw\n')).toBe(
+      true,
+    );
+  });
+});
+
+// Bo's comment opening a sibling's text (#2378's second review, R2-B): no set of the level's items
+// can be written tracked with his comment live, so the caret's item is asked about first, the
+// question saying that the other items keep their type; Make Edit changes it alone, his comment
+// live (the format writes his item with its text on the line below his opener), and Cancel leaves the level as it was.
+describe('a list type beside Bo’s comment opening a sibling’s text (#2378)', () => {
+  const COMMENTED =
+    '\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\ncomments:\n  cq29:\n    by: bo\n    at: 2026-11-30T09:00Z\n    text: |-\n      Why?\n-->\n';
+  const body = '- pw\n  - cw\n  - <!--cmt cq29-->sw<!--/cq29-->\n  - tw\n- d';
+  it('asked first, saying the other items keep their type; Make Edit changes the caret’s item alone', async () => {
+    const { editor, asked, details, refused } = mount(
+      `${body}${COMMENTED}`,
+      true,
+      ['make'],
+      true,
+      'cw',
+    );
+    expect(editor.commands.run('block.ol')).toBe(true);
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(details).toEqual([ONLY_THIS]);
+    expect(refused).toEqual([]);
+    expect(
+      editor
+        .getDoc()
+        .startsWith('- pw\n  1. cw\n  - <!--cmt cq29-->\n    sw<!--/cq29-->\n  - tw\n- d'),
+    ).toBe(true);
+  });
+  it('Cancel leaves the level as it was', async () => {
+    const { editor, asked } = mount(`${body}${COMMENTED}`, true, ['cancel'], true, 'cw');
+    expect(editor.commands.run('block.ol')).toBe(true);
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(editor.getDoc()).toBe(`${body}${COMMENTED}`);
   });
 });
