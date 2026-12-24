@@ -19,6 +19,7 @@ import { viewModeField } from '../tracked/field.ts';
 import { headingAttributes } from './heading-attributes.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { revealsSource } from './reveal.ts';
+import { drawnRanges } from './drawn-ranges.ts';
 
 export { headingAttributes };
 
@@ -60,7 +61,7 @@ function draw(view: EditorView): { all: DecorationSet; chips: DecorationSet } {
   const ranges: Range<Decoration>[] = [];
   const chips: Range<Decoration>[] = [];
   const seen = new Set<number>();
-  for (const { from, to } of view.visibleRanges) {
+  for (const { from, to } of drawnRanges(view)) {
     syntaxTree(state).iterate({
       from,
       to,
