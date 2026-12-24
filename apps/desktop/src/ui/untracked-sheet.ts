@@ -96,8 +96,15 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
         if (answer === 'make' && check.checked) answers.skip(options.path());
         backdrop.remove();
         open = false;
-        if (back?.isConnected) back.focus();
-        else options.restoreFocus();
+        // An element that can't take it any more (gone, hidden or disabled since: the bar after
+        // its last change was accepted) leaves the keyboard on nothing: the editor takes it.
+        const takes =
+          back?.isConnected &&
+          !back.matches(':disabled') &&
+          !back.closest('[hidden]') &&
+          back.checkVisibility?.() !== false;
+        if (takes) back.focus();
+        if (!back || document.activeElement !== back) options.restoreFocus();
         resolve(answer);
       };
       cancel.addEventListener('click', () => settled() && done('cancel'));

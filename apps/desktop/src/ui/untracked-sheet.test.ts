@@ -117,4 +117,35 @@ describe('the untracked sheet', () => {
       }
     }
   });
+
+  // #2486's review: the element that had the keyboard can be hidden or disabled by the time the
+  // sheet closes (the review bar, after its last change was accepted): the editor takes it.
+  it('gives the keyboard to the editor when what had it can’t take it back', async () => {
+    vi.useFakeTimers();
+    for (const how of ['hidden', 'disabled'] as const) {
+      document.body.replaceChildren();
+      const container = document.createElement('div');
+      const back = document.createElement('button');
+      container.append(back);
+      document.body.append(container);
+      const restored: string[] = [];
+      const sheet = createUntrackedSheet({
+        container,
+        path: () => null,
+        answers: { skipped: () => false, skip: () => {} },
+        restoreFocus: () => restored.push('editor'),
+      });
+      back.focus();
+      expect(document.activeElement, how).toBe(back);
+      const answer = sheet.ask('accept-pending', { title: 'Accept?', confirm: 'Accept' });
+      if (how === 'hidden') back.hidden = true;
+      else back.disabled = true;
+      await vi.advanceTimersByTimeAsync(200);
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      expect(await answer, how).toBe('cancel');
+      expect(restored, how).toEqual(['editor']);
+    }
+  });
 });
