@@ -2215,7 +2215,9 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
       .replace(/^[ \t]*(?:>[ \t]*)*/, '');
     // Items written on an empty line below a list, past a blank line (#2215): the insertion's opener
     // alone on its line between them would end the list, which the newest view goes on.
-    if (itemsBelowList(text, edit, start)) return true;
+    // So below a list that holds a change's marker, where the list's replacement can't be written
+    // (#2320).
+    if (itemsBelowList(text, edit, start, true)) return true;
     // A key typed into an empty line (a block start typed into an empty paragraph or item) is the
     // typed-syntax code's, not this check's.
     const typed =
@@ -2262,7 +2264,7 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
  * whose nearest line with text above it, past blank lines, is a list's line: an item, or an item's
  * indented later line. Only the blank lines between are read.
  */
-function itemsBelowList(text: string, edit: TextChange, start: number): boolean {
+function itemsBelowList(text: string, edit: TextChange, start: number, marks = false): boolean {
   if (edit.from !== edit.to || !edit.insert.includes('\n') || !LIST_LINE.test(edit.insert)) {
     return false;
   }
@@ -2282,7 +2284,7 @@ function itemsBelowList(text: string, edit: TextChange, start: number): boolean 
   for (let end = blank - 1; end > 0;) {
     const from = lineStart(text, end);
     const here = text.slice(from, end);
-    if (here.includes('<!--')) return false;
+    if (!marks && here.includes('<!--')) return false;
     if (/^[ \t>]*\r?$/.test(here)) {
       const above = from > 0 ? text.slice(lineStart(text, from - 1), from - 1) : '';
       if (!LIST_LINE.test(above) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(above)) break;
@@ -2291,6 +2293,15 @@ function itemsBelowList(text: string, edit: TextChange, start: number): boolean 
     end = from - 1;
   }
   return firstItem !== undefined;
+}
+
+/**
+ * Whether `edit` writes items on an empty line below a list that holds a change's marker
+ * (`itemsBelowList`, which leaves such a list out): the list's replacement would hold that change.
+ */
+export function itemsBelowMarkedList(text: string, edit: TextChange): boolean {
+  const start = lineStart(text, edit.from);
+  return !itemsBelowList(text, edit, start) && itemsBelowList(text, edit, start, true);
 }
 
 /**
@@ -2366,11 +2377,14 @@ type ListAboveEdit = TextChange & { listAbove?: true };
 export function itemsFromListAbove(
   text: string,
   edits: readonly TextChange[],
+  /** Below a list that holds a change's marker too: the caller holds the write to taking in no
+   * other person's change (#2320). */
+  marks = false,
 ): TextChange[] | undefined {
   let any = false;
   const out = edits.map((edit) => {
     const start = lineStart(text, edit.from);
-    if (!itemsBelowList(text, edit, start)) return edit;
+    if (!itemsBelowList(text, edit, start, marks)) return edit;
     const from = lineStart(text, start - 1);
     const end = from - (text[from - 2] === '\r' ? 2 : 1);
     any = true;
@@ -3064,6 +3078,11 @@ function exactText(source: string): string {
     .replace(/[ \t]+(?=<\/|\n|<br \/>)/g, '')
     .replace(/\n\s*\n/g, '\n')
     .trim();
+}
+
+/** Whether micromark reads `a` and `b` alike, white space between blocks aside (the bodies, no ledger). */
+export function readAlike(a: string, b: string): boolean {
+  return micromarkText(bodyOf(a)) === micromarkText(bodyOf(b));
 }
 
 function micromarkText(source: string): string {
