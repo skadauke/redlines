@@ -51,7 +51,12 @@ async function bold(doc: string, from: number, to: number, answer: UntrackedAnsw
   return { asked, refused, after: editor.getDoc() };
 }
 
-const SHAPES: [string, string, string[], string, string, string][] = [
+/** Each cell's own bold, the ids left out. */
+const B = (words: string) => `<!--fmt ID +bold-->**${words}**<!--/ID-->`;
+const ids = (body: string) => body.replace(/(?<=<!--fmt |<!--\/)[a-z0-9]{4}\b/g, 'ID');
+const THREE_BY_TWO = `| a | b | c |\n| - | - | - |\n| 11 | ${B('12')} | ${B('13')} |\n| 21 | ${B('22')} | ${B('23')} |\n| 31 | ${B('32')} | ${B('33')} |`;
+
+const SHAPES: [string, string, string[], string, string, string, string][] = [
   [
     'a rectangle that crosses his inserted row',
     '| a | b | c |\n| - | - | - |\n| 11 | 12 | 13 |\n| <!--ins m2bd row--> 21 | 22 | 23 |\n| 31 | 32 | 33 |',
@@ -59,6 +64,7 @@ const SHAPES: [string, string, string[], string, string, string][] = [
     '12',
     '33',
     "Making this edit accepts Bo Chen's 1 pending change in this table. Make the text bold?",
+    THREE_BY_TWO,
   ],
   [
     'his insertion, his row and his deletion',
@@ -67,6 +73,7 @@ const SHAPES: [string, string, string[], string, string, string][] = [
     '1<!--ins',
     '33',
     "Making this edit accepts Bo Chen's 3 pending changes in this table. Make the text bold?",
+    THREE_BY_TWO,
   ],
   [
     'his deletion at the end of three cells',
@@ -75,6 +82,7 @@ const SHAPES: [string, string, string[], string, string, string][] = [
     '12',
     '33<!--del p7qd  z-->',
     "Making this edit accepts Bo Chen's 3 pending changes in this table. Make the text bold?",
+    THREE_BY_TWO,
   ],
   [
     'two rows, his insertion in one cell',
@@ -83,12 +91,13 @@ const SHAPES: [string, string, string[], string, string, string][] = [
     'x <!--',
     'f |',
     "Making this edit accepts Bo Chen's 1 pending change in this table. Make the text bold?",
+    `| a | b |\n| - | - |\n| ${B('x q and')} | ${B('c d')} |\n| ${B('e')} | ${B('f')} |`,
   ],
 ];
 
 describe('Bold over whole cells beside his change, asked (#2527)', () => {
-  for (const [what, table, ids, from, to, words] of SHAPES) {
-    const doc = table + ledger(ids);
+  for (const [what, table, theirs, from, to, words, made] of SHAPES) {
+    const doc = table + ledger(theirs);
     const at = (s: string, end = false) =>
       doc.indexOf(s) + (end ? s.replace(/ \|$/, '').length : 0);
     it(`${what}: asks in words that name him; Cancel leaves the bytes`, async () => {
@@ -100,8 +109,7 @@ describe('Bold over whole cells beside his change, asked (#2527)', () => {
     it(`${what}: Make Edit accepts his changes and formats each cell`, async () => {
       const { after } = await bold(doc, at(from), at(to, true), 'make');
       const body = after.split('\n\n<!-- redlines')[0]!;
-      expect(body).not.toContain('<!--sub');
-      for (const id of ids) expect(body).not.toContain(id);
+      expect(ids(body)).toBe(made);
       const marks = parse(after).marks;
       expect(marks.length).toBeGreaterThan(1);
       expect(marks.every((mark) => mark.kind === 'fmt' && mark.entry.by === 'ada')).toBe(true);
