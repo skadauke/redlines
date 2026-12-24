@@ -106,7 +106,8 @@ describe('the notice of a widened edit (#1188)', () => {
     boldKey(editor);
     expect(editor.getDoc()).toBe(CROSSING);
     expect(widened()).toEqual([]);
-    // Not silent: the person is told why.
+    // Not silent: with no question to ask, as here, the refusal is said; the formatting plugin asks
+    // it. (Each cell's own bold is sound: only the bound asks, #2589.)
     expect(notices).toContain(THEIRS_FIRST);
   });
 

@@ -169,7 +169,8 @@ describe('a cell that is only a marker', () => {
 
   // (It was written as the replacement of the table, which held the person's changes in its old
   // text: accepting it accepted theirs. Each cell's own format, beside theirs, is more marks than
-  // the table's every order is read for, so the person is asked, #2527.)
+  // the table's every order is read for, so the person is asked, #2527. Each cell's marks are
+  // sound by the oracle: only the bound asks, and #2589's cheaper check writes them.)
   it('asks about the person’s change, never a replacement that holds it', () => {
     const wide = over(text, [
       [1, 0],

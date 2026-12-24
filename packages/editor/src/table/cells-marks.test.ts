@@ -87,7 +87,9 @@ describe('keys over a rectangle with another person’s marks, across their inse
           "Bo Chen's deletion is in the cell in row 3, column 3. Accept or reject it first, then format the cell.",
       },
       // Tracked, the replacement of the table would hold their changes in its old text: the person
-      // is asked, and nothing is written (#2527).
+      // is asked, and nothing is written (#2527). (The bold in cell 12 is split at Bo's opener and
+      // reads otherwise, #2591; the rest is more marks than are read, #2589.) With no question to
+      // ask, as here, the refusal is said; the formatting plugin asks it.
       { refusal: THEIRS_FIRST },
     ),
   );
@@ -119,6 +121,8 @@ describe('formatting over a rectangle that crosses Bo’s inserted row', () => {
         refusal:
           "Bo Chen's insertion is in the cell in row 2, column 3. Accept or reject it first, then format the cell.",
       },
+      // Each cell's own bold is sound by the oracle: only the bound asks (#2589). With no question
+      // to ask, as here, the refusal is said; the formatting plugin asks it.
       { refusal: THEIRS_FIRST },
     ),
   );

@@ -72,6 +72,7 @@ describe('an inline format on whole cells beside another person’s change (#252
         expectEveryOrderRead(what, written);
       });
 
+  // Each cell's own format here is sound by the oracle: only the bound asks (#2589).
   it('across two rows, where the table’s every order is more than is read: asked', () => {
     const text = file(
       '| a | b |\n| - | - |\n| x <!--ins cq29-->q<!--/cq29--> and | c d |\n| e | f |',
