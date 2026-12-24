@@ -32,10 +32,9 @@ describe('a tab pasted at a line start in an item or a quote reads as the reader
   // as here, and none of them folds a mark that the base kept.
   const known = (doc: string, paste: string) =>
     // An item whose text starts at column four: code there, which the writer leaves to the list's
-    // replacement (#2191).
-    doc.startsWith('-   ') ||
-    // A numbered item's space and tab, read as the item's text by the writer (#2191).
-    (doc.startsWith('1.') && paste === ' \tpqc\n \tpqd') ||
+    // replacement (#2191). A tab line or two pasted on the blank line there is written as the blank
+    // stretch's replacement since #2435, his insertion as it was; four spaces and a tab are not.
+    (doc.startsWith('-   ') && paste.startsWith('    ')) ||
     // A quoted item's tab lines, and a quote's tab lines with a blank line between them: the
     // code written whole reads otherwise there, and the narrower write takes Bo's change in (#2191).
     (doc.startsWith('> -') && !paste.startsWith('    ')) ||
