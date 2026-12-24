@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The review interface's commands in the app's menus: main.ts creates it after any plugin with
-// commands in the Format menu, because a menu lists its commands in the order they were registered.
+// The review interface's commands in the app's menus: Add Comment, Highlight, Accept Change and
+// Reject Change in Review (#2358), none of them in Format.
 
 import { createEditor, type Author } from '@redlines/editor';
 import { createReview } from '@redlines/review';
@@ -11,7 +11,7 @@ const author: Author = { handle: 'ada', name: 'Ada Lovelace' };
 
 afterEach(() => document.body.replaceChildren());
 
-it('has Highlight last in the Format menu and Add Comment in the Review menu, with their keys, and they work', () => {
+it('has Highlight and Add Comment in the Review menu, not in Format, with their keys, and they work', () => {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, { doc: 'Some text.', author });
@@ -24,12 +24,15 @@ it('has Highlight last in the Format menu and Add Comment in the Review menu, wi
   const rows = model.menus.find(({ title }) => title === 'Format')?.rows ?? [];
   expect(rows.map((row) => ('text' in row ? row.text : 'item' in row ? row.item : ''))).toEqual([
     'Bold',
-    'Separator',
-    'Highlight',
   ]);
-  const highlight = rows.at(-1) as ActionRow;
-  // Add Comment moved to Review with Ask… (menu audit, finding 5).
+  // Add Comment moved to Review with Ask… (menu audit, finding 5), and Highlight with it (#2358).
   const reviewRows = model.menus.find(({ title }) => title === 'Review')?.rows ?? [];
+  const highlight = reviewRows.find(
+    (row) => 'text' in row && row.text === 'Highlight',
+  ) as ActionRow;
+  expect(reviewRows.map((row) => ('text' in row ? row.text : ''))).toEqual(
+    expect.arrayContaining(['Accept Change', 'Reject Change']),
+  );
   const comment = reviewRows.find((row) => 'text' in row && row.text === 'Add Comment') as
     ActionRow | undefined;
   expect(comment).toBeDefined();

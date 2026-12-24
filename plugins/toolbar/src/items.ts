@@ -184,14 +184,12 @@ export const MENUS: readonly MenuSpec[] = [
     rows: [
       one({ command: 'block.body', icon: 'paragraph' }),
       // The six headings in one line (#2358): each names itself and its key in its hint.
-      [1, 2, 3, 4, 5, 6].map(
-        (level): ItemSpec => ({
-          command: `block.h${level}`,
-          icon: 'command',
-          label: `H${level}`,
-          compact: true,
-        }),
-      ),
+      [1, 2, 3, 4, 5, 6].map((level): ItemSpec => ({
+        command: `block.h${level}`,
+        icon: 'command',
+        label: `H${level}`,
+        compact: true,
+      })),
       one({ command: 'block.quote', icon: 'quote' }),
       one({ command: 'block.ul', icon: 'bullets', caption: 'List' }),
       one({ command: 'block.ol', icon: 'numbers' }),

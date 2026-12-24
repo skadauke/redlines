@@ -21,7 +21,9 @@ test.describe('list commands grayed only where refused @views', () => {
     expect(await j.text()).toContain('- [ ] First item');
   });
 
-  test('Numbered List in a nested item is grayed, with the reason as its hint', async ({ start }) => {
+  test('Numbered List in a nested item is grayed, with the reason as its hint', async ({
+    start,
+  }) => {
     const doc = 'Intro.\n\n1. one\n   1. inner\n2. two\n';
     const j = await start({ doc, tracking: false, view: 'clean' });
     await j.caretAfter('inn');
