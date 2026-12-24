@@ -18,7 +18,7 @@ import { destination } from './images.ts';
 import { labelKey, referenceDefinition, referenceLabel } from './reference-definitions.ts';
 import { fileText } from './line-breaks.ts';
 import { trackedEditAnnotation } from './tracked/field.ts';
-import { refusedEditEffect } from './tracked/typing.ts';
+import { refusedEditEffect, trackingField } from './tracked/typing.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -604,6 +604,15 @@ export function lookEdit(
       // ends there, as a closer after a tag alone (format §3.3): after the tag on its line, they
       // would make it a paragraph, which the newest view doesn't read (#1332). The line breaks
       // they hold or stand before stay after them.
+      // With Track Changes on, the parting is one edit with the tag, and leaves a line of the
+      // container's prefix alone above the text under it: the replacement's closer goes there, on a
+      // line of its own, and the text under the picture (a caption) is not taken into the change,
+      // with another person's mark in it live and theirs (#2374). Written as a break at the end of
+      // the image's line, the closer stood in front of the caption and the whole paragraph was
+      // replaced, their mark in its old text.
+      if (!openers && state.field(trackingField, false)) {
+        return { changes: [{ ...change, insert: `${insert}\n${blank}\n${prefix}` }], parts: true };
+      }
       const at = openers ? image.to : line.to;
       const tail = openers ? `\n${prefix}` : '';
       return {

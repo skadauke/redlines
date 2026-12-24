@@ -733,3 +733,55 @@ describe('the commands on a reference-style picture (#1849)', () => {
     expect(drawn(INLINE).handles).toBeGreaterThan(0);
   });
 });
+
+// A picture with a line of text right under it (a caption), another person's mark in that line:
+// sizing it with Track Changes on replaces the picture's line, and the caption keeps the mark live
+// and theirs (#2374). It was written as a replacement of the whole paragraph, the mark in its old
+// text.
+describe('sizing a picture with a caption under it, another person’s mark in the caption (#2374)', () => {
+  const people = 'version: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n';
+  const ledger = (kind: string) =>
+    kind === 'comment'
+      ? `\n<!-- redlines\n${people}comments:\n  q7c2:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: Which?\n-->\n`
+      : `\n<!-- redlines\n${people}marks:\n  q7c2: {by: bo, at: 2026-10-31T09:00Z}\n-->\n`;
+  const captions: [string, string][] = [
+    ['comment', 'caption <!--cmt q7c2-->words<!--/q7c2--> here'],
+    ['insertion', 'caption <!--ins q7c2-->words<!--/q7c2--> here'],
+    ['deletion', 'caption <!--del q7c2 gone-->words here'],
+    ['split', 'caption words<!--split q7c2-->\n{P}here'],
+  ];
+  const shapes: [string, string, string][] = [
+    ['an item', '- one two\n\n', '  '],
+    ['a paragraph', 'Intro.\n\n', ''],
+    ['an ordered item', '1. one two\n\n', '   '],
+    ['a quote', '> one two\n>\n', '> '],
+  ];
+  for (const [shape, head, prefix] of shapes) {
+    for (const [kind, caption] of captions) {
+      for (const crlf of [false, true]) {
+        it(`in ${shape}, Bo's ${kind}${crlf ? ', CRLF' : ''}`, () => {
+          const lf = `${head}${prefix}![a](b.png)\n${prefix}${caption.replace('{P}', prefix)}\n${ledger(kind)}`;
+          const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+          const editor = load(doc, doc.indexOf('![a]') + 1);
+          editor.setTracking(true, { inFile: false });
+          expect(setImageLook(editor.view, { width: 360 })).toBe(true);
+          const text = editor.getDoc();
+          const read = parse(text);
+          // Bo's mark is live and his, in no payload, and the caption is no part of Ada's change.
+          expect(read.marks.some((mark) => mark.id === 'q7c2')).toBe(true);
+          expect(text).not.toContain('<!-\\-');
+          const ada = read.marks.find((mark) => mark.id !== 'q7c2')!;
+          expect(
+            text.slice(ada.segments[0]!.open.from, ada.segments.at(-1)!.close!.to),
+          ).not.toContain('caption');
+          expect(originalView(text).text).toBe(originalView(doc).text);
+          expect(newestView(text).text).toContain('<img src="b.png" alt="a" width="360">');
+          // Accepting and rejecting all give the sized picture and the picture as it was, with
+          // the caption under it.
+          expect(applyChanges(text, rejectAll(text))).toContain(`![a](b.png)`);
+          expect(applyChanges(text, acceptAll(text))).toContain('width="360"');
+        });
+      }
+    }
+  }
+});
