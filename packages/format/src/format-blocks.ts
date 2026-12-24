@@ -123,7 +123,7 @@ const QUOTE_TIGHT =
   "A list in a quote written with no space after the `>` can't be indented or outdented, because the lines would need a space the quote doesn't have. Add the space after each `>` first.";
 const TABS = "Lines indented with tabs can't be moved. Indent them with spaces first.";
 const NO_ROOM = "This item can't be outdented: a line under it isn't indented as far as the item.";
-const STACKED =
+export const STACKED =
   "This change of a block's type can't be rejected while another change starts the block. Decide that one first.";
 const LOST =
   "This type change can't be rejected: the block was edited since. Accept it, or fix the block in Plain.";
@@ -2479,6 +2479,21 @@ export function planBlock(
 }
 
 /**
+ * Whether rejecting this segment of a block format change takes away syntax that another opener
+ * right after it (or after its carrier) takes its carrier from: that opener then starts the block's
+ * line, unless the decision writes it alone on its line (§3.3).
+ */
+export function stackedUndo(
+  text: string,
+  segment: Segment,
+  ops: readonly ParsedFormatOp[],
+): boolean {
+  const [op] = ops;
+  if (!op || op.name === 'check' || op.value?.startsWith('indent=')) return false;
+  return text.startsWith('<!--', segment.carrier?.to ?? segment.open.to);
+}
+
+/**
  * The changes that reject one segment of a block format change: its markers go, and the block gets
  * the syntax back that it had.
  *
@@ -2488,6 +2503,9 @@ export function blockUndo(
   reader: FormatReader,
   segment: Segment,
   ops: readonly ParsedFormatOp[],
+  /** Another opener right after this one's is let be, for a decision that reads its result
+   * (`stackedUndo`, #2563). */
+  stacked = false,
 ): TextChange[] {
   const { text } = reader;
   const [op] = ops;
@@ -2506,8 +2524,10 @@ export function blockUndo(
   const head = segment.carrier?.to ?? opener.to;
   // Another opener alone on its line after this one takes its carrier from the line's syntax, which
   // the old syntax would change: that change is decided first. An indentation taken back keeps the
-  // syntax: the opener after it comes up to the item's line, its own carrier kept (#1444).
-  if (text.startsWith('<!--', head) && !op.value?.startsWith('indent=')) throw refused(STACKED);
+  // syntax: the opener after it comes up to the item's line, its own carrier kept (#1444). A
+  // decision lets it be where the file it writes has that opener alone on its line, before the
+  // block, as a mark that starts a block is written (§3.3, #2563).
+  if (!stacked && stackedUndo(text, segment, ops)) throw refused(STACKED);
   const end = segment.content.to;
   const close = segment.close ?? { from: end, to: end };
   // The lines of the block after the line its text starts on.

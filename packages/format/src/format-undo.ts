@@ -192,19 +192,26 @@ export function formatDecision(
   mark: MarkRange,
   segment: Segment,
   action: 'accept' | 'reject',
+  /** For a decision that reads its result: see `blockUndo`. */
+  stacked = false,
 ): TextChange[] {
   // An alignment change of a table, whose closer stands below it: its own markers go and its own
   // old row comes back (format §3.7).
   if (isAlignOps(opsOf(mark, segment))) return alignDecision(reader, mark, segment, action);
   const ops = action === 'reject' ? opsOf(mark, segment) : [];
-  if (isBlockUndo(ops)) return blockUndo(reader, segment, ops);
+  if (isBlockUndo(ops)) return blockUndo(reader, segment, ops, stacked);
   return segmentChanges(reader, mark, segment, ops);
 }
 
-/** Why rejecting the mark can't be worked out now: what the format says, or null when it can. */
-export function rejectionError(reader: FormatReader, mark: MarkRange): EditError | null {
+/** Why rejecting the mark can't be worked out now: what the format says, or null when it can.
+ * `stacked`: as `blockUndo` says, for a decision that reads its result. */
+export function rejectionError(
+  reader: FormatReader,
+  mark: MarkRange,
+  stacked = false,
+): EditError | null {
   try {
-    for (const segment of mark.segments) formatDecision(reader, mark, segment, 'reject');
+    for (const segment of mark.segments) formatDecision(reader, mark, segment, 'reject', stacked);
     return null;
   } catch (error) {
     if (error instanceof EditError) return error;
@@ -213,8 +220,8 @@ export function rejectionError(reader: FormatReader, mark: MarkRange): EditError
 }
 
 /** Whether rejecting the mark can be worked out now: whether its text has what it undoes. */
-export function rejectionWorks(reader: FormatReader, mark: MarkRange): boolean {
-  return rejectionError(reader, mark) === null;
+export function rejectionWorks(reader: FormatReader, mark: MarkRange, stacked = false): boolean {
+  return rejectionError(reader, mark, stacked) === null;
 }
 
 /**

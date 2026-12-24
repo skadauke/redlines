@@ -439,6 +439,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'disable',
     'inventory #85',
   ],
+  [
+    'packages/format/src/decide.ts',
+    'STACKED',
+    'widen',
+    "inventory #40, judged on the decision's result: it stands where the opener after the block's is written alone on its line (#2563)",
+  ],
   ['packages/format/src/decide.ts', 'FENCE_LEFT_OPEN', 'widen', 'inventory #49'],
   ['packages/format/src/decide.ts', 'NOT_SUPPORTED', 'disable', 'inventory #84'],
   [

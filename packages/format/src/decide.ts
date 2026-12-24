@@ -41,6 +41,8 @@ import {
   rejectionWorks,
   underscoreRewrites,
 } from './format-undo.ts';
+import { STACKED, stackedUndo } from './format-blocks.ts';
+import { opsOf } from './format-ops.ts';
 import { parse } from './parse.ts';
 import { scanPayload } from './scan.ts';
 import { encodePayload } from './payload.ts';
@@ -223,7 +225,7 @@ function decisionChanges(
   const remove = (range: Range) => changes.push({ from: range.from, to: range.to, insert: '' });
   for (const [index, segment] of mark.segments.entries()) {
     if (mark.kind === 'fmt' && reader) {
-      pushAll(changes, formatDecision(reader, mark, segment, action));
+      pushAll(changes, formatDecision(reader, mark, segment, action, true));
       continue;
     }
     // The opener goes with its carrier, if it has one.
@@ -1144,6 +1146,7 @@ function decideNow(
     if (keeps !== 'both' && !marks.some((mark) => isRowMove(mark) || isColMark(mark))) {
       assertMovesKept(text, parsed, done, keeps);
     }
+    if (action === 'reject') assertStackedAlone(text, parsed, formats, done);
     return done;
   } catch (error) {
     // A comment kept on its text in the new text where it can't stand: as a point comment.
@@ -1161,6 +1164,75 @@ function decideNow(
     }
     throw error;
   }
+}
+
+/**
+ * Throws where rejecting a block's type change, with another person's opener right after its own
+ * (`stackedUndo`), leaves that opener, or any marker, at the start of a line that has other text
+ * (format §3.2): the reject stands only where the file it writes has the opener alone on its line,
+ * before the block, as a mark that starts a block is written (§3.3, #2563).
+ */
+function assertStackedAlone(
+  text: string,
+  parsed: Parsed,
+  formats: readonly MarkRange[],
+  done: readonly TextChange[],
+): void {
+  const heads = formats.flatMap((mark) =>
+    mark.segments.flatMap((segment) =>
+      stackedUndo(text, segment, opsOf(mark, segment))
+        ? [segment.carrier?.to ?? segment.open.to]
+        : [],
+    ),
+  );
+  if (heads.length === 0) return;
+  const starts = (read: Parsed) =>
+    read.warnings.filter((warning) => warning.code === 'line-start-marker').length;
+  const written = applyChanges(text, [...done]);
+  const body = done.filter((change) => change.from < (parsed.ledgerRange?.from ?? text.length));
+  const after = parse(written);
+  // The openers right after each head, up to the first character that is no marker.
+  const stacked = new Set<string>();
+  for (const head of heads) {
+    for (let at = head; text.startsWith('<!--', at);) {
+      const mark = parsed.marks.find((m) => m.segments.some((s) => s.open.from === at));
+      if (!mark) break;
+      stacked.add(mark.id);
+      at = mark.segments.find((s) => s.open.from === at)!.open.to;
+    }
+  }
+  if (
+    !markersAlone(written, body) ||
+    starts(after) > starts(parsed) ||
+    after.warnings.some(
+      (warning) =>
+        warning.code === 'line-start-marker' && warning.id !== undefined && stacked.has(warning.id),
+    )
+  ) {
+    throw new EditError(STACKED, 'no-legal-placement');
+  }
+}
+
+/** Whether each line of `text` that the changes (of the body, in order) wrote into, and whose text after its container
+ * prefix starts with a marker, holds markers alone: no text after them on the line (§3.3). */
+function markersAlone(text: string, changes: readonly TextChange[]): boolean {
+  let shift = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    const from = change.from + shift;
+    const to = from + change.insert.length;
+    shift += change.insert.length - (change.to - change.from);
+    for (let at = lineStart(text, from); at <= to && at < text.length;) {
+      const end = text.indexOf('\n', at);
+      const line = text.slice(at, end === -1 ? text.length : end);
+      const rest = line.replace(/^(?:[ \t]*>)*[ \t]*/, '');
+      if (rest.startsWith('<!--') && rest.replace(/<!--[\s\S]*?-->/g, '').trim() !== '') {
+        return false;
+      }
+      if (end === -1) break;
+      at = end + 1;
+    }
+  }
+  return true;
 }
 
 /**
@@ -1409,7 +1481,9 @@ function rejectTogether(text: string, parsed: Parsed, marks: readonly MarkRange[
   let current = applyChanges(text, changes);
   let read = parse(current);
   const reader = formatReader(current, read);
-  const left = read.marks.filter((mark) => formats.has(mark.id) && rejectionWorks(reader, mark));
+  const left = read.marks.filter(
+    (mark) => formats.has(mark.id) && rejectionWorks(reader, mark, true),
+  );
   try {
     return spliceRepairs(text, changes, current, decide(current, read, left, 'reject'));
   } catch (error) {
