@@ -148,7 +148,7 @@ import {
   NOT_CODE,
   theirChange,
 } from './code-edit.ts';
-import { recordIds, theirsKeptOut, widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -172,6 +172,7 @@ import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
 import { readHtmlPlain } from './micromark-read.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
+import { findLedger, readSpan } from './ledger-read.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -7264,7 +7265,7 @@ function editsWideningIn(
               throw question;
             }
             // An ordinary key never folds another person's change into the replacement (#2462).
-            return keyKeepsTheirsOut(text, list, whole, again) ?? whole;
+            return keyAsksForTheirs(text, list, whole, again) ?? whole;
           }
           // The escaped pipe is never written wrong: the base refused it.
           if (escapedOther) throw new ReadsOtherwise();
@@ -7398,7 +7399,7 @@ function editsWideningIn(
     ) {
       throw error;
     }
-    const apart = keyKeepsTheirsOut(text, edits, whole, again);
+    const apart = keyAsksForTheirs(text, edits, whole, again);
     if (apart) return apart;
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
@@ -8135,24 +8136,25 @@ function definitionReadsOtherwise(
   return ordersReadOtherwiseNear(after, first, last);
 }
 
-/** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
- * deciding the author's change would decide theirs. */
 /** A line that is an item holding an item, the first's marker and the second's (`- *`, `> 1. -`). */
 const ITEM_IN_ITEM = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?:[-*+]|\d{1,9}[.)])(?:[ \t].*)?$/;
 /** Markers, left out of a line where its text is read. */
 const MARKERS = /<!--(?:(?!-->)[^])*-->/g;
+/** The opener of a comment or a highlight: its kind and id. */
+const OPENER = /<!--(cmt|hl) ([a-z0-9]{4})-->/g;
 
 /**
  * An ordinary key that leaves an item holding an item (#2462: a list marker typed in the item that
  * Return opened, `- *`, with a line break with it where the editor writes that item as the key is
  * typed), whose unit's replacement would hold another person's comment or highlight in its old
  * text, which accepting the replacement loses (their pending changes are held, which accepting it
- * settles, #2325). The write that leaves their marks out of its old text (`theirsKeptOut`), where
- * one reads right; otherwise the key is asked about, in words that name whose comment it would
- * take in, and the editor offers to make it without tracking, which keeps it as it is. Undefined
- * elsewhere: the replacement stands.
+ * settles, #2325): the key is asked about, in words that name whose comment it would take in,
+ * and the editor offers to make it without tracking, which keeps it as it is. No narrower write
+ * keeps it out and reads right mid-list (the review of #2491; at a list's end, #2481). Their marks
+ * are read in the replacement's old text only, not in the whole file. Undefined elsewhere: the
+ * replacement stands.
  */
-function keyKeepsTheirsOut(
+function keyAsksForTheirs(
   text: string,
   edits: readonly TextChange[],
   whole: TrackedEdits,
@@ -8173,38 +8175,32 @@ function keyKeepsTheirsOut(
   const keyed = typed.slice(lineStart(typed, end), lineEnd(typed, end)).replace(MARKERS, '');
   if (!ITEM_IN_ITEM.test(keyed)) return undefined;
   const { author } = again();
-  const parsed = parse(text);
-  // (their comments and highlights: a replacement holds their tracked changes, which accepting it
-  // settles, every order reading alike, format §3.12 and #2325, but a comment or a highlight in its
-  // old text is lost when it is accepted)
-  const theirs = parsed.marks.filter(
-    (mark) => mark.entry.by !== author.handle && (mark.kind === 'cmt' || mark.kind === 'hl'),
-  );
-  if (theirs.length === 0) return undefined;
-  const ids = new Set(theirs.map((mark) => mark.id));
-  const held = payloadMarksOf(parse(applyChanges(text, whole.changes)))
-    .map(({ mark }) => mark.id)
-    .filter((id) => ids.has(id));
-  if (held.length === 0) return undefined;
-  const kept = theirsKeptOut(text, edits, again(), { held });
-  // (only where it reads as its newest view, and alike in every order of decisions)
-  if (kept && !readsOtherMicromark(text, kept.changes)) {
-    const after = applyChanges(text, kept.changes);
-    let from = Infinity;
-    let to = 0;
-    for (const change of kept.changes) {
-      from = Math.min(from, change.from);
-      to = Math.max(to, change.from + change.insert.length);
+  // (their comments and highlights in the replacement's old text, read there and not in the whole
+  // file: a replacement holds their tracked changes, which accepting it settles, every order
+  // reading alike, format §3.12 and #2325, but a comment or a highlight in its old text is lost
+  // when it is accepted)
+  const span = findLedger(text);
+  const body = span ? span.start : text.length;
+  const found: { id: string; kind: 'cmt' | 'hl' }[] = [];
+  for (const change of whole.changes) {
+    if (change.to <= change.from || change.from >= body) continue;
+    for (const opener of text.slice(change.from, Math.min(change.to, body)).matchAll(OPENER)) {
+      found.push({ id: opener[2]!, kind: opener[1] as 'cmt' | 'hl' });
     }
-    const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
-    const next = after.indexOf('\n\n', to);
-    if (ordersReadNear(after, first, next < 0 ? to : next + 2) === 'alike') return kept;
   }
-  const named = [
-    ...new Set(
-      theirs.filter((mark) => held.includes(mark.id)).map((mark) => nameOf(parsed, mark, author)),
-    ),
-  ];
+  if (found.length === 0) return undefined;
+  const ledger = span ? readSpan(span).ledger : undefined;
+  const byOf = (id: string) =>
+    ledger?.marks[id]?.by ?? ledger?.comments.find((thread) => thread.id === id)?.by;
+  const named: string[] = [];
+  for (const { id, kind } of found) {
+    const by = byOf(id);
+    if (!by || by === author.handle) continue;
+    const who = ledger?.people.find((person) => person.handle === by)?.name ?? by;
+    const name = `${who}'s ${kind === 'cmt' ? 'comment' : 'highlight'}`;
+    if (!named.includes(name)) named.push(name);
+  }
+  if (named.length === 0) return undefined;
   const list =
     named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : (named[0] ?? '');
   throw new EditError(
@@ -8213,6 +8209,8 @@ function keyKeepsTheirsOut(
   );
 }
 
+/** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
+ * deciding the author's change would decide theirs. */
 function holdsTheirs(text: string, changes: readonly TextChange[], author: string): boolean {
   const theirs = new Set(
     parse(text)

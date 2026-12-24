@@ -135,4 +135,64 @@ describe("a list marker typed in the item Return opened, beside another person's
     expect(payloadMarksOf(parse(out))).toEqual([]);
     expect(readsAsNewest(out)).toBe(true);
   });
+
+  // A paragraph after the list, or an HTML comment in the item below: the key is never written
+  // anywhere but at the caret (the review of #2491). Beside his comment or highlight, asked.
+  for (const [kind, open, comments] of [
+    ['comment', '<!--cmt bq29-->', COMMENT],
+    ['highlight', '<!--hl bq29-->', ''],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`his ${kind}, a paragraph after the list${crlf ? ', CRLF' : ''}: asked, nothing written`, () => {
+        const body = `- pw ${open}bo<!--/bq29--><!--split zbb9-->\n- ‸\n\nThe next paragraph has a few more words in it.`;
+        const marks = kind === 'highlight' ? { zbb9: 'ada', bq29: 'bo' } : { zbb9: 'ada' };
+        const { write } = typed(body, '*', marks, comments, crlf);
+        expect(write).toThrow(
+          `This change can't be tracked without taking in Bo Chen's ${kind} next to it.`,
+        );
+      });
+    }
+  }
+  for (const crlf of [false, true]) {
+    it(`an HTML comment in the item below${crlf ? ', CRLF' : ''}: the key in the opened item, the item below as it was`, () => {
+      const body = '- pw<!--split zbb9-->\n- ‸\n- three <!-- a note --> more';
+      const out = typed(body, '*', { zbb9: 'ada' }, '', crlf).write();
+      expect(out).toContain(
+        crlf ? '- three <!-- a note --> more\r\n' : '- three <!-- a note --> more\n',
+      );
+      expect(readsAsNewest(out)).toBe(true);
+      expect(payloadMarksOf(parse(out))).toEqual([]);
+    });
+  }
+
+  // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the key
+  // with no comment of anyone's, at 0.5 MB, LF and CRLF.
+  it.runIf(process.env.REDLINES_COST === 'check')('the asked key costs what the key does', () => {
+    const filler = 'Filler paragraph with plain words in it.\n\n'.repeat(12_000);
+    for (const crlf of [false, true]) {
+      const time = (open: string, marks: Record<string, string>, comments: string) => {
+        const { write } = typed(
+          `- pw ${open}bo${open ? '<!--/bq29-->' : ''}<!--split zbb9-->\n- ‸\n\n${filler}`,
+          '*',
+          marks,
+          comments,
+          crlf,
+        );
+        const runs: number[] = [];
+        for (let k = 0; k < 7; k++) {
+          const t = performance.now();
+          try {
+            write();
+          } catch {
+            // asked
+          }
+          runs.push(performance.now() - t);
+        }
+        return runs.sort((a, b) => a - b)[3]!;
+      };
+      const plain = time('', { zbb9: 'ada' }, '');
+      const asked = time('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT);
+      expect(asked / plain).toBeLessThan(1.5);
+    }
+  });
 });

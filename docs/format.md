@@ -4895,8 +4895,7 @@ typed in the item that Return opened (`- pw bo⏎- ‸` and `*`, an item that ho
 which a marker beside the `*` would make a paragraph) has no fine write either, and the list is
 replaced. Another person's pending change above it is held in the replacement's old text, which
 accepting it settles, every order reading alike (#2325): written so. Their comment or highlight
-there would be lost when the replacement is accepted: it is written so that their marks stay out of
-the old text where that reads right, and where nothing does the key is asked about, in words that
+there would be lost when the replacement is accepted: the key is asked about, in words that
 name their comment ("This change can't be tracked without taking in Bo Chen's comment next to
 it."), and is made without tracking only if the person agrees (#2462). A table's cells keep their
 own rule (§3.12).
