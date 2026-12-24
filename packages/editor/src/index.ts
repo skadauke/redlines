@@ -65,6 +65,7 @@ export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
 export { dropProjectImage, leaveProjectImage, overProjectImage } from './images.ts';
 import { blockKeys, canOpenAround, openAround } from './blocks/keys.ts';
 import { blankRun, openBlock, openBlocks, takeBackChanges, throughOpen } from './blocks/open.ts';
+import { caretPastContainerSyntax } from './blocks/prefix-caret.ts';
 import { emptyLineTyping } from './blocks/shift-line.ts';
 import { typedSyntax } from './blocks/typed.ts';
 import { lineChanges } from './diff.ts';
@@ -541,6 +542,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     // Before the blocks' keys, which Return would else replace a selected HTML block with a line.
     htmlBlockKeys,
     openBlocks(),
+    // A caret put in front of a quote's marks or an item's marker rests past them (#2309).
+    caretPastContainerSyntax,
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),

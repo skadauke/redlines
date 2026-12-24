@@ -2667,6 +2667,15 @@ syntax Markdown needs, and never shows them.
   start of the lower row, in front of the struck character (Redlines) or the text after it (Simple
   and Clean), and the browser's is made clear while it does. It does so only when the caret asks
   for the lower side (Backspace, or a click on that side).
+- **The caret rests past a quote's marks and an item's marker.** The view hides them, so the
+  layout puts ↑, ↓, Home and a click on such a line at its first column, in front of them, where a
+  letter would be written outside the quote, or as a replacement of the item that takes in another
+  person's change in it. On the empty line Return opened and on a block's first line the caret goes
+  past them to where the text starts, and ← from the text's start goes on to the end of the text
+  above, past blank lines, as it does elsewhere (on the document's first line it stays). The word
+  move, ⌥← on the Mac and Ctrl+← elsewhere, crosses there too. A heading's `#`s are no such syntax,
+  Plain shows the marks and takes the caret where it is put, and a line without them is left as it
+  is (#2309).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. The text reads
