@@ -2876,6 +2876,76 @@ describe('a read-only document (#1597)', () => {
   });
 });
 
+describe('the document to try the app in (#2351)', () => {
+  const WELCOME = '# Welcome to Redlines\n\nTry it here.\n';
+
+  it('is read as GFM, which has no grid tables: it asks for no fitting, and a copy saved as a .qmd is Pandoc (#2237)', async () => {
+    const { host, editor, controller } = setup();
+    const prepare = vi.fn(() => Promise.resolve());
+    Object.assign(editor, { prepare });
+    await controller.showDemo('Welcome to Redlines', WELCOME);
+    expect(editor.dialects).toEqual(['gfm']);
+    expect(prepare).not.toHaveBeenCalled();
+    host.saveAsPath = '/docs/welcome.qmd';
+    await controller.saveAs();
+    // `setKind` loads what Pandoc needs itself (`Editor.setKind`, `prepareDialect`).
+    expect(editor.setKind).toHaveBeenLastCalledWith('markdown', 'pandoc');
+  });
+
+  it('takes edits, and never has unsaved ones: nothing asks to save it', async () => {
+    const { host, editor, controller, state } = setup();
+    await controller.showDemo('Welcome to Redlines', WELCOME);
+    expect(editor.readOnly).toBe(false);
+    expect(state()).toMatchObject({
+      path: null,
+      name: 'Welcome to Redlines',
+      dirty: false,
+      demo: true,
+    });
+    editor.type(`${WELCOME}Mine.\n`);
+    expect(editor.getDoc()).toBe(`${WELCOME}Mine.\n`);
+    expect(state()?.dirty).toBe(false);
+    expect(isEdited(state()!)).toBe(false);
+    // Closing and quitting ask nothing, and nothing is written or watched.
+    expect(await controller.confirmDiscard()).toBe(true);
+    expect(host.asked).toBe(0);
+    expect(host.writes).toEqual([]);
+    expect(host.watchers.size).toBe(0);
+  });
+
+  it('is no empty window for a file to take the place of', async () => {
+    const { host, controller } = setup();
+    await controller.showDemo('Welcome to Redlines', WELCOME);
+    expect(controller.untouched).toBe(false);
+    host.picked = { path: '/docs/plan.md', text: 'One\n' };
+    await controller.openWithDialog();
+    expect(host.openedWindows).toEqual(['/docs/plan.md']);
+  });
+
+  it('writes a copy with Save, which is then an ordinary document of the person’s', async () => {
+    const { host, editor, controller, state } = setup();
+    await controller.showDemo('Welcome to Redlines', WELCOME);
+    editor.type(`${WELCOME}Mine.\n`);
+    host.saveAsPath = '/docs/welcome.md';
+    // Save has no file to write to: it asks where.
+    expect(await controller.save()).toBe(true);
+    expect(host.writes).toEqual([{ path: '/docs/welcome.md', text: `${WELCOME}Mine.\n` }]);
+    expect(state()).toMatchObject({ path: '/docs/welcome.md', name: 'welcome.md', dirty: false });
+    expect(state()?.demo).toBeFalsy();
+    // Its edits are unsaved edits now, as in any document.
+    editor.type(`${WELCOME}Mine, and more.\n`);
+    expect(state()?.dirty).toBe(true);
+  });
+
+  it('is gone when another document takes its place', async () => {
+    const { controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.showDemo('Welcome to Redlines', WELCOME);
+    await controller.open('/docs/plan.md');
+    expect(state()?.demo).toBeFalsy();
+    expect(state()?.name).toBe('plan.md');
+  });
+});
+
 describe('a document in a session of windows', () => {
   const session = (leading: boolean, over: Partial<DocumentSession> = {}): DocumentSession => ({
     leading,
