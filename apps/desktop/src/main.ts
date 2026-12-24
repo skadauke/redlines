@@ -187,7 +187,7 @@ import { noteCommands, showBugMenu } from './dev-log-menu.ts';
 import { eventContext, logNotices } from './dev-log-notices.ts';
 import { linkedNotice } from './linked-notices.ts';
 import { runTour } from './onboarding.ts';
-import { requestWelcome, watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
+import { watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
 import sampleDocument from './sample.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
@@ -2721,10 +2721,9 @@ if (agentUpdates) {
 let onboarding = false;
 
 /**
- * The first-launch onboarding (#1206, design §5.11a). Its first three screens are the Preferences
- * window's Welcome mode, which holds the app's install commands (this window is granted none of
- * them): it is asked for through the page's storage and opened, and says how it ended. This window
- * then runs the tour.
+ * The first-launch onboarding (#1206, design §5.11a). Its first three screens are a window of their
+ * own (#2350), which holds the app's install commands (this window is granted none of them): it is
+ * opened, and says through the page's storage how it ended. This window then runs the tour.
  */
 async function runOnboarding(): Promise<void> {
   if (onboarding) return;
@@ -2732,8 +2731,7 @@ async function runOnboarding(): Promise<void> {
   try {
     noteStarted(localStorage);
     const ended = new Promise<WelcomeResult>((resolve) => watchWelcomeResult(resolve));
-    requestWelcome();
-    await invoke('open_preferences');
+    await invoke('open_welcome');
     if ((await ended) === 'finished') await runWelcomeTour();
   } catch (error) {
     console.error('Could not run the onboarding', error);
@@ -2747,7 +2745,7 @@ async function runOnboarding(): Promise<void> {
  * button, the palette, the sidebar and the report button.
  */
 async function runWelcomeTour(): Promise<void> {
-  // The Preferences window is in front: the tour is in this one.
+  // The first run's window was in front: the tour is in this one.
   if (isTauri)
     await getCurrentWindow()
       .setFocus()
@@ -3435,7 +3433,7 @@ if (isTauri) {
     }
   }
   // Debug only (the onboarding journey): `?onboarding` runs the tour in the plain page. Its first
-  // three screens are the Preferences page's Welcome mode (`/preferences.html?welcome`).
+  // three screens are the first run's own page (`/welcome.html`, #2350).
   if (import.meta.env.DEV && query.has('onboarding')) void runWelcomeTour();
   // Debug only (apps/desktop/journeys): the Playwright journeys start a document and read the
   // editor through this, in the plain page only. Nothing in a release build or the app has it.

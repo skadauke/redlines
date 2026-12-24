@@ -23,18 +23,29 @@ const LONG_SPREAD_HELD = Object.keys(LONG_SPREADS);
 /** A spread of anything but an array literal that spreads nothing: `...xs`, `...[...xs]`. */
 const SPREAD = 'SpreadElement:not([argument.type="ArrayExpression"])';
 const SPREAD_INSIDE = 'SpreadElement > ArrayExpression > SpreadElement';
-/** A member call by its name, written `a.name(...)` or `a['name'](...)`. */
+/** A member call by its name, written `a.name(...)`, `a['name'](...)` or ``a[`name`](...)``. */
 const named = (/** @type {string} */ names) =>
-  `:matches([callee.property.name=/^(${names})$/], [callee.property.value=/^(${names})$/])`;
+  `:matches([callee.property.name=/^(${names})$/], [callee.property.value=/^(${names})$/], [callee.property.quasis.0.value.cooked=/^(${names})$/])`;
+/** A call on `Math` or `String`, or on `globalThis.Math` and the like. */
+const on = (/** @type {string} */ object) =>
+  `:matches([callee.object.name="${object}"], [callee.object.property.name="${object}"])`;
+/** Every name a spread may not be passed to, bare or as a member. */
+const NAMES = 'push|unshift|splice|concat|min|max|fromCharCode|fromCodePoint|of';
+/** A function called through `call`, `apply` or `bind` on one of `NAMES`, in any spelling. */
+const through = (/** @type {string} */ how) =>
+  `CallExpression${named(how)}[callee.object.type="MemberExpression"]:matches([callee.object.property.name=/^(${NAMES})$/], [callee.object.property.value=/^(${NAMES})$/], [callee.object.property.quasis.0.value.cooked=/^(${NAMES})$/])`;
 const many = 'A spread passes each item as an argument, and a long array overflows the stack';
 
 /**
  * The calls that pass an array's items as arguments (#2258), each spelling of them: a spread into
  * `push`, `unshift`, `splice`, `concat`, `Math.min` or `Math.max`, `String.fromCharCode` or
- * `fromCodePoint`, `new Array` or `Array.of`; and the same by `apply` or `Reflect.apply`. A literal
- * array that spreads nothing is bounded and allowed; one that spreads is not.
+ * `fromCodePoint`, `new Array` or `Array.of`, by a name in quotes or a template's too, on
+ * `globalThis.Math` as well, a `min`, `max`, `fromCharCode` or `fromCodePoint` taken out of its
+ * object (`const { max } = Math`), and through `call` or `bind`; and the same by `apply` or
+ * `Reflect.apply`. A literal array that spreads nothing is bounded and allowed; one that spreads is
+ * not. `scripts/long-spreads.test.ts` runs each spelling through these rules.
  */
-const LONG_SPREAD_RULES = /** @type {[string, string][]} */ ([
+export const LONG_SPREAD_RULES = /** @type {[string, string][]} */ ([
   ['push|unshift', 'use pushAll (many.ts)'],
   ['splice|concat', 'use pushAll (many.ts), or a loop'],
 ])
@@ -46,14 +57,16 @@ const LONG_SPREAD_RULES = /** @type {[string, string][]} */ ([
   )
   .concat(
     /** @type {[string, string][]} */ ([
+      [`CallExpression${on('Math')}${named('min|max')}`, 'use minOf or maxOf (many.ts)'],
       [
-        `CallExpression[callee.object.name="Math"]${named('min|max')}`,
-        'use minOf or maxOf (many.ts)',
-      ],
-      [
-        `CallExpression[callee.object.name="String"]${named('fromCharCode|fromCodePoint')}`,
+        `CallExpression${on('String')}${named('fromCharCode|fromCodePoint')}`,
         'build the string in a loop or in chunks',
       ],
+      [
+        'CallExpression[callee.name=/^(min|max|fromCharCode|fromCodePoint)$/]',
+        'use minOf or maxOf (many.ts), or build the string in a loop',
+      ],
+      [through('call|bind'), 'use pushAll, minOf or maxOf (many.ts), or a loop'],
       ['NewExpression[callee.name="Array"]', 'use Array.from or a loop'],
       [`CallExpression[callee.object.name="Array"]${named('of')}`, 'use Array.from or a loop'],
     ]).flatMap(([call, use]) =>
@@ -63,7 +76,7 @@ const LONG_SPREAD_RULES = /** @type {[string, string][]} */ ([
       })),
     ),
     {
-      selector: `CallExpression${named('apply')}[callee.object.type="MemberExpression"]:matches([callee.object.property.name=/^(push|unshift|splice|concat|min|max|fromCharCode|fromCodePoint|of)$/], [callee.object.property.value=/^(push|unshift|splice|concat|min|max|fromCharCode|fromCodePoint|of)$/])`,
+      selector: through('apply'),
       message: `\`apply\` passes each item as an argument, and a long array overflows the stack: use pushAll, minOf or maxOf (many.ts), or a loop.`,
     },
     {

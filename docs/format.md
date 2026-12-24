@@ -4542,6 +4542,60 @@ the first piece that differs to the last. Then:
    line break in front of it (§3.2): the plain replacement would leave a blank line, which parts the
    paragraph or makes a list loose.
 
+**A change of blocks is one replacement (#2187).** Before the comparison, the blocks of the newest
+text are read as they are and as the agent asks them to be (`readBlocks`, §3.4: each leaf block with
+its kind and the containers it is in, and each quote and item where it starts). The blocks the two
+share at the start and at the end are left out. If blocks are left on both sides and they differ, in
+number or, pair by pair, in kind or in the kinds of the containers they are in, the edit changes
+what kind of block something is (an item made a heading), or joins or splits blocks (a two-item list
+made one paragraph, a paragraph parted in two). A heading's level is its kind (`readBlocks` reads
+`h1` to `h6`), so `# A` made `### A` is one replacement too. Words changed inside one line, in text
+that can't change a block (letters, digits, spaces and `.,;!?'"()`, after a letter on a line that
+no definition, HTML, fence or `$$` starts), are known to change none without reading the blocks. Such an edit is written as one substitution of the
+whole blocks it changes, old blocks to new, as a replacement by rule is (§3.12): the widening ladder
+starts at those blocks, from the first one's line inside its quotes to the last one's end, and goes
+out to their list or container where they alone don't read as asked. The substitution is the
+edit's only mark, and the editor draws its old text as the blocks they were, struck above the new
+ones (design §4).
+
+It is written only where all of this holds, and otherwise the edit goes on to the comparison below,
+with the same ids, and is written exactly as it would be without this rule (word by word, or
+widened by the ladder where that is refused):
+
+- its old text holds no other person's pending change or comment, no change ends at its edges (the
+  guard of #808), and none of the agent's own pending changes is folded into it, so that rejecting it
+  gives back the file's bytes as they were and accepting it gives the agent's text;
+- no pending split or other change of a line break, anyone's, the agent's own included, stands on
+  the break above the blocks or the one below them: a split runs on to the text after its break, so
+  rejecting it would join its line to the replacement's new text in one order of decisions and to
+  its old in another (#2305). Every order of deciding the marks from the block above to the one below
+  must give one text, and read as its newest view by micromark, as well. The stretch takes in a
+  mark that runs out of it (a split with the break after it, whose blank line starts a block: a split
+  in the item above, #2305's review), a few times over; a stretch that can't be read in bounds counts
+  as reading otherwise, and the edit is then written word by word, as before;
+- it is one substitution, with no marker in its payload, and no other mark inside or next to it;
+- the newest text reads exactly as asked, the original text is as it was, byte for byte, and
+  micromark reads the file as its newest view (§3.12's gate).
+
+In a long file the blocks are written in a piece of it (#2305): whole blocks around the edit, three
+on each side, each end a blank line before a line that starts with a letter, outside code, a comment,
+an HTML block that a blank line doesn't end (`<pre>`, `<script>`, `<style>`, `<textarea>`, `<?`, a
+declaration, CDATA) and every mark, with the file's ledger after them. The piece's body changes are the file's, and the
+file's ledger is written with the piece's new entries. The file with them is then read once, whole,
+and must hold every mark it had, read as asked in its newest view and as before in its original, and
+be read by micromark as its newest view. Where any of that fails, the file is written whole.
+
+An edit inside blocks that keep their kinds (words, a list number, an item rewritten as an item),
+an edit that only adds blocks or only takes them away, and blocks that `readBlocks` can't read (a
+tab, a link reference definition, §3.4) are left to the comparison. So is a list rewritten item by
+item: its items keep their kind, and each is compared on its own. The six tools and the `redlines`
+program write through the same function (`suggestReplaceAsOne`), so they write the same.
+
+Each order of decisions reads alike because there is one decision: accepting gives the newest text
+that was checked, and rejecting gives the old blocks, which are the original text, also checked.
+Tested: `agent-blocks.test.ts` (the shapes, in and out of a quote and an item, LF and CRLF, beside
+another person's mark, and a sweep of random documents with other people's marks, every order).
+
 **Blocks.** A block is a paragraph (also one in a list item or a quote), a heading or a table cell,
 and an edit of several blocks is judged block by block. Unchanged text that holds a blank line, or
 a line break before a line that starts a block (a list item, a heading, a table row, a quote of
