@@ -812,7 +812,15 @@ test.describe('tables @tables', () => {
           ].map((el) => ({ color: getComputedStyle(el).color, ink })),
           cells: cells.map((cell) => {
             const style = getComputedStyle(cell);
+            // The author's color, as the cell resolves it.
+            const color = document.createElement('span');
+            color.style.color = 'var(--rl-color)';
+            cell.append(color);
+            const author = getComputedStyle(color).color;
+            color.remove();
             return {
+              plain: cell.classList.contains('rl-ins-col-plain'),
+              author,
               // The tint is painted from column line to column line (#673): a gradient over the box, and a
               // block before it over the gap; the cell's own fill (a change's tint) is not drawn.
               fill: style.backgroundImage,
@@ -829,8 +837,19 @@ test.describe('tables @tables', () => {
         expect(cell.fill, `cell ${i} has the selection blue`).toContain(paint.selection);
         expect(cell.under, `cell ${i} shows no change's tint under it`).toBe('rgba(0, 0, 0, 0)');
         expect(cell.outline, `cell ${i} has no outline`).toBe('none');
-        expect(cell.shadow, `cell ${i} has no shadow`).toBe('none');
+        if (cell.plain) {
+          // Simple's added column keeps a bar in its author's color at its left edge (#2193).
+          expect(cell.shadow, `cell ${i}, added, keeps its bar`).toContain('inset');
+          expect(cell.shadow, `cell ${i}, added, keeps its bar`).toContain(cell.author);
+          expect(cell.shadow, `cell ${i}, added, keeps its bar`).toContain('2px 0px 0px');
+        } else {
+          expect(cell.shadow, `cell ${i} has no shadow`).toBe('none');
+        }
       }
+      expect(
+        paint.cells.filter((cell) => cell.plain).length,
+        'the added column is plain in Simple only, a cell in each of its four rows',
+      ).toBe(view === 'simple' ? 4 : 0);
       expect(paint.inks.length, 'a change inside a selected cell is drawn').toBeGreaterThan(0);
       for (const one of paint.inks) {
         expect(one.color, 'changed text inside a selected cell takes the ink').toBe(one.ink);
