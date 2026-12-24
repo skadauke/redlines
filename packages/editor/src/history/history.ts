@@ -978,6 +978,43 @@ function takenBack(event: HistEvent, state: EditorState): ChangeSet | 'nothing' 
 }
 
 /**
+ * The changes Undo writes for a step taken back as it was recorded. A step whose ledger changes
+ * another person's edit has made stale is made again, on the body, with its ledger from its notes.
+ * So is one that, as recorded, would leave a second ledger there: its ledger changes were made for a
+ * ledger that is not the one that stands now (another window's write that hasn't reached the
+ * history yet). Only that: the text it gives back is otherwise exactly what it recorded.
+ */
+function plainWay(event: HistEvent, state: EditorState): ChangeSet {
+  const changes = event.changes!;
+  const ledgers = (text: string) => text.match(/^<!-- redlines/gm)?.length ?? 0;
+  const breaks = (): boolean => {
+    const was = state.doc.toString();
+    return ledgers(changes.apply(state.doc).toString()) > Math.max(1, ledgers(was));
+  };
+  return event.meta.entries && (event.meta.ledgerStale || breaks())
+    ? settled(state.doc.toString(), bodyEdits(changes, state.doc.toString()), event.meta.entries)
+    : changes;
+}
+
+/** `branch` without the steps at its top that leave nothing to take back in `state`. */
+function withoutDead(branch: Branch, state: EditorState): Branch {
+  let left = branch;
+  while (left.length > 0) {
+    const top = left[left.length - 1]!;
+    if (!top.changes || top.effects.length > 0) break;
+    const touched = !!top.meta.person && !!top.meta.touchedBy;
+    // Untouched, a step whose changes give the text back as it is (what they deleted put back).
+    const dead = touched
+      ? takenBack(top, state) === 'nothing'
+      : plainWay(top, state).apply(state.doc).eq(state.doc);
+    if (!dead) break;
+    left = left.length === 1 ? none : left.slice(0, left.length - 1);
+    if (top.mapped) left = addMappingToBranch(left, top.mapped);
+  }
+  return left;
+}
+
+/**
  * The changes from the text `recorded` makes of `doc` to the text `written` makes of it, as small
  * as their pieces allow: where both write the same bytes, nothing (a mapping over a deletion and
  * the same text put back would take the steps below away with it).
@@ -1443,24 +1480,8 @@ class HistoryState {
           ledgerStale: false,
         };
       };
-      // A step whose ledger changes another person's edit has made stale is made again, on the
-      // body, with its ledger from its notes.
-      // So is one that, as recorded, would leave a second ledger there: its ledger changes were made
-      // for a ledger that is not the one that stands now (another window's write that hasn't reached
-      // the history yet). Only that: the text it gives back is otherwise exactly what it recorded.
-      const ledgers = (text: string) => text.match(/^<!-- redlines/gm)?.length ?? 0;
-      const breaks = (): boolean => {
-        const was = state.doc.toString();
-        return ledgers(event.changes!.apply(state.doc).toString()) > Math.max(1, ledgers(was));
-      };
-      const changes =
-        event.meta.entries && !personal && (event.meta.ledgerStale || breaks())
-          ? settled(
-              state.doc.toString(),
-              bodyEdits(event.changes, state.doc.toString()),
-              event.meta.entries,
-            )
-          : event.changes;
+      // As recorded, or made again with its ledger from its notes (`plainWay`).
+      const changes = personal ? event.changes : plainWay(event, state);
       const meta = personal ? noted(personal) : noted(changes);
       // A step made again (its ledger from its notes) writes other bytes than it recorded: the
       // steps below are mapped over that difference, as below for a personal one (#2461).
@@ -1474,6 +1495,10 @@ class HistoryState {
         // difference too: else a step below, taken back next, takes back bytes of the others'
         // text, or a change set of the wrong length (#2461).
         rest = addMappingToBranch(rest, difference(state.doc, event.changes, personal));
+        // A step below that this take-back left nothing of (the Return whose split went with the
+        // letter's mark) goes with it: else the next press would take back nothing and say
+        // nothing (the review of #2490).
+        rest = withoutDead(rest, state.update({ changes: personal, filter: false }).state);
         let from = -1;
         let to = 0;
         // Where it changed the body: the ledger's changes are no place for the caret.

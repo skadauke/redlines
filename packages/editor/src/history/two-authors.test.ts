@@ -319,7 +319,10 @@ function runRow(
     // A undoes until nothing is left of its steps (at most three).
     let undos = 0;
     for (let i = 0; i < 3 && undoDepth(A.view.state) > 0; i++) {
+      const was = A.view.state.doc.toString();
       undoSayingWhy(A.view);
+      // Every press takes something back: a key is never a silent no-op.
+      if (A.view.state.doc.toString() === was) fails.push(`A undo ${undos + 1}: nothing changed`);
       parsed(A);
       forward(sentA, B, 'ada');
       undos++;
@@ -335,7 +338,9 @@ function runRow(
     if (pl) fails.push(`after undos: ${pl}`);
     // A redoes all.
     for (let i = 0; i < undos; i++) {
+      const was = A.view.state.doc.toString();
       redoSayingWhy(A.view);
+      if (A.view.state.doc.toString() === was) fails.push(`A redo ${i + 1}: nothing changed`);
       parsed(A);
       forward(sentA, B, 'ada');
       check(`A redo ${i + 1}`, 1, () => placed(nv(A.view.state.doc.toString()), p, s, true));
