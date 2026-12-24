@@ -6557,9 +6557,21 @@ export function trackedEdits(
   const theirsInTheWay = (made: TrackedEdits) => {
     if (theirsTakenInSoFar() === taken) return;
     if (!foldsTheirs(text, edits, made.changes, ctx)) return;
-    throw theirsTakenInMessage() === TAKES_IN
-      ? new EditError(TAKES_IN, 'no-legal-placement')
-      : new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    if (theirsTakenInMessage() !== TAKES_IN) {
+      throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    }
+    // Only their comments are in the way, and the edit without tracking would hide them in code
+    // too: that is the refusal, which names whose comments they are (#2465's review).
+    if (edits.length === 1) {
+      try {
+        untrackedEdit(text, edits[0]!, { dialect: ctx.dialect });
+      } catch (error) {
+        if (error instanceof EditError && error.code === 'would-hide-marks' && error.marks) {
+          throw error;
+        }
+      }
+    }
+    throw new EditError(TAKES_IN, 'no-legal-placement');
   };
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;

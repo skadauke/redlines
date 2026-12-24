@@ -218,6 +218,7 @@ export function hiddenError(
     return new EditError(
       'Accepting this would lose a comment next to it. Delete or resolve the comment first.',
       'would-hide-marks',
+      marks,
     );
   }
   return new EditError(
@@ -424,7 +425,12 @@ function assertOutOfIndentedCode(
   if (written && options.inCode !== undefined) throw new EditError(options.inCode, 'inside-code');
   const marks = [...before.marks, ...parsedAfter.marks];
   const comment = marks.some((mark) => mark.kind === 'cmt' && grown.includes(mark.id));
-  throw hiddenError(options.removes === true, comment);
+  // Where only comments would be hidden, their ids go with the refusal, for the editor to name
+  // whose they are: a comment has nothing to accept (#2465's review).
+  const onlyComments = grown.every((id) =>
+    marks.some((mark) => mark.id === id && mark.kind === 'cmt'),
+  );
+  throw hiddenError(options.removes === true, comment, onlyComments ? grown : undefined);
 }
 
 /** Warnings about how the markers of a mark fit together, which a change must not cause. */

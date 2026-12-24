@@ -1112,7 +1112,27 @@ function rewritten(
  * which is left out unsaid, as if it hadn't been offered.
  */
 function refused(tr: Transaction, error: EditError): TransactionSpec {
-  return tr.isUserEvent(AUTOCORRECTION) ? {} : { effects: refusedEditEffect.of(error.message) };
+  return tr.isUserEvent(AUTOCORRECTION)
+    ? {}
+    : { effects: refusedEditEffect.of(refusalWords(tr.startState, error)) };
+}
+
+/**
+ * The words of a refusal for people. An edit that would hide only other people's comments in code
+ * names whose comments they are: a comment has nothing to accept, and no question fits (#2465's
+ * review). Any other refusal in its own words.
+ */
+function refusalWords(state: EditorState, error: EditError): string {
+  if (error.code !== 'would-hide-marks' || !error.marks?.length) return error.message;
+  const parsed = state.field(parsedField);
+  const me = state.facet(authorFacet)?.handle;
+  const marks = parsed.marks.filter((mark) => error.marks!.includes(mark.id));
+  if (marks.length === 0 || marks.some((mark) => mark.kind !== 'cmt' || mark.entry.by === me)) {
+    return error.message;
+  }
+  const who = ownersOf(state, parsed, marks);
+  const one = marks.length === 1;
+  return `This edit would hide ${who} ${one ? 'comment' : 'comments'} in code, where ${one ? 'it' : 'they'} would no longer be read. Edit the source in Plain with Track Changes off instead.`;
 }
 
 /**

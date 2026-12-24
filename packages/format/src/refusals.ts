@@ -343,6 +343,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'info',
     'shows an error or a refusal that has its own tier',
   ],
+  [
+    'packages/editor/src/tracked/typing.ts',
+    'refusalWords(tr.startState, error)',
+    'info',
+    "shows a refusal that has its own tier, naming whose comments an edit would hide in code (#2465's review)",
+  ],
   ['packages/format/src/agent.ts', 'INSERTION_STUCK', 'widen', 'inventory #190'],
   ['packages/format/src/agent.ts', 'JOIN_REFUSED', 'widen', 'inventory #189'],
   ['packages/format/src/agent.ts', 'NO_MATCH', 'keep', 'inventory #187'],
