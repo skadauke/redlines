@@ -245,6 +245,21 @@ export function payloadMarksOf(parsed: Parsed): PayloadFound[] {
   return found;
 }
 
+/**
+ * The pending changes that the old text of a replacement holds, at every depth, in the order of
+ * the body: tracked changes, not comments or highlights. Accepting the replacement keeps its new
+ * text, which reads their words as they were written, whatever is decided on them (#2325). Empty
+ * for any other kind of mark.
+ */
+export function heldChangesOf(parsed: Parsed, mark: MarkRange): MarkRange[] {
+  if (mark.kind !== 'sub' || parsed.payloads.length === 0) return [];
+  return payloadMarksOf(parsed)
+    .filter(({ mark: held, chain }) => chain[0]?.owner === mark.id && isTracked(held))
+    .map((found) => found.mark);
+}
+
+const isTracked = (mark: MarkRange) => mark.kind !== 'cmt' && mark.kind !== 'hl';
+
 /** The mark with this id that a payload holds, and the payloads it is in. */
 export function findInPayload(parsed: Parsed, id: string): PayloadFound | undefined {
   if (parsed.payloads.length === 0) return undefined;

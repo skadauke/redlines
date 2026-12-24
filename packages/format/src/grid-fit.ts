@@ -1,8 +1,9 @@
 // The fitting of an edit to a grid table of pandoc (format §9.7): the text goes into the cell, the
 // cell's padding takes it up, and where there is no room the column is made wider on every line, or
 // the cell gets a line more. Every table fitted is read back (`checked`), and `grid-table.ts`
-// holds the file written to it (`gridsStand`). This is the part of grid tables that moves to the
-// Quarto plugin (#2237); until it does, `grid-table.ts` registers it as the default.
+// holds the file written to it (`gridsStand`). This is the Quarto plugin's part of grid tables
+// (#2237): the library never imports it, and a host registers it (`useGridTables`), the command
+// line at startup and the app when a `.qmd` or `.Rmd` file opens (`@redlines/format/grid-fit`).
 
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';

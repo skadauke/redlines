@@ -152,6 +152,8 @@ function commands() {
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
     pastePlain: vi.fn(),
+    selectMore: vi.fn(),
+    selectAll: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     zoomIn: vi.fn(),
@@ -166,6 +168,7 @@ function commands() {
     openAbout: vi.fn(),
     openPreferences: vi.fn(),
     showAgentLogs: vi.fn(),
+    welcomeDocument: vi.fn(),
     reportProblem: vi.fn(),
     revealCrashLog: vi.fn(),
   } satisfies MenuCommands;

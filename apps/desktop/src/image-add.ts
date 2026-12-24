@@ -107,6 +107,8 @@ export async function addImages(
       document = adding.document();
     }
     if (document.path === null) return spot.release();
+    // Asked first where the links can only go in without tracking: on Cancel nothing is saved.
+    if (spot.ready && !(await spot.ready())) return spot.release();
     const added = await adding.addImages(document.path, adding.folderName(), source);
     if (added.paths.length) {
       await adding.beforeInsert?.(added.paths);
