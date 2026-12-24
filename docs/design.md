@@ -982,7 +982,9 @@ Redlines covers everything in the Markdown Guide's
 - **Blocks in a quote** (#1904): a block in a quote is drawn as it is outside one, inside the
   quote's bar, at any depth. Code is its box with none of the quote's `>` in it (they show where
   the caret is, as on the quote's other lines), a quote in a quote has a bar of its own beside the
-  outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
+  outer one, and an HTML block is drawn (in a list item too). A list item in a quote hangs as it
+  does outside one (#2505): its marker, its text, its later paragraphs and a picture of its own line
+  up after the quote's bar; code and a quote in such an item stay at the quote's text. The quote's bar goes on through the
   space between two of its blocks, and starts and stops at the space around the quote. An HTML
   block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
   after it is drawn as itself. So are its changes: a block deleted or replaced whole in a quote is
