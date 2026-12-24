@@ -569,6 +569,9 @@ function planOrAsk<T extends unknown[]>(
     const accepted = acceptable(choices);
     return accepted ? { ...edit, accepted } : edit;
   }
+  // A plan refused for taking another person's change in, that names its own edit without
+  // tracking (`untracked`), asks that, never to accept their change first (#2202, #2368).
+  if (edit.untracked && edit.refusal === TAKES_IN) return edit;
   const accepted = acceptable(acceptChoices(state));
   if (accepted) return { ...edit, accepted };
   if (!state.field(trackingField, false)) return edit;
@@ -1287,7 +1290,7 @@ const paragraphKey = (forward: boolean, extend: boolean) =>
   });
 
 /**
- * ⌥← and ⌥→ (with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
+ * ⌥← and ⌥→ (Ctrl off the Mac; with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
  * line break in other Mac apps: the word move goes on from the end of the text above, or the start
  * of the text below, never resting in the hidden lines between. Inside the text it is CodeMirror's.
  */
@@ -1866,8 +1869,11 @@ export function blockKeys(): Extension {
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },
         { key: 'Shift-Alt-ArrowDown', run: paragraphKey(true, true) },
-        { key: 'Alt-ArrowLeft', run: groupKey(false, false) },
-        { key: 'Alt-ArrowRight', run: groupKey(true, false) },
+        // The word move: ⌥ on the Mac, Ctrl elsewhere, as CodeMirror's own (#2309): a caret that
+        // CodeMirror's word-left put at column 0 would be put back by the resting filter. A word
+        // selection is no caret, which the filter leaves be: its ⇧ forms stay as they were.
+        { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', run: groupKey(false, false) },
+        { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', run: groupKey(true, false) },
         { key: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
         { key: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
         { key: 'Tab', run: tabKey(false) },
