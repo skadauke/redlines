@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, file, problemsOf } from './test-helpers.ts';
 import { fineEdits, trackedEdits } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
 
@@ -51,6 +51,8 @@ describe('a letter after another person’s marks that are all of an item’s te
               ]);
               expect(bodyOf(written)).not.toContain('<!--sub');
               expect(bodyOf(written)).toContain(`${typed}<!--/zbb9-->`);
+              // No ledger entry of his is lost (#2598).
+              expect(problemsOf(read)).toEqual(problemsOf(parse(text)));
               expectSound(what, written);
             },
           );
@@ -112,4 +114,30 @@ describe('with Track Changes off (#2546)', () => {
     const text = file(body, { cq29: 'bo' });
     expectSound(body, off(text, body.length, 'x'));
   });
+});
+
+// His marks far from the edit, in a paragraph before the list and one after it: their entries stay,
+// as the marks do (#2598).
+describe('his marks far from the edit keep their entries (#2546)', () => {
+  for (const tracking of [true, false])
+    for (const nl of ['\n', '\r\n'])
+      it(`Track Changes ${tracking ? 'on' : 'off'}${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+        const text = file(
+          'Alpha <!--ins k3x9-->new<!--/k3x9--> one.\n\n- <!--del cq29 pw-->\n\nOmega <!--del m7w2 old--> two.',
+          { k3x9: 'bo', cq29: 'bo', m7w2: 'bo' },
+        ).replaceAll('\n', nl);
+        const at = text.indexOf('pw-->') + 5;
+        const edit = [{ from: at, to: at, insert: 'x' }];
+        const written = applyChanges(
+          text,
+          tracking
+            ? fineEdits(text, edit, context(ada, ['zbb9'])).changes
+            : untrackedEdit(text, edit[0]!, context(ada, [])),
+        );
+        const read = parse(written);
+        for (const id of ['k3x9', 'cq29', 'm7w2'])
+          expect(read.marks.find((mark) => mark.id === id)?.entry.by).toBe('bo');
+        expect(problemsOf(read)).toEqual(problemsOf(parse(text)));
+        expectSound('far', written);
+      });
 });
