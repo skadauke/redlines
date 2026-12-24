@@ -613,10 +613,14 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     }
     // Under an empty item, on the second of two blank lines of the quote, the paragraph takes this
     // line's place, so that one blank line stays on each side of it (#2526's review, round 2).
+    // Written at the end of the blank line above, so that it is an insertion and this line stays
+    // as it is, its space and all: a replacement of that space would be written wide, with the
+    // blocks around it (#2526's review, round 3).
     if (emptyText && !blankBelow && n < line.number - 1) {
+      const point = start.doc.line(line.number - 1).to;
       return {
-        changes: { from: line.from + bare.length, to: line.to, insert: ` ${typed}\n${bare}` },
-        selection: EditorSelection.cursor(line.from + bare.length + 1 + typed.length),
+        changes: { from: point, insert: `\n${bare} ${typed}` },
+        selection: EditorSelection.cursor(point + bare.length + 2 + typed.length),
         annotations: [...annotationsOf(tr), caretAfterText(line.from, `${bare} ${typed}`)],
         effects: tr.effects,
         scrollIntoView: tr.scrollIntoView,

@@ -3,7 +3,15 @@
 // view hides (#2419): it goes into the quote, after the `>`, as a person reads that line, and another
 // person's pending change in the quote stays theirs.
 
-import { applyChanges, newestView, parse, rejectAll } from '@redlines/format';
+import {
+  accept,
+  applyChanges,
+  EditError,
+  newestView,
+  parse,
+  reject,
+  rejectAll,
+} from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { parsed } from '../test-editors.ts';
@@ -621,6 +629,24 @@ describe('under an empty item, the bytes written', () => {
     true,
     `> -\n>${INS}<!--split thgm-->\n> x<!--/d4nj-->\n>\n> two ${BDF}`,
   ]);
+  // The second blank line written with its space (`> `): the letter is put in front of what the
+  // line holds, an insertion, Bo's change outside it (#2526's review, round 3).
+  ROWS.push([
+    '`> -` above two blank lines, the second `> `',
+    `> -\n>\n> \n> two ${BDF}`,
+    2,
+    false,
+    true,
+    `> -\n>${INS}<!--split thgm-->\n> x<!--/d4nj-->\n> \n> two ${BDF}`,
+  ]);
+  ROWS.push([
+    '`> -` above two blank lines, the second `> `',
+    `> -\n>\n> \n> two ${BDF}`,
+    2,
+    false,
+    false,
+    `> -\n>\n> x\n> \n> two ${BDF}`,
+  ]);
   // Two blank lines: the paragraph takes the second's place, one blank line on each side.
   ROWS.push([
     '`> -` above two blank lines',
@@ -646,5 +672,45 @@ describe('under an empty item, the bytes written', () => {
         expect(text.slice(0, text.indexOf(`${nl}${nl}<!-- redlines`)), text).toBe(
           want.replaceAll('\n', nl),
         );
+      });
+});
+
+// The second blank line under an empty item, `>` or `> ` (#2526's review, round 3): Ada's insertion
+// and Bo's each decided alone give a file that reads as it should, and Bo's insertion stays byte for
+// byte his, outside Ada's. The split inside Ada's insertion, at the end of a blank `>` line, can't
+// be decided before its insertion, as on the Epic's same bytes: the format says so and leaves the
+// file as it is.
+describe('a letter on the second blank line under an empty item, each mark decided alone', () => {
+  const BDF = '<!--ins bdf2-->new<!--/bdf2-->';
+  for (const second of ['>', '> '])
+    for (const nl of ['\n', '\r\n'])
+      it(`\`${second}\`${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+        seed = 11;
+        const doc = `> -\n>\n${second}\n> two ${BDF}`;
+        const ledger = `\n\n<!-- redlines\nversion: 1\nmarks:\n  bdf2: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
+        const editor = load((doc + ledger).replaceAll('\n', nl), true);
+        typeAt(editor, editor.view.state.doc.line(3).from, 'x');
+        const text = editor.getDoc();
+        const body = (file: string) => file.split(`${nl}${nl}<!-- redlines`)[0]!;
+        const original = (file: string) => body(applyChanges(file, rejectAll(file)));
+        expect(body(text)).toBe(
+          `> -\n><!--ins d4nj--><!--split thgm-->\n> x<!--/d4nj-->\n${second}\n> two ${BDF}`.replaceAll(
+            '\n',
+            nl,
+          ),
+        );
+        for (const id of ['d4nj', 'bdf2', 'thgm'])
+          for (const decide of [accept, reject]) {
+            if (id === 'thgm') {
+              expect(() => decide(text, id), `${decide.name} ${id}`).toThrow(EditError);
+              continue;
+            }
+            const after = applyChanges(text, decide(text, id));
+            expect(parse(after).warnings, `${decide.name} ${id}`).toEqual([]);
+            if (id !== 'bdf2') expect(body(after), `${decide.name} ${id}`).toContain(BDF);
+            // Accepting leaves the newest view as it was, rejecting the original.
+            if (decide === accept) expect(newestView(after).text).toBe(newestView(text).text);
+            else expect(original(after)).toBe(original(text));
+          }
       });
 });
