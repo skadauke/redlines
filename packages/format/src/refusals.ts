@@ -739,7 +739,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/track.ts',
     "This change can't be tracked without taking in $",
     'alert',
-    "#2462: an ordinary key (a list marker typed in the item that Return opened, `- *`) whose fine write reads otherwise and whose unit's replacement would fold another person's change into its old text, where no write leaves their marks out (`theirsKeptOut`): the words name whose change, and the editor asks to make the key without tracking, which keeps every mark; it wrote the fold before",
+    "#2462: an ordinary key (a list marker typed in the item that Return opened, `- *`) whose fine write reads otherwise and whose unit's replacement would take another person's comment or highlight into its old text, where accepting it loses them, where no write leaves their marks out (`theirsKeptOut`): the words name whose change, and the editor asks to make the key without tracking, which keeps every mark; it wrote the fold before",
   ],
   [
     'packages/editor/src/blocks/joins.ts',

@@ -7803,15 +7803,14 @@ const ITEM_IN_ITEM = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?:[-*+]|\d{1,9}[.
 const MARKERS = /<!--(?:(?!-->)[^])*-->/g;
 
 /**
- * An ordinary key (text typed at the caret, a line break with it where the editor writes the item
- * that Return opened as the key is typed) whose unit's replacement would hold another person's
- * pending change in its old text (#2462: a list marker typed in that item, `- *`, widened to the
- * list with their insertion in it): their change is never
- * folded into the author's. The write that leaves their marks out of its old text
- * (`theirsKeptOut`), where one reads right; otherwise the key is asked about, in words that name
- * whose change it would take in, and the editor offers to make it without tracking, which keeps
- * their change as it is; asked only where the key leaves an item holding an item. Undefined where the key is no ordinary one or the replacement holds none
- * of theirs: the replacement stands.
+ * An ordinary key that leaves an item holding an item (#2462: a list marker typed in the item that
+ * Return opened, `- *`, with a line break with it where the editor writes that item as the key is
+ * typed), whose unit's replacement would hold another person's comment or highlight in its old
+ * text, which accepting the replacement loses (their pending changes are held, which accepting it
+ * settles, #2325). The write that leaves their marks out of its old text (`theirsKeptOut`), where
+ * one reads right; otherwise the key is asked about, in words that name whose comment it would
+ * take in, and the editor offers to make it without tracking, which keeps it as it is. Undefined
+ * elsewhere: the replacement stands.
  */
 function keyKeepsTheirsOut(
   text: string,
@@ -7835,7 +7834,12 @@ function keyKeepsTheirsOut(
   if (!ITEM_IN_ITEM.test(keyed)) return undefined;
   const { author } = again();
   const parsed = parse(text);
-  const theirs = parsed.marks.filter((mark) => mark.entry.by !== author.handle);
+  // (their comments and highlights: a replacement holds their tracked changes, which accepting it
+  // settles, every order reading alike, format §3.12 and #2325, but a comment or a highlight in its
+  // old text is lost when it is accepted)
+  const theirs = parsed.marks.filter(
+    (mark) => mark.entry.by !== author.handle && (mark.kind === 'cmt' || mark.kind === 'hl'),
+  );
   if (theirs.length === 0) return undefined;
   const ids = new Set(theirs.map((mark) => mark.id));
   const held = payloadMarksOf(parse(applyChanges(text, whole.changes)))

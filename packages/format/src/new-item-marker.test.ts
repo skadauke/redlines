@@ -1,12 +1,13 @@
 // A list marker typed in the item that Return opened (#2462): `- *` is an item that holds an empty
 // bullet item, and a marker beside the `*` on its line makes it a paragraph, so the fine write reads
-// otherwise and the unit is replaced. Where that replacement would take another person's pending
-// change into its old text, it is never written: the key is asked about, in words that name whose
-// change it is, and the editor offers to make it without tracking.
+// otherwise and the unit is replaced. The replacement holds another person's pending change in its
+// old text, which accepting it settles, every order reading alike (format §3.12, #2325): written as
+// before. Their comment or highlight there would be lost when it is accepted: the key is asked
+// about, in words that name whose comment, and the editor offers to make it without tracking.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
-import { readsAsNewest } from './oracle.ts';
+import { expectSound, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { ada, context } from './test-helpers.ts';
@@ -72,24 +73,32 @@ describe("a list marker typed in the item Return opened, beside another person's
       { bq29: 'bo', zbb9: 'ada' },
       "Bo Chen's insertion",
     ],
+    [
+      "Bo's comment in a quote's item",
+      '> - pw <!--cmt bq29-->bo<!--/bq29--><!--split zbb9-->\n> - ‸',
+      { zbb9: 'ada' },
+      "Bo Chen's comment",
+    ],
   ];
   for (const [name, body, marks, whose] of shapes) {
     for (const crlf of [false, true]) {
       for (const key of ['*']) {
-        it(`${name}, \`${key}\`${crlf ? ', CRLF' : ''}: asked, naming his change, or written with it his`, () => {
-          const { write } = typed(body, key, marks, name.includes('comment') ? COMMENT : '', crlf);
-          let out: string | undefined;
+        const comment = name.includes('comment');
+        it(`${name}, \`${key}\`${crlf ? ', CRLF' : ''}: ${comment ? 'asked, naming his comment' : 'the replacement that holds his change, sound'}`, () => {
+          const { write } = typed(body, key, marks, comment ? COMMENT : '', crlf);
+          if (!comment) {
+            // (his insertion held in the old text, settled when Ada's change is accepted)
+            const out = write();
+            expect(payloadMarksOf(parse(out)).map(({ mark }) => mark.id)).toEqual(['bq29']);
+            expect(readsAsNewest(out)).toBe(true);
+            expectSound(name, out);
+            return;
+          }
           let thrown: unknown;
           try {
-            out = write();
+            write();
           } catch (error) {
             thrown = error;
-          }
-          if (out !== undefined) {
-            expect(payloadMarksOf(parse(out))).toEqual([]);
-            expect(parse(out).marks.some((mark) => mark.id === 'bq29')).toBe(true);
-            expect(readsAsNewest(out)).toBe(true);
-            return;
           }
           expect(thrown).toBeInstanceOf(EditError);
           expect((thrown as EditError).message).toBe(
