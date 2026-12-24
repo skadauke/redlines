@@ -2349,7 +2349,10 @@ screen is taller than the Mac's screen (a large zoom on a small Mac) does the wi
 screen's visible height, and then the screen's words scroll with its buttons in view under them,
 and the scroll bar is drawn all the time, so that the person sees there is more (#2351). Esc and
 Tab work wherever the focus is in it; the File menu's Close closes it as ⌘W does, and so for
-Preferences, which has no window buttons either. Its text keeps the interface's sizes. It is a
+Preferences, which has no window buttons either. Its text keeps the sizes of the window's frame
+(`--rl-size-ui-frame` and `--rl-size-ui-small-frame`) at every text size, as the title bar does,
+and it takes the window zoom the app hands a new page (`src/zoom-level.ts`), so that it grows with
+the zoom as Preferences does and not with the text size. It is a
 window of its own because it holds the app's install commands, which the window that draws
 documents is never granted. Then comes the **tour**, which the document window runs when the first
 run's window says it is done (through the page's storage) and closes.
@@ -2389,8 +2392,14 @@ question's default button.
    named (Preferences › Agents: the agent's sheet, Use when no agent is named). Under them **Teach
    them Redlines**, checked: the Redlines skill for the agents found (what Preferences › Agents
    installs, for Claude and Codex), so that they keep changes and comments when they edit a Markdown
-   file outside Redlines. It is installed as Continue is pressed, and the next screen says so only
-   when it failed. A line at the foot says where other kinds of agent are added: "OpenClaw, or
+   file outside Redlines. Its line says where it is written (`~/.claude/skills`,
+   `~/.agents/skills`, for the agents found), and, where Claude is found, Preferences' note that
+   Claude Code lists the skill twice beside its plugin. It is installed as Continue is pressed, and
+   the next screen says so only when it failed, for which agent if for one and not the other, with
+   "Preferences › Agents can try it again". Until the agents are found the keys are on the line
+   that says they are looked for (a status, which VoiceOver reads as it changes) and Continue waits;
+   then they go to the choice, or with nothing to choose to Continue. The choice is kept going Back
+   and forth. A line at the foot says where other kinds of agent are added: "OpenClaw, or
    another kind of agent: Preferences › Agents › Add Agent…". With none found it says so, names the
    kinds Redlines runs and points to Preferences › Agents, and offers no skill; on Windows it says
    that agents aren't available there yet. Esc goes on and saves and installs nothing.
@@ -2405,11 +2414,27 @@ question's default button.
    unchecked is skipped, and a row that fails says why and where Preferences can try it another
    way. What each install said stays in view until Continue. Each install is the app's own command:
    the onboarding writes nothing itself. Esc goes on and installs nothing.
-4. **Try it in a real document.** No count. A short document is ready, and a small picture of it
-   shows its first lines with their changes. **Try It** ends the first run and the tour follows;
+4. **Try it in a real document.** No count, and the line "A short document is ready, with changes
+   and a comment in it, and a few cards show you around. It stays in Help › Welcome to Redlines.",
+   which is the way back to it after any ending. A small picture of it shows its first lines with
+   their changes. **Try It** ends the first run and the tour follows;
    **New Empty Document**, at the left in Skip Setup's place, ends it with no tour, and so does Esc.
-**The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
-document in the first window, if nothing else is open in it, and shows five cards, one at a time
+
+**Welcome to Redlines** (#2351) is the app's own document to try it in (`welcome-document.md`,
+bundled into the app alone): a heading, two short paragraphs in the website's words and a line
+that says what to try, with real tracked changes by a made-up colleague, Bo (a substitution and a
+deletion to accept or reject, and a comment), and an insertion by Claude, with its reason, which
+also answers Bo's comment in its thread. It opens with Track Changes on, under its own name. It is
+edited as any document is, but it is no file and never one: it has no path, nothing in it is ever
+unsaved (no "Edited", no question on closing or quitting, no autosave), it is never a recent
+document, and no session or crash recovery brings it back, since nothing holds it. Save and Save
+As ask where to write a copy, and the window then holds that copy, an ordinary document of the
+person's. A file the app is given never takes its window's place. **Help › Welcome to Redlines**,
+in every build, opens it in the window it is chosen in when that window holds nothing, and
+otherwise in a window of its own, of which there is only ever one (`open_welcome_document`).
+
+**The tour,** in the document window, which comes forward. It opens Welcome to Redlines in the
+first window, if nothing else is open in it, and shows five cards, one at a time
 with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
 look for in bold: the Redlines pen (Track Changes); the views button (**Clean**, **Redlines**,
 **Plain**); the command palette (**⇧⌘P**: it has no button, so its card stands in the middle of the
@@ -2421,11 +2446,13 @@ chooses to add it (the lines around a refusal, #1562). After the
 report button's card the sidebar is put back as it was, closed if it was closed. The last card
 says **Done**.
 
-**Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
-the row, apart from Skip and Continue, ends the setup from any screen, and the tour with it (the
-setup's window tells the document window "skipped", and no tour starts). A step's answer is kept when
-it is made. The app notes that the onboarding began, and that it finished when the three screens do
-(`redlines.onboarding` in the page's storage); closing its window (⌘W) or quitting in the middle
+**Skip and resume.** Esc on a question goes on to the next and saves nothing of it; **Skip Setup**,
+a button at the left of the row, ends the setup from any screen, and the tour with it (the setup's
+window tells the document window "skipped", and no tour starts). A question's answers are saved by
+its default button. The app notes that the onboarding began, and that it finished when the person
+leaves the offer, by Try It, New Empty Document or Esc, or leaves the welcome by Esc, or chooses
+Skip Setup on any screen: from then on it is never shown again, and Help › Welcome to Redlines is
+the way back to the document to try it in (`redlines.onboarding` in the page's storage); closing its window (⌘W) or quitting in the middle
 starts it again at the first screen at the next launch,
 with the answers so far filled in. An app that already has settings from an earlier build is not
 on a first launch and never shows it. Only the first window of a launch shows it, never a window
