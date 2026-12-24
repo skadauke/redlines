@@ -131,6 +131,7 @@ export {
   fineEdit,
   fineEdits,
   pendingInTheWay,
+  TAKES_THEIRS,
   theirsInTheWayOf,
   readsOtherAtBoundary,
   trackedEdit,
