@@ -18,6 +18,8 @@
 //   (#1861).
 // - Text typed in front of a quote's `>` marks, where the view hides them: after them, in the quote
 //   (#2419).
+// - Text typed in front of a continuation line's indentation, which the view hides: where the
+//   line's text starts (#2428).
 
 import type { SyntaxNode } from '@lezer/common';
 import type { MarkRange } from '@redlines/format';
@@ -25,9 +27,10 @@ import {
   EditorSelection,
   EditorState,
   Prec,
+  StateField,
+  Transaction,
   type Annotation,
   type Line,
-  type Transaction,
 } from '@codemirror/state';
 import {
   authorFacet,
@@ -464,7 +467,11 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   const blankLine = !/\S/.test(line.text.slice(marks.length));
   // A paragraph's line may start with spaces after the marks, which the view hides too: its text
   // starts past them.
-  const spaces = /^[ \t]*/.exec(line.text.slice(marks.length))![0].length;
+  // But on the line that Shift-Return just made, the spaces it carried down with the rest of the
+  // line are text, not indentation: the text starts right after the marks (#2559, as #2534 has it
+  // after an item's marker). Any other line under a hard break steps past its indentation.
+  const carried = !blankLine && carriedAt(start, line, main.head);
+  const spaces = carried ? 0 : /^[ \t]*/.exec(line.text.slice(marks.length))![0].length;
   const text = line.from + (item ? lead.length : marks.length + (blankLine ? 0 : spaces));
   // In front of the marks, or in front of an item's marker (`> ‸- item`). On a blank line between
   // two lines of the quote's text, which the caret steps over whole so that a click lands at either
@@ -610,6 +617,105 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
+ * The white space that Shift-Return just carried down to the start of the line it made, with the
+ * rest of the line (`one ‸ two` → `one\⏎‸ two`): text of the line, not indentation, so that a letter
+ * typed in front of it goes where the caret is (#2559, #2475's review). It belongs to the key, not
+ * to the line's shape: a line under a hard break may have indentation of its own, and a quoted
+ * item's lines always have the item's. It is cleared by any other edit of the person's (typing,
+ * Undo, Redo), by an edit from elsewhere that touches it, and by a caret that leaves the line; a
+ * file opened again starts without it.
+ */
+export const carriedField = StateField.define<{ from: number; to: number } | null>({
+  create: () => null,
+  update(value, tr) {
+    if (tr.docChanged && tr.isUserEvent('input.break.line')) {
+      const { main } = tr.state.selection;
+      if (!main.empty) return null;
+      const line = tr.state.doc.lineAt(main.head);
+      const white = /^[ \t]*/.exec(tr.state.sliceDoc(main.head, line.to))![0].length;
+      return white > 0 ? { from: main.head, to: main.head + white } : null;
+    }
+    if (!value) return null;
+    if (tr.docChanged) {
+      if (tr.annotation(Transaction.userEvent) !== undefined) return null;
+      if (tr.changes.touchesRange(value.from, value.to)) return null;
+      value = { from: tr.changes.mapPos(value.from), to: tr.changes.mapPos(value.to) };
+    }
+    const { main } = tr.state.selection;
+    const line = tr.state.doc.lineAt(value.from);
+    return main.head >= line.from && main.head <= line.to ? value : null;
+  },
+});
+
+/** Whether `line` is the one that Shift-Return just made, and `at` in the white space it carried
+ * down (`carriedField`). */
+function carriedAt(state: EditorState, line: Line, at: number): boolean {
+  const carried = state.field(carriedField, false);
+  return !!carried && carried.from >= line.from && carried.from <= line.to && at <= carried.to;
+}
+
+/** Where the text of `line` starts when it is a paragraph's line after its first, past its quote
+ * marks and its indentation, which are no syntax of its own; null on any other line. */
+function continuationText(state: EditorState, line: Line): number | null {
+  if (line.number === 1) return null;
+  const marks = /^(?: {0,3}>[ \t]?)*/.exec(line.text)![0].length;
+  const indent = /^[ \t]*/.exec(line.text.slice(marks))![0].length;
+  const text = line.from + marks + indent;
+  if (text >= line.to) return null;
+  let node = treeThrough(state, line.to).resolveInner(text, 1) as SyntaxNode | null;
+  // A task's text parses as `Task`, not `Paragraph`: its lines after the first are the same.
+  while (node && node.name !== 'Paragraph' && node.name !== 'Task') {
+    if (CODE_NODES.has(node.name)) return null;
+    node = node.parent;
+  }
+  return node && node.from < line.from ? text : null;
+}
+
+/**
+ * Text typed in a paragraph's continuation line, in front of the indentation that the view hides
+ * (`> two⏎>   ‸ more` with the caret before the spaces): it goes where the line's text starts, as
+ * the line reads. Typed in front of the spaces it would become the line's text with them after it,
+ * and with Track Changes on the paragraph's replacement, which takes in another person's pending
+ * change in the paragraph (#2428).
+ */
+const pastIndent = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent('input.type') || tr.isUserEvent('input.type.compose')) {
+    return tr;
+  }
+  const { startState: start } = tr;
+  if (start.field(viewModeField, false) === 'raw') return tr;
+  const { main } = start.selection;
+  if (start.selection.ranges.length > 1 || !main.empty) return tr;
+  const inserted: string[] = [];
+  let single = true;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+    if (fromA !== main.head || toA !== main.head || inserted.length > 0) single = false;
+    inserted.push(text.toString());
+  });
+  const [typed] = inserted;
+  if (!single || !typed || /\n/.test(typed)) return tr;
+  const line = start.doc.lineAt(main.head);
+  // The cheap test first: only a caret between the line's quote marks and the end of the white space
+  // after them can move, and a letter in the middle of a line pays for no tree.
+  const marks = /^(?: {0,3}>[ \t]?)*/.exec(line.text)![0].length;
+  const white = /^[ \t]*/.exec(line.text.slice(marks))![0].length;
+  if (main.head < line.from + marks || main.head >= line.from + marks + white) return tr;
+  // On the line that Shift-Return just made, the white space after the caret is text the key
+  // carried down (`carriedField`), not indentation: the letter goes
+  // where the caret is (#2475's review, as #2534 in a quote).
+  if (carriedAt(start, line, main.head)) return tr;
+  const text = continuationText(start, line);
+  if (text === null || main.head >= text) return tr;
+  return {
+    changes: { from: text, insert: typed },
+    selection: EditorSelection.cursor(text + typed.length),
+    annotations: annotationsOf(tr),
+    effects: tr.effects,
+    scrollIntoView: tr.scrollIntoView,
+  };
+});
+
+/**
  * The end of the closer of a pending mark that opens before `line` and closes after it, if any: the
  * line is inside the mark. Read from the parse.
  */
@@ -624,7 +730,9 @@ function markAcross(marks: readonly MarkRange[], line: Line): number | undefined
 
 /** Typed syntax that needs more than typing. Below the tracked layer's filter, which runs after. */
 export const typedSyntax = Prec.low([
+  carriedField,
   intoQuote,
+  pastIndent,
   closeFence,
   escapeMarker,
   startSublist,
