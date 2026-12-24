@@ -7142,8 +7142,14 @@ function endDeletionReadsOtherwise(
  * marker would be text. A mark further down, past the list, is not theirs to ask about.
  */
 function othersInIndentedRest(text: string, edits: readonly TextChange[], author: string): boolean {
-  const from = lineStart(text, Math.min(...edits.map((edit) => edit.from)));
-  let to = lineEnd(text, Math.max(...edits.map((edit) => edit.to)));
+  const from = lineStart(
+    text,
+    edits.reduce((least, edit) => Math.min(least, edit.from), Infinity),
+  );
+  let to = lineEnd(
+    text,
+    edits.reduce((most, edit) => Math.max(most, edit.to), 0),
+  );
   while (to < text.length) {
     // (the next line starts after the break, which is two characters in a CRLF file)
     const start = text.indexOf('\n', to) + 1;
