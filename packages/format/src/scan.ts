@@ -75,16 +75,15 @@ interface FenceLead {
   within?: number[];
 }
 
-/** A line's quote markers and the rest of it, measured in columns after them: at most `most` of
- * them, the rest of the line holding any more. */
-function afterQuotes(line: string, most = Infinity): { depth: number; rest: string; base: number } {
+/** A line's quote markers and the rest of it, measured in columns after them. */
+function afterQuotes(line: string): { depth: number; rest: string; base: number } {
   let column = 0;
   let depth = 0;
   let base = 0;
   let at = 0;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if ((c !== '>' && c !== ' ' && c !== '\t') || (c === '>' && depth >= most)) break;
+    if (c !== '>' && c !== ' ' && c !== '\t') break;
     column += c === '\t' ? 4 - (column % 4) : 1;
     if (c !== '>') continue;
     depth++;
@@ -296,44 +295,6 @@ function opensBlock(text: string, start: number, prefix: string, body: number): 
   if (before.rest.trim() === '' || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(before.rest)) return true;
   const content = before.depth === depth ? itemContent(before.rest) : undefined;
   return content !== undefined && content > (ordered[1] ?? '').length;
-}
-
-/**
- * Whether the line at `start` goes on a paragraph in a quote as a lazy line, and so opens no fence:
- * the line above is text in a quote whose `>` stands at most three columns in, and this line stands
- * four columns or more right of that `>`. The container that holds the quote starts its content at
- * or left of the `>`, so this line is indented code there, or the quote's own text, which can't
- * interrupt the paragraph (CommonMark). `codeEnd` is where the last code block read ends: a line
- * above in it is code, no paragraph.
- */
-function lazyAfterQuote(text: string, start: number, codeEnd: number, body: number): boolean {
-  // The least indented of this line and the lazy lines above it.
-  let own = columns(text.slice(start, lineEndAt(text, start)), 0);
-  if (own < 4) return false;
-  // Up past the lazy lines that the paragraph has taken already, to its line in the quote.
-  for (let lines = 0, at = start; lines < 50 && at > body; lines++) {
-    const above = at >= 2 ? text.lastIndexOf('\n', at - 2) + 1 : 0;
-    if (above < body || codeEnd >= at - 1) return false;
-    const line = text.slice(above, at - 1).replace(/\r$/, '');
-    at = above;
-    if (line.trim() === '') return false;
-    const lead = columns(line, 0);
-    if (lead > 3) {
-      own = Math.min(own, lead);
-      continue;
-    }
-    if (line[line.search(/\S/)] !== '>' || own < lead + 4) return false;
-    const { rest } = afterQuotes(line);
-    // (A line of the quote's text four columns or more in is indented code only after a blank
-    // line; such a line, or one that starts a block, is left to be read as before.)
-    return !(
-      rest.trim() === '' ||
-      BLOCK_START.test(rest) ||
-      /^[ \t]*</.test(rest) ||
-      columns(rest, 0) >= 4
-    );
-  }
-  return false;
 }
 
 /** The start of an HTML block of raw text (CommonMark's type 1, and `title`): its name is the first
@@ -654,8 +615,7 @@ function scanText(
         fence &&
         run &&
         !(run.startsWith('`') && fence[3]?.includes('`')) &&
-        opensBlock(text, at, fence[1] ?? '', body) &&
-        !lazyAfterQuote(text, at, verbatim.at(-1)?.to ?? -1, body)
+        opensBlock(text, at, fence[1] ?? '', body)
       ) {
         const lead = fenceLead(fence[1] ?? '');
         const above = lead.within ? undefined : quotedItemAbove(text, at, body);
@@ -689,16 +649,7 @@ function scanText(
           ...(within && item !== undefined ? { item, within } : {}),
         };
         const closed = fenceEnd(text, run, opened, at + fence[0].length);
-        // (A fence in a list item, out of any quote: the lines of indented code in the item under it.)
-        const inItem =
-          !within && opened.depth === 0 && opened.content > 0
-            ? { ...opened, within: [opened.content] }
-            : undefined;
-        const end = within
-          ? indentedAfter(text, closed, opened)
-          : inItem
-            ? indentedAfter(text, closed, inItem)
-            : closed;
+        const end = within ? indentedAfter(text, closed, opened) : closed;
         verbatim.push({ from: at, to: end, kind: 'fence' });
         at = end;
         continue;
@@ -819,13 +770,7 @@ function fenceEnd(text: string, run: string, opened: FenceLead, from: number): n
       const lead = columns(line, 0);
       if (lead < opened.item || lead >= opened.item + 4) return end;
     }
-    // (Quote markers past the fence's own are text in its code, indented as far as they stand.)
-    const own = depth > opened.depth ? afterQuotes(line, opened.depth) : { rest, base };
-    if (
-      opened.content > 0 &&
-      own.rest.trim() !== '' &&
-      columns(own.rest, own.base) < opened.content
-    )
+    if (opened.content > 0 && rest.trim() !== '' && columns(rest, base) < opened.content)
       return end;
     end = lineEnd;
     const found = FENCE_CLOSE.exec(line);
