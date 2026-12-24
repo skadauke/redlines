@@ -478,6 +478,10 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
+- A fence in a quote that starts a list item, in the shapes the scan doesn't read yet: an item that
+  doesn't start at the left edge (`   - > ````, or `- a`, then `    - > ````), after a tab, and a
+  list item in a quote (`> - > ````). A marker in their code is read as a marker, so a key there
+  writes its markers into the code (#2479; #2385 reads the others).
 - A tracked letter typed inside a reference link's label (`See [foo] here.`, `[food]: …` elsewhere)
   is written inside the brackets, where the file reads no link and the newest view reads one: the
   narrowed reading says so since #2165, and nothing writes otherwise yet (the review of #2162, M1).

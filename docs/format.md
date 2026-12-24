@@ -158,9 +158,10 @@ right under such a block that stand four columns or more past the content of the
 they are in are indented code, as no paragraph is open to take them. An ordered list item numbered
 other than 1 can't interrupt a paragraph, so after a line of text a fence after its number opens
 nothing. Readers take a fence indented four columns or more for one too, as they can't always tell
-which list item it is in. Three shapes of such a fence are not read yet, and a marker in their code
-is read as a marker (#2293): in a list item four columns or more in (`- a`, then `    - > ````),
-after a tab (`- a`, then `\t- > ````), and in a list item in a quote (`> - > ````).
+which list item it is in. Some shapes of such a fence are not read yet, and a marker in their
+code is read as a marker (#2479): in a list item that doesn't start at the left edge (`   - >
+````, or `- a`, then `    - > ````), after a tab (`- a`, then `\t- > ````), and in a list item in
+a quote (`> - > ````).
 
 But every renderer shows a marker in indented code as code, so no edit puts one there: an edit that
 would write a marker into an indented code block, in a list item or a quote too, as CommonMark reads
@@ -3197,17 +3198,19 @@ Next paragraph.
   (§3.12) that holds the marker in its old text. Code that starts an item of a list (`- ```js`),
   and indented code in a list item or a quote, are written as the replacement of the block, with
   the container's prefix on each line, or, where the text the edit leaves no longer stands in the
-  item, of the item or the list that holds it (§3.12). A key on the opening fence line of code in
-  a quote that starts a list item (`- > ````: its prefix, the run or the info string), where no such
-  replacement is written, is asked about, as on `- ```` (§3.13), but for a deletion in the fence's
-  own run of backticks or tildes, which is written as the text around the block is: where it makes
-  the line text (three become two), as a deletion where it is (`- > ``<!--del k3x9 \x60-->`), which
-  reads as its newest view in every order, else as the block's replacement (#2385). With Track
-  Changes off every key
-  works in them as in any code. `pre` and `title` (and the
-  other raw-text elements) inside a quote or a list item are not read as raw text yet (#284): the
-  scan finds raw text only where it starts at the left edge, so a change there is written as in
-  any HTML block, and the promise that no marker goes inside them holds at the top level only. A `title` element is raw
+  item, of the item or the list that holds it (§3.12). In code in a quote that starts a list item
+  (`- > ````), which the scan reads since #2385, a key that was written soundly before, when no
+  fence was read there, is written as it was then: a deletion in the opening fence's run, a key in
+  its prefix or its info string, a Return after the `>`, are no edit in the code, and are written,
+  or refused, as any edit of the text around the block (§3.1–§3.4); none of them puts a marker in
+  the code. Where that write would put a marker in the code, the key is written as one in code,
+  as above; a key on the opening fence line that was refused before is refused still. For example,
+  a deletion of the third backtick of `- > ```` is written where it is,
+  `- > ``<!--del k3x9 \x60-->`. With Track Changes off every key works in them as in any code.
+  `pre` and `title` (and the other raw-text elements) inside a quote or a list item are not read as
+  raw text yet (#284): the scan finds raw text only where it starts at the left edge, so a change
+  there is written as in any HTML block, and the promise that no marker goes inside them holds at
+  the top level only. A `title` element is raw
   text like the others, where its closing tag comes before a blank line. Front matter is never
   touched by this rule (§3.8).
 

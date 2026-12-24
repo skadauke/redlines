@@ -36,6 +36,7 @@ import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
 import { scan } from './scan.ts';
+import { readsQuotedItemFences } from './read-change.ts';
 import {
   intact,
   ledgerFor,
@@ -1249,9 +1250,15 @@ function tryRung(
   if (html && (rung.prefix !== '' || tableLeft)) return giveUp('html');
   // A closing fence that the edit makes text of (a letter typed left of its `>`, `x> ````): the last
   // line is text then, which a closer on the line after it would go on, adding a line break to it.
-  // The closer ends that line instead, where it stands outside the code (#2293).
+  // The closer ends that line instead, where it stands outside the code (#2293). Only for a fence
+  // in a quote that starts a list item, which the scan reads since #2385: every other is written
+  // as before.
   const fenceMadeText =
-    endsInFence(old) && !endsInFence(now) && /\S/.test(lastLineOf(now, rung.prefix));
+    readsQuotedItemFences() &&
+    QUOTED_ITEM_FENCE.test(text.slice(rung.lineFrom, rung.to)) &&
+    endsInFence(old) &&
+    !endsInFence(now) &&
+    /\S/.test(lastLineOf(now, rung.prefix));
   let atomic =
     html ||
     rung.atomic ||
@@ -1615,6 +1622,10 @@ function openFenceAtEnd(
 
 /** Whether the last line of a text closes a fenced block: a closer written after it would be read
  * as part of the fence's line, so it stands alone on the line after (format §3.5). */
+/** An opening fence in a quote that starts a list item (`- > ````), at a line's start. */
+const QUOTED_ITEM_FENCE =
+  /(?:^|\n)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:`{3,}|~{3,})/;
+
 function endsInFence(text: string): boolean {
   return /(?:^|\n)[ \t>]*(?:`{3,}|~{3,})[ \t]*$/.test(text);
 }
