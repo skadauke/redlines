@@ -7,9 +7,9 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { ChangeSet, type EditorState, type Line, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Line, Prec, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import {
   acceptChoices,
   askAccept,
@@ -35,6 +35,10 @@ import {
   type FormatRequest,
   indentItems,
   indentReason,
+  inPlain,
+  QUOTE_ALERT_TYPE,
+  QUOTE_DEEPEST,
+  quoteTabAt,
   inFrontMatter,
   selectionInTable,
   dialectFacet,
@@ -191,6 +195,16 @@ const INLINE_NOUN: Record<InlineFormat, string> = {
   sup: 'superscript',
 };
 
+/** A pending change's kind, as the question of a quote's level names it (#2423). */
+const MARK_NOUN: Partial<Record<string, string>> = {
+  ins: 'insertion',
+  del: 'deletion',
+  sub: 'replacement',
+  cmt: 'comment',
+  hl: 'highlight',
+  fmt: 'format change',
+};
+
 /**
  * What the question of accepting asks last, for a format change (#2080): the keys' "Make the
  * edit?" with the format's name, "Make the text bold?".
@@ -208,6 +222,7 @@ function askOf(op: FormatOp): string {
     case 'check':
       return op.checked ? 'Check the box?' : 'Uncheck the box?';
     case 'quote':
+      if (op.deeper === true) return 'Put the text one quote level deeper?';
       return op.on ? 'Put the text in a quote?' : 'Take the text out of its quote?';
     case 'indent':
       return op.by > 0 ? 'Indent the item?' : 'Outdent the item?';
@@ -1091,6 +1106,37 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   };
 
   /**
+   * The pending changes in the quote at `pos` that a level change can't keep apart from it, and
+   * whose, in the question's words: "Bo Chen's pending insertion in this quote can't be kept apart
+   * from a tracked change of its level." Null where the quote holds none.
+   */
+  const heldInQuote = (pos: number): string | null => {
+    const { state } = view;
+    let quote: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+    while (quote && quote.name !== 'Blockquote') quote = quote.parent;
+    if (!quote) return null;
+    const parsed = state.field(parsedField);
+    const said: string[] = [];
+    for (const mark of parsed.marks) {
+      const inside = mark.segments.some(
+        ({ open, close }) => open.from >= quote.from && (close ?? open).to <= quote.to,
+      );
+      if (!inside) continue;
+      const kind = MARK_NOUN[mark.kind] ?? 'change';
+      const own = mark.entry.by === options.author.handle;
+      const person = parsed.ledger.people.find(({ handle }) => handle === mark.entry.by);
+      const words = own
+        ? `your pending ${kind}`
+        : `${person?.name ?? mark.entry.by}'s pending ${kind}`;
+      if (!said.includes(words)) said.push(words);
+    }
+    if (said.length === 0) return null;
+    const list =
+      said.length === 1 ? said[0]! : `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`;
+    return `${list[0]!.toUpperCase()}${list.slice(1)} in this quote can't be kept apart from a tracked change of its level.`;
+  };
+
+  /**
    * A tracked format change that `error` refused, and that no unit holds: where the refusal is one
    * that Track Changes can't hold and the change can be made without tracking, the person is asked
    * whether to make it so ("Formatting beside pending changes can't be tracked. Make the edit
@@ -1104,8 +1150,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     detail?: string,
   ): boolean => {
     if (!view.state.field(trackingField)) return false;
+    const { op } = request;
+    const level = op.kind === 'quote' && (op.deeper === true || !op.on);
     const what = untrackedWhat(error.message);
     if (what === undefined) return false;
+    // A quote's level names the pending changes it can't keep apart, and whose (#2423).
+    const named = level
+      ? heldInQuote(request.ranges[0]?.from ?? view.state.selection.main.from)
+      : null;
     let made;
     try {
       made = writeFormat(view.state.doc.toString(), {
@@ -1122,7 +1174,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }
     if (made.changes.length === 0) return false;
     return askUntrackedEdit(view, {
-      title: untrackedTitle(what),
+      title: untrackedTitle(named ?? what),
       ...(detail ? { detail } : {}),
       changes: made.changes,
       userEvent,
@@ -1836,6 +1888,58 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     return format({ from, to }, { kind: 'quote', on }, 'format.block');
   };
 
+  /**
+   * Tab and Shift-Tab, Indent and Outdent in a quote (#2388): the quote one level deeper, or its
+   * innermost level taken off, as Quote takes it (format §2.6, "Quote levels"). False where they are
+   * a list's or nothing's (`quoteTabAt`), so that the key goes on; Indent and Outdent (`menu`) take
+   * a whole list in a quote too. At six levels, and on an alert's type line, Tab keeps the key and
+   * says why it does nothing (#2423). With Track Changes off, a selection writes what a caret in its
+   * blocks writes: a change of level never asks there (#2423).
+   */
+  const quoteTab = (outdent: boolean, menu = false): boolean => {
+    // Plain is the file's own text (#2356): there Tab is the text's, never a quote's level.
+    if (inPlain(view.state)) return false;
+    const level = quoteTabAt(view.state, outdent, menu);
+    if (level === null) return false;
+    // The key does nothing there, and says why, in Indent's gray words (#2423).
+    if (level === 'deepest') {
+      options.notice(QUOTE_DEEPEST);
+      return true;
+    }
+    if (level === 'alert-type') {
+      options.notice(QUOTE_ALERT_TYPE);
+      return true;
+    }
+    const { from, to } = view.state.selection.main;
+    const op = outdent
+      ? ({ kind: 'quote', on: false } as const)
+      : ({ kind: 'quote', on: true, deeper: true } as const);
+    format({ from, to }, op, 'format.indent');
+    return true;
+  };
+  // Before the core's Tab, which does nothing in a quote (`tabKey` in its block keys).
+  const removeQuoteTab = editor.addExtension(
+    Prec.highest(
+      keymap.of([
+        { key: 'Tab', run: () => quoteTab(false) },
+        { key: 'Shift-Tab', run: () => quoteTab(true) },
+      ]),
+    ),
+  );
+
+  /** How many quotes hold the block at the selection's start: the Quote item's level. */
+  const quoteDepth = (state: EditorState): number => {
+    let depth = 0;
+    for (
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(state.selection.main.from, 1);
+      node;
+      node = node.parent
+    ) {
+      if (node.name === 'Blockquote') depth++;
+    }
+    return depth;
+  };
+
   const calloutBlock = (): boolean => {
     if (view.state.selection.main.empty || wrapRange() === null) {
       return insertBlock(
@@ -2359,7 +2463,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // where a quote holds the selection, which it then takes off its blocks.
     command('paragraph', 'type', {
       id: 'block.quote',
-      title: 'Quote',
+      // From the second level on, the level the selection is at (#2388).
+      title: (state) => {
+        const depth = quoteDepth(state);
+        return depth >= 2 ? `Quote (Level ${depth})` : 'Quote';
+      },
       shortcut: 'Mod-Alt-q',
       structure: ['heading', 'quote', 'list'],
       run: quoteLevel,
@@ -2420,8 +2528,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title: 'Indent',
       shortcut: 'Mod-]',
       structure: ['list'],
-      disabledReason: (state) => indentReason(state, false),
+      // In a quote, the quote one level deeper (#2388), as Tab.
+      disabledReason: (state) => {
+        const level = quoteTabAt(state, false, true);
+        if (level === 'deepest') return QUOTE_DEEPEST;
+        if (level === 'alert-type') return QUOTE_ALERT_TYPE;
+        return level ? undefined : indentReason(state, false);
+      },
       run: () => {
+        if (quoteTab(false, true)) return true;
         if (indentItems(view, false)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: 1 }, 'format.indent');
@@ -2432,8 +2547,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title: 'Outdent',
       shortcut: 'Mod-[',
       structure: ['list'],
-      disabledReason: (state) => indentReason(state, true),
+      // In a quote, its innermost level taken off (#2388), as Shift-Tab.
+      disabledReason: (state) =>
+        quoteTabAt(state, true, true) ? undefined : indentReason(state, true),
       run: () => {
+        if (quoteTab(true, true)) return true;
         if (indentItems(view, true)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: -1 }, 'format.indent');
@@ -2450,6 +2568,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     closeLinkPopover(view);
     closeCalloutMenu(view);
     removeCommands();
+    removeQuoteTab();
     removeBoxes();
     removeCalloutMenu();
     removeTheme();
