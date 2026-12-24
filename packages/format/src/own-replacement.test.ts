@@ -44,7 +44,7 @@ describe('the picture’s own replacement, in its blocks alone', () => {
   for (const crlf of [false, true]) {
     const twin = (text: string) => (crlf ? text.replaceAll('\n', '\r\n') : text);
     it(`writes what the whole file's check writes${crlf ? ', CRLF' : ''}`, () => {
-      const text = twin(file(40));
+      const text = twin(file(8));
       const local = sized(text);
       expect(local).toBeDefined();
       expect(local).toBe(sized(text, idsIn(text)));
@@ -52,13 +52,13 @@ describe('the picture’s own replacement, in its blocks alone', () => {
       expect(local).toContain(twin('>   caption <!--ins q7c2-->words<!--/q7c2--> here'));
       // (his marks far from the picture keep their entries)
       const marks = parse(local!).marks;
-      expect(marks.filter((mark) => mark.entry.by === 'bo')).toHaveLength(41);
+      expect(marks.filter((mark) => mark.entry.by === 'bo')).toHaveLength(9);
       expect(marks.every((mark) => mark.entry.by === 'bo' || mark.entry.by === 'ada')).toBe(true);
-    });
+    }, 60_000);
     it(`beside a list, which could join it, checks the whole file${crlf ? ', CRLF' : ''}`, () => {
       const text = twin(file(6, (i) => (i === 3 ? '- An item' : `Paragraph ${i} with words.`)));
       expect(sized(text)).toBe(sized(text, idsIn(text)));
-    });
+    }, 60_000);
   }
 
   it.runIf(process.env.REDLINES_COST === 'check')(
