@@ -1720,9 +1720,10 @@ const richReturnAtEnd = blockKey((view) => {
   // paragraph ⌘↩ opens is the only one held, and the other is never left in the file as blank lines
   // (#2464).
   const away = open !== null && !inOpenHere(view.state) && takeAwayForKey(view);
-  // Over a selection, ⌘↩ acts where the selection ends, as at a caret there: it never replaces the
-  // selection, and never falls to CodeMirror's blank line under the line, which the file would
-  // keep (#2464).
+  // Over a selection, ⌘↩ acts where the caret is, as at a caret there: it never replaces the
+  // selection, and never falls to CodeMirror's blank line under a paragraph's line, which the file
+  // would keep (#2464). Where nothing is planned at the caret (code, an HTML block, math, front
+  // matter), it is CodeMirror's line under the line, as at a caret there (#2537's review).
   const { main: at } = view.state.selection;
   const from = at.empty
     ? view.state
@@ -1731,7 +1732,7 @@ const richReturnAtEnd = blockKey((view) => {
   if (edit) {
     return applyKeyEdit(view, away ? { ...edit, userEvent: 'delete.selection', join: true } : edit);
   }
-  return away || !at.empty;
+  return away;
 });
 
 /** Whether the caret is in the open block. */

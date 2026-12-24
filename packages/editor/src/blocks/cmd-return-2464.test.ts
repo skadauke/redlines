@@ -2,7 +2,7 @@
 // ⌘↩ and Return beside another person's mark, and ⌘↩ twice (#2464).
 import { parse } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, runScript, scriptRows, type Step } from './script.ts';
+import { checkInvariants, invariantProblems, runScript, scriptRows, type Step } from './script.ts';
 
 /** Bo's marks' text, read without their openers' carriers (format §3.3). */
 const theirText = (file: string) =>
@@ -149,7 +149,7 @@ describe('walk seeds 67 and 275: ⌘↩ with an empty paragraph or line held ope
   ]);
 });
 
-describe('walk seeds 112, 46, 57 and 251: ⌘↩ over a selection acts where it ends', () => {
+describe('walk seeds 112, 46, 57 and 251: ⌘↩ over a selection acts where the caret is', () => {
   // Never the selection replaced, and never CodeMirror's blank line under the line.
   scriptRows([
     {
@@ -188,6 +188,77 @@ describe('walk seeds 112, 46, 57 and 251: ⌘↩ over a selection acts where it 
       expect: {},
     },
   ]);
+});
+
+describe('⌘↩ over a selection in a block with no text to plan in is ⌘↩ at a caret there (#2537)', () => {
+  // Code, an HTML block, math and front matter: nothing is planned at the caret, and the key is
+  // CodeMirror's line under the line, as at a caret at the selection's head. Never a key that does
+  // nothing (#2537's review). Front matter with Track Changes on writes nothing, as at a caret.
+  const ROWS: [string, string, string, string][] = [
+    [
+      'fenced code',
+      'Before.⏎⏎```⏎One [tw]o⏎```⏎⏎After.',
+      'Before.⏎⏎```⏎One two⏎‸⏎```⏎⏎After.',
+      'Before.⏎⏎<sub ```⏎One two⏎```⏎>⏎⏎```⏎One two⏎‸⏎```⏎</sub>⏎After.',
+    ],
+    [
+      'indented code',
+      'Before.⏎⏎    One [tw]o⏎⏎After.',
+      'Before.⏎⏎    One two⏎    ‸⏎⏎After.',
+      'Before.⏎⏎    One two⏎    ‸⏎⏎After.',
+    ],
+    [
+      'an HTML block',
+      'Before.⏎⏎<div>⏎One [tw]o⏎</div>⏎⏎After.',
+      'Before.⏎⏎<div>⏎One two⏎  ‸⏎</div>⏎⏎After.',
+      'Before.⏎⏎<sub <div>⏎One two⏎</div>⏎>⏎⏎<div>⏎One two⏎  ‸⏎</div>⏎⏎</sub>⏎After.',
+    ],
+    [
+      'math',
+      'Before.⏎⏎$$⏎One [tw]o⏎$$⏎⏎After.',
+      'Before.⏎⏎$$⏎One two⏎‸⏎$$⏎⏎After.',
+      'Before.⏎⏎<sub $$⏎One two⏎$$⏎>⏎⏎$$⏎One two⏎‸⏎$$⏎</sub>⏎After.',
+    ],
+    [
+      'front matter',
+      '---⏎title: [tw]o⏎---⏎⏎After.',
+      '---⏎title: two⏎‸⏎---⏎⏎After.',
+      '---⏎title: [tw]o⏎---⏎⏎After.',
+    ],
+  ];
+  for (const [name, doc, off, on] of ROWS)
+    for (const crlf of [false, true])
+      for (const tc of [false, true]) {
+        const label = `${name}, Track Changes ${tc ? 'on' : 'off'}${crlf ? ', CRLF' : ''}`;
+        it(label, () => {
+          const lf = (text: string) => (crlf ? text.replaceAll('⏎', '\r⏎') : text);
+          const selected = runScript({
+            name: label,
+            doc: lf(doc),
+            keys: ['Mod-Enter'],
+            tc,
+            expect: {},
+          });
+          expect(selected.caret, label).toBe(tc ? on : off);
+          // The same as ⌘↩ at a caret at the selection's head.
+          const head = doc.replace(
+            /\[([^\]]*)\]/,
+            (_, text: string) => `${text.slice(0, -1)}‸${text.slice(-1)}`,
+          );
+          const caret = runScript({
+            name: label,
+            doc: lf(head),
+            keys: ['Mod-Enter'],
+            tc,
+            expect: {},
+          });
+          expect(selected.file, label).toBe(caret.file);
+          // Its refusal and the invariants as the caret's (CodeMirror's line in indented code is a
+          // line of spaces after it, and front matter with Track Changes on is refused, at a caret too).
+          expect(selected.refusals, label).toEqual(caret.refusals);
+          expect(invariantProblems(selected), label).toEqual(invariantProblems(caret));
+        });
+      }
 });
 
 describe('walk seed 131: Shift-← from the empty paragraph at the end of the file, after a closer', () => {
