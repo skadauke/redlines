@@ -1006,7 +1006,8 @@ export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
-    error.message === THEIR_BREAK_CHANGED
+    error.message === THEIR_BREAK_CHANGED ||
+    error.message.startsWith(TAKES_THEIRS)
   );
 }
 
@@ -6244,8 +6245,88 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
-    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    const lead = leadWrittenAsNothing(text, edits, ctx, written);
+    if (lead) return lead;
+    foldsAround(text, edits, written, ctx);
+    return written;
   });
+}
+
+/** The first words of the refusal of a write that would take another person's change around the
+ * edit into the author's (#2472): the editor asks to accept their change first. */
+export const TAKES_THEIRS = 'Tracking this change would take';
+
+/** Whether a write may fold another person's change that holds the edit (#2472); off only in the
+ * test that compares with the writes before it. */
+let askAround = true;
+
+/** `run` as the writer wrote before #2472. */
+export function withoutAskAround<T>(run: () => T): T {
+  const was = askAround;
+  askAround = false;
+  try {
+    return run();
+  } finally {
+    askAround = was;
+  }
+}
+
+/** Whether only a line's containers (quote markers, a list's marker, a task's box) and markers of
+ * changes stand in front of `at` on its line. */
+function atTextStart(text: string, at: number): boolean {
+  const line = text.slice(text.lastIndexOf('\n', at - 1) + 1, at).replace(/<!--[^]*?-->/g, '');
+  return /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?$/.test(line);
+}
+
+/**
+ * Refuses a write that takes into its old text another person's pending insertion or replacement
+ * whose new text holds every edit (#2472): the text from a line's start to their closer deleted,
+ * which no narrower write can hold (the rest of the line would start with the closer, an HTML
+ * block, and a deletion's carrier must follow its opener). Accepting the author's change would accept theirs. The
+ * editor asks to make the edit without tracking, which keeps their change as it is; the words
+ * name whose change it is.
+ */
+function foldsAround(
+  text: string,
+  edits: readonly TextChange[],
+  written: TrackedEdits,
+  ctx: EditContext,
+): void {
+  if (!askAround || edits.length === 0 || written.changes.length === 0) return;
+  const from = Math.min(...edits.map((edit) => edit.from));
+  const to = Math.max(...edits.map((edit) => edit.to));
+  const parsed = parse(text);
+  // Cheap first: their change holds the edits, and the write changes its opener.
+  const around = parsed.marks.filter(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      (mark.kind === 'ins' || mark.kind === 'sub') &&
+      // A move's copy is taken whole, with its other half, by design (#1517).
+      mark.entry.move === undefined &&
+      mark.segments.some(
+        (segment) =>
+          segment.close !== undefined &&
+          segment.open.to <= from &&
+          to <= segment.close.from &&
+          // (All of their text taken is no edit inside it: a move's copy deleted whole, say.)
+          !(from <= segment.content.from && to >= segment.close.from) &&
+          atTextStart(text, from) &&
+          written.changes.some(
+            (change) => change.from < segment.open.to && segment.open.from < change.to + 1,
+          ),
+      ),
+  );
+  if (around.length === 0) return;
+  const after = parse(applyChanges(text, written.changes));
+  const folded = around.filter(
+    (mark) => !after.marks.some((m) => m.id === mark.id && m.kind === mark.kind),
+  );
+  const [first] = folded;
+  if (!first) return;
+  const name =
+    parsed.ledger?.people.find((person) => person.handle === first.entry.by)?.name ??
+    first.entry.by;
+  throw new EditError(`${TAKES_THEIRS} ${name}’s pending change into yours.`, 'no-legal-placement');
 }
 
 /**

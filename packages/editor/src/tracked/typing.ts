@@ -82,6 +82,7 @@ import {
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
+  TAKES_THEIRS,
   theirsInTheWayOf,
   standsWhole,
   tierOfCode,
@@ -2374,6 +2375,15 @@ function acceptWords(
     const them = n === 1 ? 'it' : 'them';
     return {
       title: `This edit would hide ${who} ${changes} inside code. Accept ${them} and make the edit?`,
+    };
+  }
+  // Their change around the edit, which its only tracked write would take into the author's
+  // (#2472): accepted first, the edit is tracked as it is anywhere else.
+  if (why?.message.startsWith(TAKES_THEIRS) && !group) {
+    const changes = n === 1 ? 'pending change' : `${n} pending changes`;
+    const them = n === 1 ? 'it' : 'them';
+    return {
+      title: `This edit would take ${who} ${changes} into yours. Accept ${them} and make the edit?`,
     };
   }
   if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {
