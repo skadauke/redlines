@@ -287,16 +287,30 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       tipKeys.hidden = !button.dataset['keys'];
       tip.hidden = false;
       const rect = button.getBoundingClientRect();
+      // A short button of a shared line (H1 to H6) has its hint beside the menu, level with the
+      // line: above or below, it would cover the name of a row (Body, Quote) the labels are read
+      // against (#2358). On the side with room; the right first.
+      const menu = button.classList.contains('rl-toolbar-compact')
+        ? button.closest('.rl-toolbar-menu')
+        : null;
+      if (menu) {
+        const box = menu.getBoundingClientRect();
+        const right = box.right + HINT_GAP;
+        const fits = right + tip.offsetWidth + MARGIN <= win.innerWidth;
+        // The hint is centred on its left by its style: its left is its middle.
+        const middle = fits
+          ? right + tip.offsetWidth / 2
+          : box.left - HINT_GAP - tip.offsetWidth / 2;
+        tip.style.left = `${middle}px`;
+        tip.style.top = `${rect.top + rect.height / 2 - tip.offsetHeight / 2}px`;
+        return;
+      }
       const below = rect.bottom + HINT_GAP;
       // Under the item; above it when there is no room under.
       const room = win.innerHeight - below - tip.offsetHeight;
       tip.style.left = `${rect.left + rect.width / 2}px`;
       // An item of a menu that opened over the bar has its hint above it: below would cover the bar.
-      // A short button of a shared line (H1 to H6) has it below, under its line: above, it would
-      // cover the name of the row above (Body), which the short labels are read against (#2358).
-      const over =
-        button.closest('.rl-toolbar-menu-up') !== null &&
-        !button.classList.contains('rl-toolbar-compact');
+      const over = button.closest('.rl-toolbar-menu-up') !== null;
       const under = !over && (room >= MARGIN || tip.offsetHeight === 0);
       tip.style.top = `${under ? below : rect.top - HINT_GAP - tip.offsetHeight}px`;
     }, tooltipMs);
