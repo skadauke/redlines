@@ -944,11 +944,46 @@ function soleReplace(plan: Plan, from: number, to: number, typing: Typing): bool
   );
 }
 
+/**
+ * The write of a replacement whose range starts the text of a line and holds another person's
+ * insertion or substitution, in pieces (#2401): the first piece becomes a substitution with the new
+ * text, and the others deletions. With the new text after the old, every piece would start the line
+ * in some order of decisions, and each opener would take a line of its own (§3.3), which parts the
+ * block where the pieces are decided apart. Undefined for any other range.
+ */
+function leadReplace(
+  plan: Plan,
+  pieces: readonly Piece[],
+  from: number,
+  to: number,
+  typing: Typing,
+): { sub: TextChange; rest: Piece[] } | undefined {
+  const [first, ...rest] = pieces;
+  if (!first || rest.length === 0 || typing.inner === '' || first.how || first.container?.own) {
+    return undefined;
+  }
+  if (rest.some((piece) => piece.how === 'join')) return undefined;
+  if (!othersTextWithin(plan, from, to)) return undefined;
+  const { text, markers } = plan;
+  if (/[\r\n]/.test(text.slice(first.from, first.to))) return undefined;
+  const line = visualLineStart(plan, first.from);
+  if (!BLOCK_LEAD.test(visibleText(text, markers, line, first.from))) return undefined;
+  if (markers.some((m) => m.from >= line && m.to <= first.from)) return undefined;
+  return { sub: replaceOne(plan, first, typing), rest };
+}
+
 function replaceRange(plan: Plan, from: number, to: number, typing: Typing): void {
   const pieces = piecesIn(plan, from, to);
   const [only] = pieces;
   if (soleReplace(plan, from, to, typing) && only) {
     plan.changes.push(replaceOne(plan, only, typing));
+    return;
+  }
+  // Where the range starts a line and holds another person's text, the new text takes the place of
+  // the first piece, which leaves no line starting with the markers of the old text (#2401).
+  const lead = leadReplace(plan, pieces, from, to, typing);
+  if (lead) {
+    plan.changes.push(lead.sub, ...deletionChanges(plan, lead.rest, { merge: false }));
     return;
   }
   // The new text comes after the old, where the range ends.
@@ -2005,6 +2040,65 @@ function endsInPrefix(text: string): boolean {
  * text of the block that it belongs to is. */
 interface Cover extends Range {
   at?: number;
+}
+
+/**
+ * Whether another person's insertion or replacement has text inside `from`..`to`, past its first
+ * character (#2401). Its markers stay where they are, in the text of the block, so the deletion
+ * around them is written in pieces on the block's lines and not as deleted blocks, whose openers
+ * each take a line of their own and part the block in some order of deciding.
+ */
+function othersTextWithin(plan: Plan, from: number, to: number): boolean {
+  const me = plan.ctx.author.handle;
+  return plan.markers.some(
+    (m) =>
+      m.role === 'open' &&
+      m.from > from &&
+      m.to < to &&
+      (m.mark?.kind === 'ins' || m.mark?.kind === 'sub') &&
+      m.mark.entry.by !== me,
+  );
+}
+
+/** Whether the text at `from` is in no container: nothing but a heading's `#`s in front of it. */
+function atTopLevel(plan: Plan, from: number): boolean {
+  const start = prefixEnd(plan, from) ?? from;
+  const line = visualLineStart(plan, start);
+  return /^(?:#{1,6}[ \t]+)?$/.test(visibleText(plan.text, plan.markers, line, start));
+}
+
+/**
+ * The deletion of all the text of blocks that hold another person's text (`othersTextWithin`), with
+ * the break in front of them and the first one's prefix, not the break after: `Before.<!--del ab12
+ * ⏎⏎The --><!--ins k3x9-->…`. The markers stay on the line of the text in front, as at the end of
+ * the text, and no opener takes a line of its own. All the text of the body is deleted as blocks
+ * (`coverBlocks`). Undefined where the range is not that, or no block is in front, or the break in
+ * front holds a setext underline: the deletion is then written on the block's lines, or widened
+ * (format §3.12), at the top level, and as deleted blocks in a container.
+ */
+function frontCover(plan: Plan, from: number, to: number): Cover | undefined {
+  const { text } = plan;
+  const cover = coverBlocks(plan, from, to);
+  if (!cover) return undefined;
+  const blocks = breaksOfBody(plan, 0, text.length).filter((found) => found.block);
+  const start = prefixEnd(plan, from) ?? from;
+  const before = blocks.findLast((found) => found.end <= start);
+  // All the text of the body: nothing is left for an opener to part.
+  if (!before && visibleText(text, plan.markers, cover.to, bodyEnd(plan)).trim() === '') {
+    return cover;
+  }
+  if (!before || underlineOfBreak(text, before.start) !== undefined) return undefined;
+  // Only the prefix of the first block's line comes between the break and its text.
+  if (
+    visibleText(text, plan.markers, before.end, start).trim() !== '' &&
+    !/^[ \t>\-*+\d.)]*$/.test(text.slice(before.end, start))
+  ) {
+    return undefined;
+  }
+  // The break after the last block stays, where the range takes it.
+  const trailing = blocks.find((found) => found.start < to && to <= found.end);
+  const end = trailing ? trailing.start : to;
+  return { from: before.start, to: end };
 }
 
 /**
@@ -5129,7 +5223,10 @@ function planEdit(plan: Plan, edit: TextChange): void {
     typed === '' &&
     !inOwnBreak(plan, from, to) &&
     !ownTextOnly(plan, from, to)
-      ? (coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to))
+      ? ((othersTextWithin(plan, from, to) ? frontCover(plan, from, to) : undefined) ??
+        (othersTextWithin(plan, from, to) && atTopLevel(plan, from)
+          ? undefined
+          : (coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to))))
       : undefined;
   // The text of a prefix that a change inside it is widened by, in front of what is typed, and the
   // text of a break that a change inside a blank line of it is widened by, behind it.
