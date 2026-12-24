@@ -3101,8 +3101,8 @@ function ownReplaced(
       if (!segments.some(([a, b]) => a! < to && b! > from)) continue;
       if (mark.entry.by !== ctx.author.handle) return undefined;
       if (segments.every(([a, b]) => a! >= from && b! <= to)) continue;
-      const a = Math.min(from, ...segments.map(([s]) => s!));
-      const b = Math.max(to, ...segments.map(([, e]) => e!));
+      const a = Math.min(from, minOf(segments.map(([s]) => s!)));
+      const b = Math.max(to, maxOf(segments.map(([, e]) => e!)));
       if (a < from || b > to) [from, to, grown] = [a, b, true];
     }
   }
