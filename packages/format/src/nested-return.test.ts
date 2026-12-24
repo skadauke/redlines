@@ -209,10 +209,10 @@ describe("Return right after a container line's indentation (#2291)", () => {
   }
 
   // A selection at a tab's indentation replaced by a break, Bo's deletion of the item after the
-  // list: the list's replacement leaves his deletion live after it, and stands (the gate of #2450,
-  // the Epic's write).
+  // list: the paragraph's replacement, the opener in front of the tab, which leaves the rest of the
+  // list and his deletion as they were (the gate of #2450; the Epic replaced the list).
   for (const crlf of [false, true]) {
-    it(`a selection at a tab's indentation, Bo's deletion after the list${crlf ? ', CRLF' : ''}: the list's replacement`, () => {
+    it(`a selection at a tab's indentation, Bo's deletion after the list${crlf ? ', CRLF' : ''}: the paragraph's replacement`, () => {
       const lf = `Filler.\n\n- alpha one\n\n\tbeta word plan\n\n\tgamma note\n\n- next\n\n<!--del bchn - last\\n\\n-->\n\nFiller.\n${LEDGER}`;
       const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
       const nl = crlf ? '\r\n' : '\n';
@@ -226,11 +226,65 @@ describe("Return right after a container line's indentation (#2291)", () => {
         ).changes,
       );
       expect(out.replaceAll('\r\n', '\n')).toContain(
-        '<!--sub zcxq - alpha one\\n\\n\tbeta word plan\\n\\n\tgamma note\\n\\n- next-->\n\n' +
-          '- alpha one\n\n\t\n\nword plan\n\n\tgamma note\n\n- next<!--/zcxq-->\n\n<!--del bchn - last\\n\\n-->',
+        '- alpha one\n\n<!--sub zcxq \tbeta word plan-->\t\n\nword plan<!--/zcxq-->\n\n\tgamma note\n\n' +
+          '- next\n\n<!--del bchn - last\\n\\n-->',
       );
+      expect(readsAsNewest(out)).toBe(true);
       expect(payloadMarksOf(parse(out))).toEqual([]);
       expectSound('tab', out);
+    });
+  }
+
+  // Where the edited stretch's own replacement reads otherwise, the paragraph's: Bo's insertion on
+  // the item's first line, a selection after a tab's indentation replaced by a break (the opener in
+  // front of the tab) (#2450's third round).
+  const rungs: [string, string, string, string][] = [
+    [
+      'the paragraph',
+      'Filler.\n\n- alpha <!--ins bchn-->Zed <!--/bchn-->one\n\n\tbeta word plan\n\n\tgamma note\n\n- next\n\n- last\n',
+      '\tbeta',
+      '<!--sub zcxq \tbeta word plan-->\t\n\nword plan<!--/zcxq-->\n\n\tgamma note',
+    ],
+  ];
+  for (const [name, doc, at, bytes] of rungs) {
+    for (const crlf of [false, true]) {
+      it(`a selection after the indentation replaced by a break: ${name}${crlf ? ', CRLF' : ''}`, () => {
+        const lf = `${doc}${LEDGER}`;
+        const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+        const nl = crlf ? '\r\n' : '\n';
+        const from = text.indexOf(at) + at.length - 4;
+        const out = applyChanges(
+          text,
+          trackedEdits(
+            text,
+            [{ from, to: from + 5, insert: nl + nl }],
+            context(ada, ['zcxq', 'zcxr']),
+          ).changes,
+        );
+        expect(out.replaceAll('\r\n', '\n')).toContain(bytes);
+        expect(payloadMarksOf(parse(out))).toEqual([]);
+        expect(readsAsNewest(out)).toBe(true);
+        expectSound(name, out);
+      });
+    }
+  }
+
+  // His insertion in the paragraph, right after the selection: parted around it, the replacement
+  // would end at his opener, and the line the closer starts is an HTML block, whose text reads as no
+  // paragraph (\`readsAsNewestNear\`); no narrower write reads right, so the key is asked about.
+  for (const crlf of [false, true]) {
+    it(`a selection right before his insertion, after the indentation${crlf ? ', CRLF' : ''}: asked`, () => {
+      const lf = `Filler.\n\n- top alpha\n\n  beta <!--ins bchn-->Zed <!--/bchn-->word plan\n\n  - sub item\n\n  gamma note\n\n- next item\n${LEDGER}`;
+      const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+      const nl = crlf ? '\r\n' : '\n';
+      const from = text.indexOf('  beta') + 2;
+      expect(() =>
+        trackedEdits(
+          text,
+          [{ from, to: from + 5, insert: nl + nl }],
+          context(ada, ['zcxq', 'zcxr']),
+        ),
+      ).toThrow(TAKES_IN);
     });
   }
 

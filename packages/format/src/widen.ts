@@ -2245,6 +2245,18 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
 export function readsAsNewestNear(file: string, from: number, to: number): boolean {
   const parsed = parse(file);
   const body = parsed.ledgerRange ? file.slice(0, parsed.ledgerRange.from) : file;
+  const near = nearBlocks(body, from, to);
+  const here = body.slice(near.from, near.to);
+  return readHtmlLines(here) === readHtmlLines(newestView(here).text);
+}
+
+/**
+ * The top-level blocks of `body` around \`from\`–\`to\`: from the start of the top-level block
+ * that holds \`from\` (so that the containers are read with it), to the next top-level block that
+ * isn't an item or a quote, past the blank line before it (so that the rest of a list the edit
+ * leaves is read with it), or the body's end.
+ */
+function nearBlocks(body: string, from: number, to: number): { from: number; to: number } {
   let top = lineStart(body, Math.min(from, body.length));
   while (top > 0) {
     const above = lineStart(body, top - 1);
@@ -2266,8 +2278,7 @@ export function readsAsNewestNear(file: string, from: number, to: number): boole
     }
     bottom = lineEnd(body, blank.to);
   }
-  const here = body.slice(top, bottom);
-  return readHtmlLines(here) === readHtmlLines(newestView(here).text);
+  return { from: top, to: bottom };
 }
 
 /**
@@ -2283,12 +2294,39 @@ export function stretchReplacement(
   text: string,
   edits: readonly TextChange[],
   ctx: EditContext,
+  taken?: ReadonlySet<string>,
 ): { changes: TextChange[]; markIds: string[]; extendedIds: string[] } | undefined {
   if (edits.length !== 1) return undefined;
   const edit = edits[0]!;
   const parsed = parse(text);
   const body = parsed.ledgerRange?.from ?? text.length;
   if (edit.to > body) return undefined;
+  // Written and checked in the blocks around the edit and the ledger alone, where no mark runs
+  // across their edges, and put back in the file: each check reads only that much, so the key
+  // costs as much in a long file as in a short one.
+  if (taken === undefined) {
+    const near = nearBlocks(text.slice(0, body), edit.from, edit.to);
+    const cut = (at: number) =>
+      parsed.marks.some((mark) =>
+        mark.segments.some(
+          (segment) => segment.open.from < at && (segment.close?.to ?? segment.open.to) > at,
+        ),
+      );
+    if ((near.from > 0 || near.to < body) && !cut(near.from) && !cut(near.to)) {
+      const local = text.slice(near.from, near.to) + text.slice(body);
+      const shifted = { ...edit, from: edit.from - near.from, to: edit.to - near.from };
+      const written = stretchReplacement(local, [shifted], ctx, idsIn(text));
+      if (!written) return undefined;
+      const done = applyChanges(local, written.changes);
+      const ledgerAt = parse(done).ledgerRange?.from ?? done.length;
+      const whole =
+        text.slice(0, near.from) +
+        done.slice(0, ledgerAt) +
+        text.slice(near.to, body) +
+        done.slice(ledgerAt);
+      return { ...written, changes: changesBetween(text, whole) };
+    }
+  }
   const eol = eolOf(text, parsed.ledgerRange);
   const start = lineStart(text, edit.from);
   const prefix = text.slice(start, edit.from);
@@ -2323,7 +2361,7 @@ export function stretchReplacement(
   );
   for (const mark of opens)
     if (!mark.mine && mark.from >= edit.to && mark.from < end) end = mark.from;
-  const id = newId(idsIn(text), ctx.random);
+  const id = newId(taken ?? idsIn(text), ctx.random);
   const ledger = workingLedger(parsed.ledger);
   addPerson(ledger, ctx.author);
   const entry: MarkEntry = { by: ctx.author.handle, at: ctx.time };
