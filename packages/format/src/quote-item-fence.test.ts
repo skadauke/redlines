@@ -243,3 +243,51 @@ describe('#2385: a deletion in the run of a fence in a quote that starts an item
     }
   }
 });
+
+describe('#2385 round 3: what CommonMark reads around such a fence', () => {
+  /** Whether micromark and the scan both read Bo's insertion on the last line as a mark (or both as
+   * code). */
+  const agree = (body: string) => {
+    const text = `${body}<!--ins k3x9-->z<!--/k3x9-->\n`;
+    const code = micromark(text, { allowDangerousHtml: true }).includes('&lt;!--ins');
+    expect(scan(text).markers.length === 0, JSON.stringify(text)).toBe(code);
+  };
+
+  it('a deeper quote whose `>` stands left of the inner item’s content ends the fence', () => {
+    agree('- > - ```\n  > >   c');
+    agree('- > - ```\n  >   > c');
+    agree('- > ```\n  > >   c');
+  });
+
+  it('a quote line at the left edge after the fence ends the item: indented code after it', () => {
+    agree('- > ```\n  > ```\n>     c\n    > d');
+  });
+
+  it('an item that doesn’t start at the left edge is read as before (#2479)', () => {
+    agree('- a\n\n   - > ````\n      > `````\n    > `````\n> `````\n\t> c');
+  });
+});
+
+describe('#2385 round 3: a key on the opening line is written as before the scan read the fence', () => {
+  const text = file('Before it.\n\n- > ```js\n  > let a = 1;\n  > ```\n\nAfter.\n');
+  const at = text.indexOf('- > ```');
+
+  it('Return after the `>`: a split, as before', () => {
+    const { changes } = trackedEdits(
+      text,
+      [{ from: at + 4, to: at + 4, insert: '\n  > ' }],
+      context(ada, ['m2bd']),
+    );
+    expect(bodyOf(expectWidened('Return', text, changes))).toContain(
+      '- > <!--split m2bd-->\n  > ```js\n',
+    );
+  });
+
+  it('Return right after the run, with nothing after it: refused, as before', () => {
+    const bare = file('Before it.\n\n- > ```\n\nAfter that.\n');
+    const end = bare.indexOf('```') + 3;
+    expect(() =>
+      trackedEdits(bare, [{ from: end, to: end, insert: '\n  > ' }], context(ada, ['m2bd'])),
+    ).toThrow("A line break at the end of this text can't be tracked.");
+  });
+});
