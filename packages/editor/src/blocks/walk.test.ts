@@ -22,6 +22,8 @@ const KEYS: Step[] = [
   'Backspace',
   'Delete',
   'Shift-Enter',
+  // ⌘↩, also on the line Shift-Return holds open, which the file never gets (#2446).
+  'Mod-Enter',
   'ArrowLeft',
   'ArrowRight',
   { type: 'x' },

@@ -1402,7 +1402,12 @@ const richReturnAtEnd = blockKey((view) => {
   // At the end of a list item's paragraph, its last too: a new paragraph in the item, never a new
   // item, which Return makes (#2230). A picture pasted next is the item's.
   const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
-  const inItem = atEnd && opensInItem(atEnd, block);
+  // On the line Shift-Return holds open after a hard break at the item's end (`- One\\⏎  ‸`),
+  // which the file never gets: what Return makes there, as before #2230; the new paragraph in the
+  // item would write the held line into the file (#2446).
+  const held =
+    open?.line === true && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+  const inItem = atEnd && !held && opensInItem(atEnd, block);
   // With Track Changes on, the list that turns loose is replaced whole, as a new item over a list is.
   const edit = atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd));
   return edit ? applyKeyEdit(view, edit) : false;
