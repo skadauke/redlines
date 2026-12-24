@@ -1173,6 +1173,16 @@ export const baseThemeSpec: ThemeSpec = {
     textDecorationColor: 'currentColor',
   },
   '&.rl-cell-selecting .rl-trow > .rl-tc:last-child:has(.rl-sel)': { backgroundSize: '100% 100%' },
+  // Simple draws an inserted column as its author's color alone (`rl-ins-col-plain`), which the
+  // selection's ink takes: selected, the column's dividing line at its left is drawn in that color,
+  // 2 px wide, as the change bar in the margin is, so that it still reads as pending (#2193). Each
+  // row's cell draws its piece of the line, and the pieces meet down the column. A first column has
+  // no dividing line: its bar is at its left edge.
+  '&.rl-cell-selecting .rl-trow > .rl-tc.rl-ins-col-plain:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::after':
+    { borderLeft: '2px solid var(--rl-color)' },
+  '&.rl-cell-selecting .rl-trow > .rl-tc.rl-ins-col-plain:nth-child(1 of .rl-tc):has(.rl-sel)': {
+    boxShadow: 'inset 2px 0 0 var(--rl-color)',
+  },
   // The same for a change inside a selected cell (inserted, deleted or formatted text): its author's
   // color on the selection's blue would be unreadable, so it takes the ink as the cell's text does.
   // (Simple's inserted text, `rl-ins-plain`, is colored and nothing more: it takes the ink too.)
