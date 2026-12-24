@@ -54,7 +54,6 @@ export const CROP_HINT =
   'Shift with the arrows takes larger steps. Return crops, Escape cancels.';
 export const CROP_NO_IMAGE = 'Select an image to crop it.';
 export const CROP_REMOTE = 'Only a picture kept in a file can be cropped.';
-export const CROP_RAW = 'Crop works in Clean or Redlines.';
 const CROP_NOT_POINTED = "The cropped copy couldn't be linked, so the image was left as it was.";
 const CROP_MOVED = 'The image moved while you were cropping, so it was left as it was.';
 

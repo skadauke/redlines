@@ -156,6 +156,40 @@ fn str_replace_writes_a_tracked_change_and_reject_restores_the_exact_bytes() {
 }
 
 #[test]
+fn an_edit_in_a_grid_table_of_a_qmd_file_is_fitted_to_its_cell() {
+    // The format library leaves the fitting to its host, and the program has it from the start
+    // (#2237): the column is made wider on every line, and rejecting gives the bytes back.
+    let table = "Before.\n\n+-----+-----+\n| a   | b   |\n+-----+-----+\n\nAfter.\n";
+    let folder = Folder::new();
+    let file = folder.file("talk.qmd", table);
+    let args = [&["--old", "| a   |", "--new", "| apple |"], &AS_CLAUDE[..]].concat();
+    let printed = works(&file, "str-replace", &args);
+    let id = printed
+        .strip_prefix("Suggested 1 change: ")
+        .expect(&printed)
+        .trim_end()
+        .to_owned();
+    assert_eq!(
+        works(&file, "view", &[])
+            .trim_end()
+            .lines()
+            .skip_while(|line| !line.starts_with("Before."))
+            .collect::<Vec<_>>(),
+        [
+            "Before.",
+            "",
+            "+--------+-----+",
+            "| apple  | b   |",
+            "+--------+-----+",
+            "",
+            "After.",
+        ],
+    );
+    assert_eq!(works(&file, "reject", &[&id]), format!("Rejected {id}\n"));
+    assert_eq!(fs::read(&file).unwrap(), table.as_bytes());
+}
+
+#[test]
 fn str_replace_of_an_item_made_a_heading_is_one_replacement_of_the_list() {
     // A change of a block's kind is one replacement of the whole blocks, as the tools write it
     // (format §3.11, #2187), and rejecting it gives back the file's bytes.
