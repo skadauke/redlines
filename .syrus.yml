@@ -17,3 +17,5 @@ graders:
     command: pnpm test
   - name: format
     command: pnpm format:check
+  - name: bundle-nul
+    command: pnpm --filter redlines bundle:check

@@ -10,7 +10,8 @@
   },
   "scripts": {
     "bundle": "rolldown -c rolldown.config.mjs",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "bundle:check": "rolldown -c rolldown.config.mjs && node check-bundle.ts"
   },
   "dependencies": {
     "@redlines/format": "workspace:*",
