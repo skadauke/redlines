@@ -3190,6 +3190,12 @@ async function refreshRecent(): Promise<void> {
   render();
 }
 
+/** A control that takes no text: a button, a list, or a checkbox or other input of that kind. */
+const isControl = (element: Element): boolean =>
+  element instanceof HTMLButtonElement ||
+  element instanceof HTMLSelectElement ||
+  (element instanceof HTMLInputElement && !takesText(element));
+
 /**
  * Edit › Select More (⌘A) and Select All (⇧⌘A) (#2354). On the Mac the menu's key comes before the
  * page's keymap, so this is where ⌘A lands. A text field with the keys, wherever it is (a comment
@@ -3211,6 +3217,9 @@ function selectFromMenu(all: boolean): void {
     else document.execCommand('selectAll');
     return;
   }
+  // A checkbox, a radio button, a button or a list outside the document keeps the focus, and
+  // nothing a person can't see is selected behind it (#2193).
+  if (active && !isDocument && isControl(active)) return;
   (all ? selectEverything : selectByStep)(editor.view);
   focusEditor();
 }
