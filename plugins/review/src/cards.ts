@@ -31,6 +31,7 @@ import {
   describeChanges,
   element,
   errorLine,
+  heldLineOf,
   isRowInsertion,
   type ReviewContext,
   segmentSpan,
@@ -352,8 +353,14 @@ class Card implements TooltipView {
     buttons.append(reject);
     head.append(buttons);
     const what = describeChanges(parsed, marks.length > 1 ? marks : [change]);
-    this.dom.setAttribute('aria-label', what);
-    this.dom.append(head, element('div', 'rl-card-what', what), error);
+    const held = heldLineOf(ctx, parsed, marks.length ? marks : [change]);
+    this.dom.setAttribute('aria-label', held ? `${what}. ${held}` : what);
+    this.dom.append(
+      head,
+      element('div', 'rl-card-what', what),
+      ...(held ? [element('div', 'rl-note-held', held)] : []),
+      error,
+    );
   }
 
   /** Follows the author's color when the record of people changes while the card is open. */

@@ -310,7 +310,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/images.ts',
     'RAW_READ_ONLY',
     'disable',
-    'an image file pasted or dropped in Plain while edits are tracked holds no text to ask about: it says why',
+    'a spot the host asks for in Plain while edits are tracked (no edit to ask about yet) says why; a pasted or dropped picture there no longer refuses: it asks as a paste of text does, then goes in at the caret (#2326)',
   ],
   [
     'packages/editor/src/tracked/typing.ts',
@@ -627,6 +627,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   ['packages/format/src/formatting.ts', 'HOLDER_UNTRACKED', 'widen', 'inventory #148'],
   ['packages/format/src/formatting.ts', 'IN_CODE_SPAN', 'disable', 'inventory #136'],
+  [
+    'packages/format/src/formatting.ts',
+    'CODE_PICTURE',
+    'disable',
+    '#2083: Code on a picture would show its Markdown in place of the picture; the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'CODE_LINK',
+    'disable',
+    '#2083: Code on an autolink would show its Markdown in place of the link (it has no text apart from its address; a link with text takes Code in its text); the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'TAKES_IN',
+    'alert',
+    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
   [
     'packages/format/src/formatting.ts',
     'IN_PARAGRAPH',
@@ -1543,6 +1561,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/grid-table.ts',
+    'GRID_LOADING',
+    'disable',
+    'GRID_NO_PLUGIN’s case while the host is loading the fitting (#2237, the review of #2430): the same edits are refused, in words that say it is coming. The words are a draft until they are seen in place',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
     'GRID_NO_PLUGIN',
     'disable',
     'no fitting of edits to grid tables is registered (the Quarto plugin’s, #2237): an edit in a table is written as it is, with Track Changes on as a replacement of the whole table (format §9.7), where it changes one line and the table keeps its cells, or takes or puts whole lines and leaves a grid table; refused where it would not. With Track Changes off the same edit is refused, so the editor never asks. The words are a draft until they are seen in place',
@@ -1560,6 +1584,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a grid table holds no markers, so a tracked edit in one is a replacement of the table (§3.12, §9.7); these are the words where that replacement is not written (the fine forms alone were asked for, or another person’s mark ends at the table’s edge), and the editor asks whether to make the edit without tracking',
   ],
   ['packages/format/src/track.ts', 'GRID_TRACK', 'widen', 'the place that says it (format §9.7)'],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_TRACK',
+    'widen',
+    'beside a grid table (#2289), a tracked edit or format change whose replacement would take another person’s pending change into its old text, where no replacement written around their mark holds it; before #2289 it was written, and accepting it decided theirs. The editor asks to make it without tracking, which keeps their work as it is (where it would not, the entry below names what it does, and `GRID_THEIRS` asks to accept theirs)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    '${GRID_TRACK} ${harm.words}',
+    'widen',
+    'beside a grid table (#2289), `GRID_TRACK` where making the edit without tracking keeps another person’s pending changes but removes their highlight or comment, or changes the text of one of their pending changes: the question offers it in words that name them and say what it does (the review of #2396)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_THEIRS',
+    'widen',
+    'beside a grid table (#2289), the same edit where making it without tracking would lose another person’s pending change or part it in two: theirs to accept first, never an edit made without tracking (`pendingInTheWay`, as #1601). The editor asks whether to accept it, naming whose it is',
+  ],
   [
     'packages/format/src/untracked.ts',
     "Text in this grid table can't be edited with Tra",

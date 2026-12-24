@@ -148,4 +148,28 @@ describe('the menu bar and the command palette (#1192)', () => {
     }
     expect(found('previous')).not.toContain('Forward to “Long document.md”');
   });
+
+  it('has Select More and Select All, as the Edit menu does (#2354)', () => {
+    const selectMore = vi.fn();
+    const selectAll = vi.fn();
+    const spied = new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          name === 'selectMore' ? selectMore : name === 'selectAll' ? selectAll : vi.fn(),
+      },
+    ) as unknown as MenuCommands;
+    const lines = menuPaletteCommands(
+      appMenuModel(spied, registry),
+      () => state(),
+      () => undefined,
+    ).filter(({ title }) => /^Select (More|All)$/.test(title));
+    expect(lines.map(({ title }) => title)).toEqual(['Select More', 'Select All']);
+    for (const line of lines) {
+      expect(line.synonyms).toContain('Edit');
+      line.run?.();
+    }
+    expect(selectMore).toHaveBeenCalledOnce();
+    expect(selectAll).toHaveBeenCalledOnce();
+  });
 });
