@@ -2125,13 +2125,22 @@ function frontCover(plan: Plan, from: number, to: number): Cover | undefined {
   if (next && underlineOfBreak(text, next.start) !== undefined) return undefined;
   if (trailing && underlineOfBreak(text, trailing.start) !== undefined) return undefined;
   const end = trailing ? trailing.start : to;
+  // The line in front, up to the end of the deletion: what `frontChecked` reads.
+  const line0 = lineStart(text, before.start);
+  frontWritten.from = frontWritten.used ? Math.min(frontWritten.from, line0) : line0;
+  frontWritten.to = frontWritten.used ? Math.max(frontWritten.to, end) : end;
   frontWritten.used = true;
   return { from: before.start, to: end };
 }
 
 /** Whether a write took the front form (`frontCover`), and whether it may: a write that took it and
  * reads otherwise, or is refused, is made again without it (#2471). */
-const frontWritten = { used: false, on: true };
+const frontWritten: { used: boolean; on: boolean; from: number; to: number } = {
+  used: false,
+  on: true,
+  from: 0,
+  to: 0,
+};
 
 /**
  * There are no empty blocks (format §3.4): a deletion of all the text of one or more blocks deletes
@@ -6385,6 +6394,38 @@ export function trackedEdits(
 }
 
 /**
+ * Whether the front form's write reads otherwise (`readsOtherMicromark`), read on an excerpt only:
+ * from the start of the line in front of the deleted blocks to the end of the block after them,
+ * with the ledger, the changes shifted into it. The whole file where a change falls outside it.
+ */
+function frontReadsOther(text: string, changes: readonly TextChange[]): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const from = frontWritten.from;
+  const blank = /\r?\n[ \t]*\r?\n/g;
+  let to = ledger;
+  blank.lastIndex = frontWritten.to;
+  // The break after the deletion, then the block after it, up to the next break.
+  const first = blank.exec(text);
+  if (first && first.index < ledger) {
+    blank.lastIndex = first.index + first[0].length;
+    const second = blank.exec(text);
+    if (second && second.index < ledger) to = second.index;
+  }
+  const body = changes.filter((change) => change.from < ledger);
+  if (body.some((change) => change.from < from || change.to > to)) {
+    return readsOtherMicromark(text, changes);
+  }
+  const excerpt = text.slice(from, to) + text.slice(ledger);
+  const shift = ledger - to;
+  const moved = changes.map((change) =>
+    change.from < ledger
+      ? { ...change, from: change.from - from, to: change.to - from }
+      : { ...change, from: change.from - from - shift, to: change.to - from - shift },
+  );
+  return readsOtherMicromark(excerpt, moved, true);
+}
+
+/**
  * `write`, made again without the front form of a deletion of blocks that hold another person's text
  * (`frontCover`) where it took that form and the file then reads otherwise, or the write was refused
  * (#2471). The ids are drawn again, so the marks are the same.
@@ -6413,7 +6454,7 @@ function frontChecked(
       if (!(error instanceof EditError) || !frontWritten.used) throw error;
       return again();
     }
-    if (frontWritten.used && readsOtherMicromark(text, written.changes)) return again();
+    if (frontWritten.used && frontReadsOther(text, written.changes)) return again();
     return written;
   } finally {
     frontWritten.used = was;
