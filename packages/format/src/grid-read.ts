@@ -19,7 +19,7 @@ export const GRID_MARK =
 export const GRID_BREAK = "This edit would leave a grid table that is misread, so it isn't made.";
 
 /** The words for a change in a grid table that is not written as a replacement of the table. */
-export const GRID_TRACK = "A change in a grid table can't be tracked here.";
+export const GRID_TRACK = "A change in or beside a grid table can't be tracked here.";
 
 /** A cell: the lines of its top and bottom rules, the columns of its left and right bars. */
 export interface Cell {
