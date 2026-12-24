@@ -6621,7 +6621,7 @@ function editsWideningAll(
     // One item a blank line below a list (#2434): Ada's insertion after the list's last item, as
     // Return twice and the item write it, where it stands; else the write it had.
     if (widening && edits.length === 1 && oneItemBelowList(text, edits[0]!)) {
-      const after = insertedAfterBlockAbove(text, edits[0]!, ctx, () => ctx);
+      const after = oneItemAfterList(text, edits[0]!, ctx);
       if (after) return after;
     }
     return editsWideningIn(text, edits, ctx, widening);
@@ -6725,6 +6725,98 @@ function insertedAfterBlockAbove(
     return done;
   }
   return undefined;
+}
+
+/** The list's last items kept where the one-line items above them are left out (#2434). */
+const KEPT_ITEMS = 3;
+/** The most text the checks of one item below a list read; past it, the write it had (#2434). */
+const MOST_ITEM_READ = 20_000;
+
+/**
+ * One item put a blank line below a list (#2434), written as `insertedAfterBlockAbove` writes it,
+ * with its checks read on the text with the lines that no write at the list's end can change the
+ * reading of left out, so that a key costs what the list's last items cost, not the list: the
+ * list's items between its first and its last few, where each is one line of the same opener and
+ * holds no marker, and the text above the list and below the item, past a blank line, where it
+ * holds no marker, no definition (`]:`) and nothing that could open a block a blank line doesn't
+ * end (a fence, HTML, math, a div). The ledger stays. The changes are then placed back in the whole
+ * text, every one of them at or after the list's last item, or in the ledger. Where what is left to
+ * read is still longer than `MOST_ITEM_READ`, undefined: the item keeps the write it had, at the
+ * cost it had.
+ */
+function oneItemAfterList(
+  text: string,
+  edit: TextChange,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const free = (from: number, to: number) =>
+    !/<|\]:|`|~~~|\$\$|:::|^ {4}|^\t/m.test(text.slice(from, to));
+  // The list's last item: the line above the blank lines over the edit.
+  let last = lineStart(text, edit.from);
+  do {
+    if (last === 0) return undefined;
+    last = lineStart(text, last - 1);
+  } while (/^[ \t>]*\r?$/.test(text.slice(last, lineEnd(text, last))));
+  const opener = /^([ \t>]*)([-*+]|\d{1,9}[.)])[ \t]/.exec(text.slice(last, lineEnd(text, last)));
+  if (!opener) return undefined;
+  const [, prefix, marker] = opener;
+  const same = new RegExp(
+    `^${prefix!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${/\d/.test(marker!) ? `\\d{1,9}\\${marker!.slice(-1)}` : `\\${marker}`}[ \t]\\S`,
+  );
+  // The run of one-line items above it, up to the list's first.
+  const kept: number[] = [last];
+  let top = last;
+  while (top > 0) {
+    const above = lineStart(text, top - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    if (!same.test(line) || !free(above, top)) break;
+    top = above;
+    kept.unshift(top);
+  }
+  const cuts: { from: number; to: number }[] = [];
+  // The text above the list, to a blank line, where it holds nothing a reading here could follow.
+  const blank = text.lastIndexOf('\n\n', top - 1);
+  if (blank > 0 && free(0, blank + 2)) cuts.push({ from: 0, to: blank + 2 });
+  if (kept.length > KEPT_ITEMS + 1)
+    cuts.push({ from: kept[1]!, to: kept[kept.length - KEPT_ITEMS]! });
+  // The text below the item, past the first blank line after a line of text below it.
+  const below = /\n[^\n]*\S[^\n]*\n(?:[ \t]*\r?\n)+/g;
+  below.lastIndex = edit.to;
+  const next = below.exec(text);
+  if (next && next.index + next[0].length < ledger && free(next.index, ledger)) {
+    cuts.push({ from: next.index + next[0].length, to: ledger });
+  }
+  let small = '';
+  let at = 0;
+  for (const cut of cuts) {
+    small += text.slice(at, cut.from);
+    at = cut.to;
+  }
+  small += text.slice(at);
+  if (small.length > MOST_ITEM_READ) return undefined;
+  const toSmall = (pos: number) =>
+    pos - cuts.reduce((n, cut) => n + (cut.to <= pos ? cut.to - cut.from : 0), 0);
+  const toWhole = (pos: number) => {
+    let whole = pos;
+    for (const cut of cuts) if (whole >= cut.from) whole += cut.to - cut.from;
+    return whole;
+  };
+  const done = insertedAfterBlockAbove(
+    small,
+    { ...edit, from: toSmall(edit.from), to: toSmall(edit.to) },
+    ctx,
+    () => ctx,
+  );
+  if (!done) return undefined;
+  return {
+    ...done,
+    changes: done.changes.map((change) => ({
+      ...change,
+      from: toWhole(change.from),
+      to: toWhole(change.to),
+    })),
+  };
 }
 
 /**
