@@ -1312,6 +1312,18 @@ function breaksFile(event: HistEvent, state: EditorState): boolean {
  * ledger that is not the one that stands now (another window's write that hasn't reached the
  * history yet). Only that: the text it gives back is otherwise exactly what it recorded.
  */
+/** Whether `changes` leave the text with more warnings than it has. */
+function addsWarning(state: EditorState, changes: ChangeSet): boolean {
+  try {
+    const was =
+      state.field(parsedField, false)?.warnings.length ??
+      parse(state.doc.toString()).warnings.length;
+    return parse(changes.apply(state.doc).toString()).warnings.length > was;
+  } catch {
+    return false;
+  }
+}
+
 function plainWay(event: HistEvent, state: EditorState): ChangeSet {
   const changes = event.changes!;
   const ledgers = (text: string) => text.match(/^<!-- redlines/gm)?.length ?? 0;
@@ -1783,7 +1795,12 @@ class HistoryState {
       const broken =
         side === DONE && !!event.meta.person && !event.meta.touchedBy && breaksFile(event, state);
       const touched = (side === DONE && !!event.meta.person && !!event.meta.touchedBy) || broken;
-      const personal = touched ? takenBack(event, state) : null;
+      const taken = touched ? takenBack(event, state) : null;
+      // What is left of a step another person's replacement took in, written back, may leave the
+      // file with a warning it hasn't (a split again, inside their replacement's new text): then
+      // nothing of it is left to take back (the review's keys, round 3).
+      const personal =
+        taken && taken !== 'nothing' && addsWarning(state, taken) ? 'nothing' : taken;
       // Taken back by its text alone, the step writes nothing: what it left now serves the marks
       // that stand (its line break, an opener's carrier). Nothing of it is left (the review of
       // #2541: else its Redo writes the break a second time).
