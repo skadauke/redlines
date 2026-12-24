@@ -4925,13 +4925,55 @@ loose it reads. Lines that don't join it (numbers below bullets, another bullet,
 block of their own, and are written as an insertion, as typed, by the editor and the format library
 alike. The replacement's old text is the last item and the blank lines; its new text adds the
 items; the block after the list is not in it. Where that unit can't be written, the list's own
-unit is tried, unless a change's marker is in the block after the items, which it would take in.
+unit is tried, unless another person's change is in the block after the items, which it would take
+in; the author's own pending change there may be taken into the replacement, as any of hers may.
 Not this case: items that end in a line break, items past two blank lines, one item alone, lines
 below indented code (no list's), and a list that holds a change's marker, whose replacement would
 hold that change in its old text. No write on this path takes in another person's change or
-comment; where each would, the write is the one it was before, and where the replacement around the
-items would, the edit is refused, as before. Only these edits reach over blank
-lines into a unit.
+comment; where each would, the write is the one it was before, except that a container's
+replacement that would take it in (a quote whose next block holds their change) is not written
+(#2329). So for blocks typed or pasted on a blank line between two blocks, which neither holds,
+or on the empty line right under a block, where the replacement of the blocks around them would
+take in another person's change (#2320). There the blocks are written, before anything is asked,
+as the first of these that holds:
+
+- below a list that holds a change's marker, the replacement of the list's last item with the
+  blank lines and the items, where the other person's change stands apart from it: outside its old
+  text, and every order of deciding theirs and it reads alike;
+- an insertion of the author's that starts at the end of the last line of the block above, the
+  blank lines and the blocks inside it (`- two<!--ins k3x9--><!--split m2b4-->\n\n- pqa<!--/k3x9-->`),
+  as a paragraph typed below a block is (§3.4). It is kept only where it takes in or moves none of
+  their changes, the file reads as its newest view, that view reads as the edit made where it was
+  typed, and every order of deciding the marks around it reads alike. Where that can't be read
+  (more than four marks there, more than 100 states, or a mark that runs out of the stretch read),
+  it is not kept. Where the blocks end in a line break, the same without it is tried. The
+  empty line the blocks were typed on stays under them: no insertion can take it;
+- the blocks without their last line break, where they were put, as the fine write writes them,
+  with none of their changes in it, on the same terms (below a definition or a table, where an
+  insertion after its last line would end it);
+- a replacement of the blank stretch the blocks were put in, and nothing more, by the text Track
+  Changes off writes there: from the end of the block above to the blocks (a quote's own `\n>\n> `
+  under a list that holds their change), or on past them to the next block (the blank lines after
+  a table's last row); then the blocks written in front of the next block, as a replacement of that
+  block by the blocks and it (below a definition whose title holds their change). Each holds none
+  of their changes in its old text, and is kept on the same terms as the insertion (#2435). Where
+  the replacement can't end where the stretch does (its closer would stand in front of a quote's
+  `>`, or start a line), it takes in more of the blank lines, white space and `>` only, with the
+  text Track Changes off writes in them; where the writer refuses it even so, the stretch's own text
+  is replaced alone, and the end its old and new text share stays after the closer
+  (`> - two<!--sub k3x9 \n-->⏎- pqa⏎> - pqb<!--/k3x9-->>`, blocks pasted in front of a quote's `>`).
+  Each new mark decided alone leaves every line as its old or its new text. Blocks put inside
+  another person's replacement or comment are asked about: a mark of the author's there stands
+  inside theirs, where deciding theirs first is refused, or starts a line (#2435's review, round 3).
+
+These writes and their checks are worked out on the text near them, and placed back in the file:
+the one-line items of the list above between its first item and its last three, and the text above
+it and below the blocks past a blank line, are left out where they hold no marker, no definition
+and nothing that could open a block a blank line doesn't end (HTML, a fence, math, a div, indented
+code). A list of 5,000 items costs what a list of five does.
+
+Where none holds, their change is in the edit's way, and the editor asks, as on a definition's
+lines. Only these edits reach over blank lines into a unit.
 
 The same holds where the new text ends the quote or the item its first line stands in (#1518): a
 line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
