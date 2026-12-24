@@ -8833,17 +8833,13 @@ function boxAsTask(
       const body = (t: string) => t.slice(0, parse(t).ledgerRange?.from ?? t.length);
       if (!fmt || body(applyChanges(out, reject(out, fmt))) !== body(base)) return undefined;
     }
-    let lo = 0;
-    while (lo < text.length && lo < out.length && text[lo] === out[lo]) lo++;
-    let hi = 0;
-    while (
-      hi < text.length - lo &&
-      hi < out.length - lo &&
-      text[text.length - 1 - hi] === out[out.length - 1 - hi]
-    ) {
-      hi++;
-    }
-    const changes = [{ from: lo, to: text.length - hi, insert: out.slice(lo, out.length - hi) }];
+    // The body's change and the ledger's apart, so that the checks read the item, not the file
+    // from it to the ledger.
+    const ledger = (t: string) => parse(t).ledgerRange?.from ?? t.length;
+    const changes = [
+      ...spanChange(text, out, 0, ledger(text), 0, ledger(out)),
+      ...spanChange(text, out, ledger(text), text.length, ledger(out), out.length),
+    ];
     // Never a write that takes their mark in.
     if (readsOtherMicromark(text, changes) || holdsTheirs(text, changes, ctx.author.handle)) {
       return undefined;
@@ -8855,6 +8851,25 @@ function boxAsTask(
   }
 }
 
+/** The one change that turns `a.slice(aFrom, aTo)` into `b.slice(bFrom, bTo)`, its common start and
+ * end left out; none where they are the same. */
+function spanChange(
+  a: string,
+  b: string,
+  aFrom: number,
+  aTo: number,
+  bFrom: number,
+  bTo: number,
+): TextChange[] {
+  let lo = 0;
+  while (aFrom + lo < aTo && bFrom + lo < bTo && a[aFrom + lo] === b[bFrom + lo]) lo++;
+  let hi = 0;
+  while (aTo - hi > aFrom + lo && bTo - hi > bFrom + lo && a[aTo - 1 - hi] === b[bTo - 1 - hi]) {
+    hi++;
+  }
+  if (aFrom + lo === aTo - hi && bFrom + lo === bTo - hi) return [];
+  return [{ from: aFrom + lo, to: aTo - hi, insert: b.slice(bFrom + lo, bTo - hi) }];
+}
 function listInItem(text: string, edits: readonly TextChange[]): boolean {
   if (edits.length !== 1) return false;
   const edit = edits[0]!;
