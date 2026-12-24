@@ -2039,18 +2039,23 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // Cancel on the Mac, so these take ⌥ too.
     inlineCommand('format.sub', 'Subscript', 'Mod-Alt-,', 'sub'),
     inlineCommand('format.sup', 'Superscript', 'Mod-Alt-.', 'sup'),
-    command('format', 'link', {
-      id: 'format.link',
-      title: 'Link…',
-      shortcut: 'Mod-k',
-      // Cells selected have no one range to link.
-      disabledReason: (state) =>
-        rectOf(state)
-          ? 'Cells selected have no one range to link. Select text in one cell.'
-          : undefined,
-      run: openLink,
-      isActive: (state) => linkAt(state) !== null,
-    }),
+    // In Insert, where the palette has it (#2358); still a format command, so it works in a cell.
+    {
+      ...command('format', 'link', {
+        id: 'format.link',
+        title: 'Link…',
+        shortcut: 'Mod-k',
+        // Cells selected have no one range to link.
+        disabledReason: (state) =>
+          rectOf(state)
+            ? 'Cells selected have no one range to link. Select text in one cell.'
+            : undefined,
+        run: openLink,
+        isActive: (state) => linkAt(state) !== null,
+      }),
+      menu: 'insert',
+      group: 'insert',
+    },
     command('format', 'clear', {
       id: 'format.clear',
       title: 'Clear Formatting',
@@ -2068,7 +2073,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     ),
     // One command for a quote (#1882), in the Paragraph menu, the toolbar and its search: checked
     // where a quote holds the selection, which it then takes off its blocks.
-    command('paragraph', 'list', {
+    command('paragraph', 'type', {
       id: 'block.quote',
       title: 'Quote',
       shortcut: 'Mod-Alt-q',
@@ -2078,7 +2083,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }),
     blockCommand('block.ul', 'Bulleted List', 'Mod-Alt-u', 'ul', 'list'),
     blockCommand('block.ol', 'Numbered List', 'Mod-Alt-o', 'ol', 'list'),
-    blockCommand('block.task', 'Task List', 'Mod-Alt-x', 'task', 'list'),
+    blockCommand('block.task', 'Checklist', 'Mod-Alt-x', 'task', 'list'),
     command('paragraph', 'list', {
       id: 'block.check',
       title: 'Check Item',
@@ -2116,7 +2121,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }),
     command('insert', 'insert', {
       id: 'block.alert',
-      title: 'Alert',
+      title: 'Callout',
       // A new alert by the placement rule (#555), with its body's text selected, where the type is
       // changed from the menu in its title; selected blocks are wrapped in one instead.
       run: calloutBlock,
@@ -2195,12 +2200,12 @@ export const plugin: Plugin = {
         { id: 'block.quote', title: 'Quote', shortcut: 'Mod-Alt-q' },
         { id: 'block.ul', title: 'Bulleted List', shortcut: 'Mod-Alt-u' },
         { id: 'block.ol', title: 'Numbered List', shortcut: 'Mod-Alt-o' },
-        { id: 'block.task', title: 'Task List', shortcut: 'Mod-Alt-x' },
+        { id: 'block.task', title: 'Checklist', shortcut: 'Mod-Alt-x' },
         { id: 'block.check', title: 'Check Item', shortcut: 'Mod-Shift-u' },
         { id: 'block.code', title: 'Code Block', shortcut: 'Mod-Alt-c' },
         { id: 'block.table', title: 'Table', shortcut: 'Mod-Alt-t' },
         { id: 'block.details', title: 'Collapsible Section' },
-        { id: 'block.alert', title: 'Alert' },
+        { id: 'block.alert', title: 'Callout' },
         { id: 'block.rule', title: 'Horizontal Rule' },
         { id: 'block.indent', title: 'Indent', shortcut: 'Mod-]' },
         { id: 'block.outdent', title: 'Outdent', shortcut: 'Mod-[' },
