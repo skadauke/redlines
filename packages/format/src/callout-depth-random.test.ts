@@ -1,7 +1,7 @@
 // A differential of depth (#2371): random edits of Ada's, with Track Changes on, in a callout one
 // list item deep and in the same callout two items deep, beside Bo's pending marks. Each write is
-// sound (Bo's marks are his own still, and where the file read as its newest view, every order of
-// decisions reads alike and as its newest view), wrong (it folds or escapes a mark of Bo's, or
+// sound (Bo's marks are his own still, its newest view is the edit asked, and where the file read
+// as its newest view, every order of decisions reads alike and as its newest view), wrong (it folds or escapes a mark of Bo's, or
 // reads otherwise), refused, or asked (the editor asks for Bo's change to be decided first). None
 // may be wrong, and two items deep is never refused or asked where one item deep writes soundly.
 
@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { withDialect } from './dialect.ts';
 import { EditError } from './errors.ts';
+import { readHtmlPlain } from './micromark-read.ts';
 import { readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
@@ -93,6 +94,15 @@ function verdict(doc: string, at: number, insert: string, del: number): Verdict 
   if (!parse(after).marks.some((mark) => mark.id === 'b2cd')) return 'wrong';
   if (after.includes('-\\-ins b2cd') || after.includes('-\\-del b2cd')) return 'wrong';
   if (readsAlike(doc) && !readsAlike(after)) return 'wrong';
+  // The edit written is the edit asked: the newest view is the edit applied to the newest view,
+  // in plain CommonMark (#2386's review).
+  const view = newestView(doc);
+  const asked = applyChanges(view.text, [
+    { from: view.map.fromSource(at), to: view.map.fromSource(at + del), insert },
+  ]);
+  if (readHtmlPlain(newestView(after).text) !== readHtmlPlain(asked)) {
+    return 'wrong';
+  }
   return 'sound';
 }
 
@@ -128,7 +138,7 @@ describe('a callout two items deep writes as one item deep, beside Bo’s marks 
           const at = from + Math.floor(random() * (to - from));
           // Not inside a marker: the editor never puts the caret there.
           const opener = one.lastIndexOf('<!--', at);
-          if (opener >= 0 && one.indexOf('-->', opener) >= at && opener < at) continue;
+          if (opener >= 0 && one.indexOf('-->', opener) + 3 > at && opener < at) continue;
           const kind = random();
           const [insert1, insert2, del] =
             kind < 0.4

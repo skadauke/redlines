@@ -163,6 +163,7 @@ import {
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
+import { readHtmlPlain } from './micromark-read.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -6636,6 +6637,16 @@ function editsWideningAll(
  * one level up.
  * Elsewhere the break is written as it was typed.
  */
+/** Whether the break `edit` with the line's continuation `prefix` after it reads, in the newest
+ * view and in plain CommonMark, as the bare break does (#2386's review). */
+function meansBare(text: string, edit: TextChange, prefix: string): boolean {
+  const view = newestView(text);
+  const at = view.map.fromSource(edit.from);
+  const read = (insert: string) =>
+    readHtmlPlain(applyChanges(view.text, [{ from: at, to: at, insert }]));
+  return read(edit.insert) === read(edit.insert + prefix);
+}
+
 function breakWithPrefix(
   text: string,
   edits: readonly TextChange[],
@@ -6688,9 +6699,14 @@ function breakWithPrefix(
     if (written) return written;
     throw firstError ?? error;
   }
-  // The prefixed write is kept only where it folds nothing and reads as its newest view in every
-  // order: elsewhere the first write, or its refusal, stands.
+  // The prefixed write is kept only where the prefixed edit means the bare one (a lazy line of the
+  // same paragraph: on a heading's, a code block's or a table row's line, or before text that
+  // starts a block, the bare line leaves the item or quote, and the prefixed one would not), where
+  // it folds nothing, and where the file as written reads as its newest view. Its orders of
+  // decisions are held by the fine write itself (`editsWideningIn`). Elsewhere the first write, or
+  // its refusal, stands.
   if (
+    meansBare(text, edit, prefix) &&
     !foldsOthers(text, prefixed.changes, ctx.author.handle) &&
     !readsOtherMicromark(text, prefixed.changes)
   )

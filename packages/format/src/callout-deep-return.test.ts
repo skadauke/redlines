@@ -9,10 +9,12 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { withDialect } from './dialect.ts';
 import { EditError } from './errors.ts';
+import { readHtmlPlain } from './micromark-read.ts';
 import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
+import { newestView } from './views.ts';
 
 const callout = (prefix: string) =>
   ['::: {.callout-note}', '<!--ins b2cd-->', '', 'Hi<!--/b2cd--> there.', ':::']
@@ -117,4 +119,48 @@ describe('a bare line break beside another person’s insertion in a callout (#2
       expect(write(doc, at)).toContain(' there<!--split k3x9-->\n    .');
     }
   });
+});
+
+/** The newest view of `doc` with a bare break at `at`, as plain CommonMark reads it. */
+const asked = (doc: string, at: number): string => {
+  const view = newestView(doc);
+  const to = view.map.fromSource(at);
+  return readHtmlPlain(applyChanges(view.text, [{ from: to, to, insert: '\n' }]));
+};
+
+// Where the prefixed line would not mean the bare one, the write is what it was: refused, or the
+// bare break written, never the prefixed edit in its place (#2386's review). [shape, body, before
+// which text the break is typed]
+const OTHER: [string, string, string][] = [
+  [
+    'a code block’s line in an item two deep',
+    '- Top.\n\n  - Intro <!--ins b2cd-->bo<!--/b2cd-->.\n\n    ```\n    code\n    ```\n\n  - Next.\n',
+    'de\n',
+  ],
+  [
+    'a code fence opened in a quote',
+    '> <!--ins b2cd-->\n>\n> Hi<!--/b2cd--> there ``` more.\n',
+    '```',
+  ],
+  [
+    'a heading in a callout two deep',
+    '- Top.\n\n  - Intro.\n\n    ::: {.callout-note}\n    <!--ins b2cd-->\n\n    Hi<!--/b2cd--> there.\n\n    ## Title\n    :::\n\n  - Next.\n\n- Last.\n',
+    'tle\n',
+  ],
+  ['right after an item’s marker', `- Intro.\n${callout('  ')}\n- Next.\n`, 'Next.'],
+];
+
+describe('a break the prefix would change is written as it was asked (#2386’s review)', () => {
+  for (const [shape, body, before] of OTHER) {
+    it(`${shape}: refused, or its newest view is the bare break's`, () => {
+      const doc = file(body, { b2cd: 'bo' });
+      const at = doc.lastIndexOf(before, doc.indexOf('<!-- redlines'));
+      expect(at, 'the place').toBeGreaterThan(0);
+      const written = write(doc, at);
+      if (written.startsWith('refused')) return;
+      withDialect('pandoc', () => {
+        expect(readHtmlPlain(newestView(written).text)).toBe(asked(doc, at));
+      });
+    });
+  }
 });
