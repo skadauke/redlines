@@ -2161,6 +2161,37 @@ function othersTextWithin(plan: Plan, from: number, to: number): boolean {
   );
 }
 
+/**
+ * Whether a range at the top level that is written in pieces would leave a prefix that joins two
+ * blocks (#2532): the range starts after a heading's `#`s and reaches the line of a block under
+ * it, whose text then follows them, or it ends at or in a container's prefix (`inPrefix`), which
+ * the pieces take, and the block's text joins the one above.
+ */
+function leavesPrefix(plan: Plan, from: number, to: number): boolean {
+  if (inPrefix(plan, to)) return true;
+  const start = prefixEnd(plan, from) ?? from;
+  const head = visibleText(plan.text, plan.markers, visualLineStart(plan, start), start);
+  if (!/^#{1,6}[ \t]+$/.test(head)) return false;
+  const line = visualLineStart(plan, to);
+  return line > start && visibleText(plan.text, plan.markers, line, to).trim() === '';
+}
+
+/** Whether `at` is at the start of a line in a container, or in its prefix (a quote's `>`, an
+ * item's marker), with no text of the line in front of it: a range that ends there leaves the line's
+ * prefix, which a range that touches the break in front of it takes. */
+function inPrefix(plan: Plan, at: number): boolean {
+  const PREFIX = /^[ \t]*(?:>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$))/;
+  const line = visualLineStart(plan, at);
+  const front = visibleText(plan.text, plan.markers, line, at);
+  if (front.trim() === '') {
+    const end = plan.text.indexOf('\n', at);
+    return PREFIX.test(
+      visibleText(plan.text, plan.markers, at, end === -1 ? plan.text.length : end),
+    );
+  }
+  return /^[ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)+$/.test(front);
+}
+
 /** Whether the text at `from` is in no container: nothing but a heading's `#`s in front of it. */
 function atTopLevel(plan: Plan, from: number): boolean {
   const start = prefixEnd(plan, from) ?? from;
@@ -5359,7 +5390,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
       ? ((othersTextWithin(plan, from, to) && frontWritten.on
           ? frontCover(plan, from, to)
           : undefined) ??
-        (othersTextWithin(plan, from, to) && atTopLevel(plan, from)
+        // Not where the pieces would leave a prefix to join two blocks: a heading's `#`s above a
+        // block whose line the range reaches, or a container's prefix under it (#2532).
+        (othersTextWithin(plan, from, to) && atTopLevel(plan, from) && !leavesPrefix(plan, from, to)
           ? undefined
           : (coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to))))
       : undefined;
