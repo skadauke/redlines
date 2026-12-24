@@ -2320,7 +2320,11 @@ export function stretchReplacement(
     return undefined;
   }
   const rejected = applyChanges(done, reject(done, id));
-  if (rejected.slice(0, rejected.lastIndexOf('<!-- redlines')) !== text.slice(0, body)) {
+  const bodyOf = (file: string) => {
+    const at = file.lastIndexOf('<!-- redlines');
+    return at < 0 ? file : file.slice(0, at);
+  };
+  if (bodyOf(rejected) !== bodyOf(text)) {
     return undefined;
   }
   const from = blankBefore(done, Math.max(0, edit.from - 2))?.from ?? 0;
