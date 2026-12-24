@@ -26,10 +26,12 @@
 
 import { withDialect } from './dialect.ts';
 import { definitionAt } from './definitions.ts';
+import { encodePayload } from './payload.ts';
 import {
   breakEnd,
   breakStart,
   closerRange,
+  continuationPrefix,
   frontMatterEnd,
   lineEnd,
   lineStart,
@@ -3001,18 +3003,53 @@ function aroundMarksAt(
   // version has (#2423's round 2). The replacement holds both lines; its split is left out.
   const written = withoutOwnSplits(text, done, parsed);
   if (!written) return null;
-  done = written;
+  const read0 = parse(applyChanges(text, written.changes));
+  const known = new Set(parsed.marks.map((mark) => mark.id));
+  const fresh = read0.marks.filter((mark) => !known.has(mark.id)).map((mark) => mark.id);
+  const sound = (changes: readonly TextChange[]) =>
+    soundApart(text, view, edits, parsed, changes, first.from, last.to);
+  if (sound(written.changes)) return { changes: written.changes, markIds: fresh, extendedIds: [] };
+  // Else the parts that start in their line's prefix, written as a hand writes them: the opener
+  // after the prefix that stays (`> `, `- > `), on a line of its own, and the new lines under it
+  // with the prefix their lines go on with (#2533).
+  for (const changes of ownLineForms(text, written.changes, parts)) {
+    if (sound(changes)) {
+      const ids = parse(applyChanges(text, changes))
+        .marks.filter((mark) => !known.has(mark.id))
+        .map((mark) => mark.id);
+      return { changes, markIds: ids, extendedIds: [] };
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether `changes`, a quote level written apart from the marks of `text` (`aroundMarks`), holds:
+ * every mark of the file stands as it did, outside every payload, micromark reads the file as its
+ * newest view, accepting the new marks gives the newest view `edits` make and rejecting them gives
+ * the file back, and every order of deciding the marks near the stretch from `first` to `last`
+ * reads alike.
+ */
+function soundApart(
+  text: string,
+  view: ReturnType<typeof newestView>,
+  edits: readonly TextChange[],
+  parsed: Parsed,
+  changes: readonly TextChange[],
+  first: number,
+  last: number,
+): boolean {
+  const done = { changes };
   const after = applyChanges(text, done.changes);
   const read = parse(after);
   // Every mark of the file stands as it did, outside every payload.
   const standing = new Set(read.marks.map((mark) => mark.id));
-  if (!parsed.marks.every((mark) => standing.has(mark.id))) return null;
+  if (!parsed.marks.every((mark) => standing.has(mark.id))) return false;
   const inPayload = new Set(payloadMarksOf(read).map((found) => found.mark.id));
-  if (parsed.marks.some((mark) => inPayload.has(mark.id))) return null;
+  if (parsed.marks.some((mark) => inPayload.has(mark.id))) return false;
   const known = new Set(parsed.marks.map((mark) => mark.id));
-  const ids = read.marks.filter((mark) => !known.has(mark.id)).map((mark) => mark.id);
-  if (ids.length === 0) return null;
-  if (readsOtherMicromark(text, done.changes)) return null;
+  if (!read.marks.some((mark) => !known.has(mark.id))) return false;
+  if (readsOtherMicromark(text, done.changes)) return false;
   try {
     // A split is decided with the replacement it parts.
     const decided = read.marks.filter((mark) => !known.has(mark.id) && mark.kind !== 'split');
@@ -3023,28 +3060,154 @@ function aroundMarksAt(
     // A replacement that ends after a fence closes on a line of its own (§3.3), which accepted is a
     // bare line of the quote at its end: the same quote, read alike.
     const endless = (quoted: string) => quoted.replace(/^(?:> ?)+[ \t]*\r?\n(?=\r?\n|$)/gm, '');
-    if (got !== wanted && (endless(got) !== wanted || readHtml(got) !== readHtml(wanted))) {
-      return null;
-    }
+    // Nor a blank line that a line's deletion takes with it, where a quote after a paragraph
+    // starts without one (#2533): the same lines, read alike.
+    const unblank = (lines: string) => lines.replace(/(?:\r?\n)+/g, '\n');
+    const alike =
+      readHtml(got) === readHtml(wanted) &&
+      (endless(got) === wanted || unblank(got) === unblank(wanted));
+    if (got !== wanted && !alike) return false;
     const rejected = applyChanges(after, rejectMarks(after, deciding));
-    if (bodyText(rejected) !== bodyText(text)) return null;
+    if (bodyText(rejected) !== bodyText(text)) return false;
   } catch (error) {
-    if (error instanceof EditError) return null;
+    if (error instanceof EditError) return false;
     throw error;
   }
   // From the blank line before the stretch to the one after it, in the file after the change.
-  let moved = last.to;
+  let moved = last;
   for (const change of done.changes) {
-    if (change.to <= last.to) moved += change.insert.length - (change.to - change.from);
+    if (change.to <= last) moved += change.insert.length - (change.to - change.from);
   }
   const stop = read.ledgerRange?.from ?? after.length;
   // (Blank lines as the format reads them, CRLF's too; a quote's blank `>` line is none.)
   const next = blankAfter(after, moved)?.from;
-  const from = blankBefore(after, Math.max(0, first.from - 2))?.from ?? 0;
-  if (ordersReadNear(after, from, next === undefined ? stop : Math.min(next, stop)) !== 'alike') {
-    return null;
+  const from = blankBefore(after, Math.max(0, first - 2))?.from ?? 0;
+  return ordersReadNear(after, from, next === undefined ? stop : Math.min(next, stop)) === 'alike';
+}
+
+/** A line's container syntax: quote markers, list markers and their white space. */
+const CONTAINERS = /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/;
+
+/**
+ * The forms of a quote level written apart from the marks (`aroundMarks`) that a hand writes, for
+ * the parts the writer's own form doesn't read right in (#2533): each `part` of `text` replaced
+ * by one mark, with the id the writer gave it (`changes`, one replacement for each part) and the
+ * writer's ledger.
+ *
+ * - A part that starts in its line's container prefix: a replacement whose opener stands after the
+ *   prefix the old and new first lines share (`> `, `- > `, none where the level is taken off), on a
+ *   line of its own, its old text the rest of the old lines (a heading's `#` too), and under it the
+ *   new lines, their first with the prefix the item's lines go on with (`  > `), with the quote's
+ *   blank line between or without it (format §3.3). Or, after the line above (a callout's type
+ *   line), its opener at that line's end and the line break in both texts.
+ * - A part that only takes a blank line's quote markers away: their deletion, on the line.
+ */
+function* ownLineForms(
+  text: string,
+  changes: readonly TextChange[],
+  parts: readonly TextChange[],
+): Generator<TextChange[]> {
+  const after = applyChanges(text, changes);
+  const known = new Set(parse(text).marks.map((mark) => mark.id));
+  const read = parse(after);
+  const ids = read.marks
+    .filter((mark) => !known.has(mark.id) && mark.kind !== 'split')
+    .toSorted((a, b) => a.segments[0]!.open.from - b.segments[0]!.open.from)
+    .map((mark) => mark.id);
+  if (ids.length !== parts.length || !read.ledgerRange) return;
+  const eol: '\r\n' | '\n' = text.includes('\r\n') ? '\r\n' : '\n';
+  const lineOf = (at: number) => {
+    const from = text.lastIndexOf('\n', at - 1) + 1;
+    const end = text.indexOf('\n', from);
+    return { from, text: text.slice(from, end < 0 ? text.length : end).replace(/\r$/, '') };
+  };
+  // For each part, its ways: the range of `text` each replaces and what it writes there (`\u0000`
+  // the id).
+  const placed: { from: number; to: number; insert: string }[][] = [];
+  for (const [k, part] of parts.entries()) {
+    const id = ids[k]!;
+    const ways: { from: number; to: number; insert: string }[] = [];
+    const line = lineOf(part.from);
+    const prefixed = CONTAINERS.exec(line.text)?.[0] ?? '';
+    if (part.from - line.from <= prefixed.length) {
+      const newLines = (text.slice(line.from, part.from) + part.insert).split(/\r?\n/);
+      const newFirst = newLines[0] ?? '';
+      let shared = 0;
+      while (shared < prefixed.length && line.text[shared] === newFirst[shared]) shared++;
+      const keep = CONTAINERS.exec(line.text.slice(0, shared))?.[0] ?? '';
+      for (const lead of new Set([
+        keep,
+        line.text.slice(0, Math.min(prefixed.length, shared + 1)),
+      ])) {
+        if (!newFirst.startsWith(lead.trimEnd()) || CONTAINERS.exec(lead)?.[0] !== lead) continue;
+        const goesOn = continuationPrefix(lead);
+        const lines = [...newLines];
+        lines[0] = newFirst.startsWith(lead)
+          ? goesOn + newFirst.slice(lead.length)
+          : goesOn.trimEnd() + newFirst.slice(lead.trimEnd().length);
+        const payload = encodePayload(text.slice(line.from + lead.length, part.to), eol);
+        for (const gap of [eol + goesOn.trimEnd() + eol, eol]) {
+          ways.push({
+            from: line.from,
+            to: part.to,
+            insert: `${lead}<!--sub ${id} ${payload}-->${gap}${lines.join(eol)}<!--/${id}-->`,
+          });
+        }
+      }
+      // At the end of the line above.
+      const lineBreak = /\r?\n$/.exec(text.slice(Math.max(0, line.from - 2), line.from))?.[0];
+      if (part.from === line.from && lineBreak) {
+        const from = line.from - lineBreak.length;
+        const payload = encodePayload(text.slice(from, part.to), eol);
+        ways.push({
+          from,
+          to: part.to,
+          insert: `<!--sub ${id} ${payload}-->${lineBreak}${newLines.join(eol)}<!--/${id}-->`,
+        });
+      }
+    } else {
+      // The part less what its old and new text share at their ends: a blank line's markers.
+      const old = text.slice(part.from, part.to);
+      let head = 0;
+      while (head < old.length && old[head] === part.insert[head]) head++;
+      let tail = 0;
+      while (
+        tail < old.length - head &&
+        tail < part.insert.length - head &&
+        old[old.length - 1 - tail] === part.insert[part.insert.length - 1 - tail]
+      ) {
+        tail++;
+      }
+      const at = part.from + head;
+      const gone = old.slice(head, old.length - tail);
+      const blank = lineOf(at);
+      if (part.insert.length === head + tail && at === blank.from && gone === blank.text) {
+        // With the line break before it, at the end of the line above: deciding a deletion of a
+        // line's whole text takes the line break after it, which would join the next line.
+        const lineBreak = /\r?\n$/.exec(text.slice(Math.max(0, at - 2), at))?.[0];
+        if (/^[ \t]*>[ \t>]*$/.test(gone) && lineBreak) {
+          ways.push({
+            from: at - lineBreak.length,
+            to: at + gone.length,
+            insert: `<!--del ${id} ${encodePayload(lineBreak + gone, eol)}-->`,
+          });
+        }
+      }
+    }
+    if (ways.length === 0) return;
+    placed.push(ways);
   }
-  return { changes: done.changes, markIds: ids, extendedIds: [] };
+  const body = text.slice(0, parse(text).ledgerRange?.from ?? text.length);
+  const ledger = after.slice(read.ledgerRange.from);
+  // Every choice of way for each part, the first ways first (a handful of parts at most).
+  const choose = (k: number): { from: number; to: number; insert: string }[][] =>
+    k === placed.length
+      ? [[]]
+      : placed[k]!.flatMap((way) => choose(k + 1).map((rest) => [way, ...rest]));
+  for (const choice of choose(0).slice(0, 64)) {
+    const file = applyChanges(body, choice) + ledger;
+    yield changesBetween(text, file);
+  }
 }
 
 /**
