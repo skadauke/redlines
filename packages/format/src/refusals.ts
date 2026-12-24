@@ -769,7 +769,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/track.ts',
     'TAKES_IN',
     'alert',
-    "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced",
+    "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced. Also #2320: blocks typed or pasted on a blank line between two blocks, or on the empty line right under a block, where the replacement of the blocks around them would fold another person's change into its old text and none of the writes that leave it apart holds (below a list that holds it, the last item's replacement; an insertion after the block above; the blocks without their last line break where they were put): the editor asks to make it without tracking, which keeps every mark",
   ],
   [
     'packages/format/src/track.ts',

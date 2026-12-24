@@ -6,5 +6,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["src", "rolldown.config.mjs"]
+  "include": ["src", "rolldown.config.mjs", "check-bundle.ts"]
 }
