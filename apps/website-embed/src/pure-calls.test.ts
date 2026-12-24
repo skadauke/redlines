@@ -1,3 +1,4 @@
+// @whole-tree: every source of packages/* and plugins/*, the lockfile and the CodeMirror modules
 // vite.config.ts tells the bundler that the calls it names make a value and do nothing else, so a
 // call of one whose value nothing reads is left out of the bundle. That holds only if no code the
 // bundle holds calls one of them for what it does: this reads every source of the workspace and
