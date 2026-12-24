@@ -7,7 +7,7 @@
 // #1769 gave it at every keystroke.
 import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFormatting } from '../../../../plugins/formatting/src/index.ts';
 import { createToolbar } from '../../../../plugins/toolbar/src/index.ts';
 import { commandsSettled } from '../commands.ts';
@@ -81,17 +81,24 @@ function type(editor: Editor, letter: string): void {
   );
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Lets the typing stop: runs the clock past the wait after the last keystroke (the formatting
+ * plugin's `SETTLE_AFTER`, 300 ms) and through the tasks that then ask the format one block type
+ * each. The clock is fake (`fakeClock`), so a busy machine takes as many steps as an idle one: real
+ * time let a slow ask outlast the wait for it (#2195).
+ */
+async function settle(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(10_000);
+}
 
-/** Waits until the block types have settled after the last keystroke (none pending for 400 ms). */
-async function settle(mounted: Mounted): Promise<void> {
-  let seen = mounted.settled();
-  let quiet = 0;
-  for (let waited = 0; waited < 30_000 && quiet < 400; waited += 50) {
-    await sleep(50);
-    if (mounted.settled() === seen) quiet += 50;
-    else [seen, quiet] = [mounted.settled(), 0];
-  }
+/** Fakes the timers for the tests of a describe that let the typing stop (`settle`). */
+function fakeClock(): void {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 }
 
 const blockReasons = (ui: EditorUiState) =>
@@ -148,6 +155,7 @@ const CASES: readonly (readonly [string, string, string])[] = [
 ];
 
 describe('the block types asked ahead of time (#1601)', () => {
+  fakeClock();
   it.each([false, true])(
     'end, once the typing stops, at what the format says, as asked at once (tracking %s)',
     async (tracking) => {
@@ -159,7 +167,7 @@ describe('the block types asked ahead of time (#1601)', () => {
         select(lazy.editor, 0);
         select(lazy.editor, at);
         type(lazy.editor, 'x');
-        await settle(lazy);
+        await settle();
         expect(lazy.settled(), `${name}: the format was asked when the typing stopped`).toBe(1);
         // The same document and caret, asked at once, with nothing kept: #1769's answer.
         const typed = lazy.editor.getDoc();
@@ -195,6 +203,7 @@ describe('the block types asked ahead of time (#1601)', () => {
 });
 
 describe('a toolbar left open, docked (#1601)', () => {
+  fakeClock();
   it('shows a menu’s block types as the format says when the menu opens, typed or not', async () => {
     const doc = `Intro.\n\n1. one\n   1. in<!--ins b1-->ne<!--/b1-->r\n2. two\n${ledger(['b1'])}`;
     const lazy = mount(doc, false);
@@ -216,7 +225,7 @@ describe('a toolbar left open, docked (#1601)', () => {
     expect(numbers().getAttribute('aria-disabled')).toBe('true');
     list.click();
     // And it stays when the typing stops.
-    await settle(lazy);
+    await settle();
     expect(numbers().getAttribute('aria-disabled')).toBe('true');
   });
 });
