@@ -1,7 +1,8 @@
 // vite.config.ts tells the bundler that the calls it names make a value and do nothing else, so a
 // call of one whose value nothing reads is left out of the bundle. That holds only if no code the
 // bundle holds calls one of them for what it does: this reads every source of the workspace and
-// the CodeMirror and Lezer modules the editor imports, and finds no statement that is such a call.
+// the CodeMirror and Lezer modules the editor imports, as installed from the lockfile (so an upgrade
+// that adds such a call fails here, not in the demo), and finds no statement that is such a call.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -84,9 +85,18 @@ function thrownAway(file: string): string[] {
 }
 
 describe('the calls the bundle takes for pure', () => {
-  it('reads the sources and the libraries', () => {
+  it('reads the sources and the libraries, at the versions the lockfile pins', () => {
     expect(workspaceSources().length).toBeGreaterThan(500);
-    expect(libraries()).toHaveLength(8);
+    const lock = readFileSync(join(repository, 'pnpm-lock.yaml'), 'utf8');
+    const found = libraries();
+    expect(found).toHaveLength(8);
+    for (const file of found) {
+      // node_modules/.pnpm/@codemirror+view@6.43.14/node_modules/@codemirror/view/dist/index.js
+      const pinned = /\.pnpm\/(@[^+/]+)\+([^@/]+)@([^_/]+)/.exec(file);
+      expect(pinned, file).not.toBeNull();
+      const [, scope, name, version] = pinned!;
+      expect(lock).toContain(`'${scope}/${name}@${version}':`);
+    }
   });
 
   it('are never called for what they do', () => {
