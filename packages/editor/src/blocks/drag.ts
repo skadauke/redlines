@@ -15,6 +15,7 @@ import {
 import type { BlockGap, BlockRun } from '@redlines/format';
 import { asFile, type FileRead, moveRunTo, runOfSelection } from './move.ts';
 import { edgeScroll } from '../edge-scroll.ts';
+import { DROP_CARET_THEME, dropCaretField, startTextDrag } from './text-drag.ts';
 
 /** The pointer must move this far from the press before it is a drag and not a click. */
 const DRAG_SLOP = 4;
@@ -151,15 +152,19 @@ export class BlockDrag {
   private readonly geometry: DragGeometry;
   private readonly read: FileRead | undefined;
 
-  /** `run` is in the file's text; `read` says how the view's text differs from it (#888). */
+  /**
+   * `run` is in the file's text; `read` says how the view's text differs from it (#888). `lands`
+   * leaves out the gaps it may not land at: a heading's section lands only between sections (#2355).
+   */
   constructor(
     view: EditorView,
     run: BlockRun,
     geometry: DragGeometry = pageGeometry,
     read?: FileRead,
+    lands?: (gap: BlockGap) => boolean,
   ) {
     this.view = view;
-    this.run = run;
+    this.run = lands ? { ...run, gaps: run.gaps.filter(lands) } : run;
     this.geometry = geometry;
     this.read = read;
     view.dom.classList.add('rl-block-dragging');
@@ -300,6 +305,8 @@ const DROP_THEME = EditorView.baseTheme({
 export function blockDrag(): Extension {
   return [
     dropSpaceField,
+    dropCaretField,
+    DROP_CARET_THEME,
     ViewPlugin.fromClass(
       class {
         private readonly view: EditorView;
@@ -318,7 +325,8 @@ export function blockDrag(): Extension {
         // Nothing moves in a document that can't be edited.
         if (view.state.readOnly || !view.contentDOM.isContentEditable) return false;
         const found = draggableRead(view);
-        if (!found) return false;
+        // Text that is not whole blocks is dragged as text, to a place among the words (#2355).
+        if (!found) return startTextDrag(view, event);
         const { run, read } = found;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
         const { main } = view.state.selection;
@@ -402,6 +410,12 @@ export function dragBlockAt(
   range: { from: number; to: number },
   event: MouseEvent,
   onClick: () => void,
+  options: {
+    /** The gaps it may land at, where not every one: a heading's section's (#2355). */
+    lands?: (gap: BlockGap) => boolean;
+    /** Called when the press ends, however it ends. */
+    onEnd?: () => void;
+  } = {},
 ): boolean {
   if (view.state.readOnly || !view.contentDOM.isContentEditable) return false;
   const doc = view.dom.ownerDocument;
@@ -419,6 +433,7 @@ export function dragBlockAt(
     win?.removeEventListener('blur', abandon);
     scroll.stop();
     ending.delete(view);
+    options.onEnd?.();
   };
   function abandon() {
     finish();
@@ -442,7 +457,7 @@ export function dragBlockAt(
       });
       const found = draggableRead(view);
       if (!found) return abandon();
-      drag = new BlockDrag(view, found.run, pageGeometry, found.read);
+      drag = new BlockDrag(view, found.run, pageGeometry, found.read, options.lands);
     }
     drag.move(y);
     scroll.move(e.clientX, y);

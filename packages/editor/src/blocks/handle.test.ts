@@ -1,0 +1,197 @@
+// @vitest-environment happy-dom
+// The handle beside every block (#2355): what it picks up at a line, where a heading's section may
+// land, and the text a drag inside a selection moves, with Track Changes off and on.
+import { EditorSelection } from '@codemirror/state';
+import { newestView, originalView } from '@redlines/format';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createEditor, type Editor } from '../index.ts';
+import { editSourceFacet } from '../tracked/typing.ts';
+import { BlockDrag, type DragGeometry } from './drag.ts';
+import { handleTargetAt, runOfTarget } from './handle.ts';
+import { textMove } from './text-drag.ts';
+import { parsed } from '../test-editors.ts';
+
+const ada = { handle: 'ada', name: 'Ada Lovelace' };
+const mounted: Editor[] = [];
+
+afterEach(() => {
+  for (const editor of mounted.splice(0)) editor.destroy();
+  document.body.replaceChildren();
+});
+
+function mount(doc: string, tracking = false, view?: 'raw'): Editor {
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  let n = 0;
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      tracking,
+      ...(view ? { view } : {}),
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00Z'),
+          random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
+        }),
+      ],
+    }),
+  );
+  mounted.push(editor);
+  return editor;
+}
+
+const DOC = [
+  '# Harbor office',
+  '',
+  'The lantern keeper opens the Harbor office at dusk.',
+  '',
+  '- Cotton wicks',
+  '  - Trimmed short',
+  '  - Kept dry',
+  '- Lamp oil',
+  '',
+  '## Shed',
+  '',
+  'The rest is in the shed.',
+  '',
+  '# Supplies',
+  '',
+  'Oil and wicks.',
+  '',
+].join('\n');
+
+const at = (doc: string, text: string) => doc.indexOf(text) + 1;
+
+describe('what the handle picks up', () => {
+  it('takes a paragraph, from its first character to its end', () => {
+    const editor = mount(DOC);
+    const target = handleTargetAt(editor.view.state, at(DOC, 'The lantern'));
+    const text = 'The lantern keeper opens the Harbor office at dusk.';
+    expect(target).toMatchObject({ from: DOC.indexOf(text), to: DOC.indexOf(text) + text.length });
+    expect(target?.label).toBe('Select the block, or drag it');
+  });
+
+  it('takes an item with what is nested in it, and a nested item alone', () => {
+    const editor = mount(DOC);
+    const item = handleTargetAt(editor.view.state, at(DOC, 'Cotton'));
+    expect(DOC.slice(item!.from, item!.to)).toBe('Cotton wicks\n  - Trimmed short\n  - Kept dry');
+    expect(item?.label).toBe('Select the item, or drag it');
+    const nested = handleTargetAt(editor.view.state, at(DOC, 'Kept'));
+    expect(DOC.slice(nested!.from, nested!.to)).toBe('Kept dry');
+  });
+
+  it('takes a heading with its section, up to the next heading of its rank or higher', () => {
+    const editor = mount(DOC);
+    const top = handleTargetAt(editor.view.state, at(DOC, 'Harbor office'));
+    expect(DOC.slice(top!.from, top!.to)).toBe(
+      DOC.slice(DOC.indexOf('Harbor office'), DOC.indexOf('in the shed.') + 'in the shed.'.length),
+    );
+    expect(top?.label).toBe('Select the section, or drag it');
+    // A lower heading's section ends at the next heading of its rank or higher.
+    const shed = handleTargetAt(editor.view.state, at(DOC, 'Shed'));
+    expect(DOC.slice(shed!.from, shed!.to)).toBe('Shed\n\nThe rest is in the shed.');
+    // The last section runs to the end of the text, not into the ledger.
+    const last = handleTargetAt(editor.view.state, at(DOC, 'Supplies'));
+    expect(DOC.slice(last!.from, last!.to)).toBe('Supplies\n\nOil and wicks.');
+  });
+
+  it('lets a section land only between sections: before a heading of its rank or higher, or at the end', () => {
+    const editor = mount(DOC);
+    const { state } = editor.view;
+    const shed = handleTargetAt(state, at(DOC, 'Shed'))!;
+    const run = runOfTarget(state, shed)!;
+    const lands = run.gaps.filter((gap) => shed.lands?.(gap) ?? true);
+    // Before "# Harbor office" and "# Supplies", and at the end; not between a heading and its text.
+    expect(lands.map((gap) => (gap.after ? 'end' : state.doc.lineAt(gap.at).text))).toEqual([
+      '# Harbor office',
+      '# Supplies',
+      'end',
+    ]);
+  });
+
+  it('leaves a table and a picture alone on its line to their own handles, and has none in Plain', () => {
+    const doc = 'Text.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n![Lamp](lamp.png)\n';
+    const editor = mount(doc);
+    expect(handleTargetAt(editor.view.state, at(doc, '| 1'))).toBeUndefined();
+    expect(handleTargetAt(editor.view.state, at(doc, '![Lamp'))).toBeUndefined();
+    expect(handleTargetAt(editor.view.state, at(doc, 'Text'))).toBeDefined();
+    const raw = mount(doc, false, 'raw');
+    expect(handleTargetAt(raw.view.state, at(doc, 'Text'))).toBeUndefined();
+  });
+});
+
+describe('a drag from the handle', () => {
+  const geometry: DragGeometry = {
+    gapY: (_view, gap) => gap.index * 100,
+    extent: () => ({ top: -1, bottom: -1 }),
+  };
+
+  it('moves a section to the end, with Track Changes off and on', () => {
+    for (const tracking of [false, true]) {
+      const editor = mount(DOC, tracking);
+      const { state } = editor.view;
+      const target = handleTargetAt(state, at(DOC, 'Harbor office'))!;
+      editor.view.dispatch({ selection: EditorSelection.range(target.from, target.to) });
+      const drag = new BlockDrag(
+        editor.view,
+        runOfTarget(state, target)!,
+        geometry,
+        undefined,
+        target.lands,
+      );
+      drag.move(10_000);
+      expect(drag.gap?.after).toBe(true);
+      expect(drag.drop()).toBe(true);
+      const text = editor.getDoc();
+      const reads = tracking ? newestView(text).text : text;
+      expect(reads.indexOf('Oil and wicks.')).toBeLessThan(reads.indexOf('# Harbor office'));
+      if (tracking) {
+        // A tracked move: the original still reads as it was.
+        expect(originalView(text).text.indexOf('# Harbor office')).toBe(0);
+      }
+    }
+  });
+});
+
+describe('a drag inside a selection (#2355)', () => {
+  const doc = 'Cotton wicks, trimmed short, kept dry.\n';
+
+  it('moves the selected text to where it is let go, and selects it there', () => {
+    const editor = mount(doc);
+    const from = doc.indexOf(' trimmed short,');
+    const to = from + ' trimmed short,'.length;
+    const move = textMove(editor.view.state, from, to, doc.indexOf('.'))!;
+    editor.view.dispatch({ ...move, userEvent: 'move.drop' });
+    expect(editor.getDoc()).toBe('Cotton wicks, kept dry trimmed short,.\n');
+    const { main } = editor.view.state.selection;
+    expect(editor.view.state.sliceDoc(main.from, main.to)).toBe(' trimmed short,');
+  });
+
+  it('moves nothing when let go inside the selection', () => {
+    const editor = mount(doc);
+    expect(textMove(editor.view.state, 6, 12, 8)).toBeNull();
+    expect(textMove(editor.view.state, 6, 6, 20)).toBeNull();
+  });
+
+  it('is a deletion and an insertion with Track Changes on, which Reject All takes back', () => {
+    const editor = mount(doc, true);
+    const from = doc.indexOf('kept dry');
+    const move = textMove(editor.view.state, from, from + 'kept dry'.length, 0)!;
+    editor.view.dispatch({ ...move, userEvent: 'move.drop' });
+    const text = editor.getDoc();
+    expect(newestView(text).text).toBe('kept dryCotton wicks, trimmed short, .\n');
+    expect(originalView(text).text).toBe(doc);
+  });
+
+  it('lands the newest text, without the markers of the marks in it', () => {
+    const editor = mount('Lamp oil.\n');
+    const state = editor.view.state;
+    // As a paste of it would: the markers are not carried.
+    const withMark = state.update({
+      changes: { from: 0, insert: 'A <!--ins k3x9-->bright<!--/k3x9--> ' },
+    }).state;
+    const move = textMove(withMark, 0, withMark.doc.length - 1, withMark.doc.length);
+    expect(move?.changes[1]?.insert).not.toContain('<!--');
+  });
+});
