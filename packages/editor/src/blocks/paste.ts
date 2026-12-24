@@ -40,6 +40,7 @@ import {
   textEnd,
   textStart,
 } from './edits.ts';
+import { authorFacet, parsedField } from '../tracked/field.ts';
 import { trackingField } from '../tracked/typing.ts';
 import { EMPTY_ITEM } from './empty-item.ts';
 import { openBlock } from './open.ts';
@@ -657,6 +658,38 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
   const markFrom = item.node.getChild('ListMark')?.from;
   const boxFirst =
     !!state.field(trackingField, false) && !item.task && !!pasted[0]?.box && markFrom !== undefined;
+  // Only where the change stays in the item: the previous item's end is where it starts, so a
+  // list's first item keeps the plan it had (a change from the list's start is the list's
+  // replacement, which would take any pending mark in it: the review of #2522).
+  // (Past the quote marks of the item's line, which a list in a quote has between its items.)
+  let before = item.node.prevSibling;
+  while (before?.name === 'QuoteMark') before = before.prevSibling;
+  const prevItem = before?.name === 'ListItem' ? before : null;
+  const above = item.line.number > 1 ? doc.line(item.line.number - 1) : null;
+  const prevEnd = above?.to ?? -1;
+  const tightAfterPrev =
+    !!prevItem &&
+    !!above &&
+    above.to > prevItem.from &&
+    above.from <= prevItem.to &&
+    !/^[ \t>]*$/.test(above.text);
+  // A list's first item: the change starts at the list's start, and is the list's replacement,
+  // made only where no pending mark or comment of another person's is in the list.
+  const list = item.node.parent;
+  const me = state.facet(authorFacet)?.handle;
+  const listClear =
+    !prevItem &&
+    !!list &&
+    !state
+      .field(parsedField, false)
+      ?.marks.some(
+        (mark) =>
+          (mark.kind === 'cmt' || mark.entry.by !== me) &&
+          mark.segments.some(
+            ({ open, close }) => open.from < list.to && (close?.to ?? open.to) > list.from,
+          ),
+      );
+  const markerHeld = tightAfterPrev || listClear;
   const withMarker = (to: number, after = '') => {
     const insert =
       items(0)
@@ -683,7 +716,7 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     if (head < (box?.to ?? markEnd) || head > at || state.sliceDoc(head, at).trim()) return null;
     const spaced = /[ \t]$/.test(state.sliceDoc(line.from, at));
     if (!spaced && state.field(trackingField, false)) return null;
-    if (boxFirst) return withMarker(at);
+    if (boxFirst && markerHeld) return withMarker(at);
     return done(at, (spaced ? '' : ' ') + inPlace() + rest());
   }
   // The start of a later paragraph of the item: no item of its own to put them before, so the
@@ -695,7 +728,20 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     const box = item.node.getChild('Task');
     const copy = box ? state.sliceDoc(box.from, block.text.from) : '';
     const tail = `${sep}${item.indent}${markerAt(pasted.length)}${item.after}${copy}`;
-    if (boxFirst) return withMarker(start, tail);
+    // At the start of an item after another, the pasted items go in as new items at the end of the
+    // previous one, and the item is left as it is: its marker stays out of the change.
+    if (boxFirst && listClear) return withMarker(start, tail);
+    if (boxFirst && tightAfterPrev) {
+      const insert = items(0)
+        .map((c) => sep + c)
+        .join('');
+      return {
+        changes: [{ from: prevEnd, insert }],
+        selection: EditorSelection.single(prevEnd + insert.length),
+        userEvent: 'input.paste',
+        caretAfterText: { from: prevEnd, text: insert },
+      };
+    }
     const insert = inPlace() + rest();
     return {
       changes: [{ from: start, insert: insert + tail }],

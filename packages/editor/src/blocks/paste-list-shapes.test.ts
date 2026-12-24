@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
-import { newestView } from '@redlines/format';
+import { newestView, parse } from '@redlines/format';
 import {
   checkInvariants,
   invariantProblems,
@@ -719,7 +719,100 @@ describe('tasks pasted into an item that is no task: the box behind the marker (
       on: '- one<sub ⏎- >⏎- [ ] pqa<split>⏎- [x] pqb‸</sub>⏎- <ins>bob</ins>three',
       newest: '- one⏎- [ ] pqa⏎- [x] pqb⏎- bobthree',
     },
+    // The review of #2522: at an item's start after another item, the pasted items go in at the
+    // previous item's end, and no change takes the list (nor another person's mark in it).
+    {
+      name: "at a middle item's start, his insertion in a later item",
+      doc: '- one⏎- ‸two⏎- <ins>bob</ins>three',
+      others: 'bo',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- <ins>bob</ins>three',
+      on: '- one<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- two⏎- <ins>bob</ins>three',
+      newest: '- one⏎- [ ] pqa⏎- [x] pqb⏎- two⏎- bobthree',
+    },
+    {
+      name: "at a middle item's start in a quote, his insertion in a later item",
+      doc: '> - one⏎> - ‸two⏎> - <ins>bob</ins>three',
+      others: 'bo',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '> - one⏎> - [ ] pqa⏎> - [x] pqb‸⏎> - two⏎> - <ins>bob</ins>three',
+      on: '> - one<ins><split>⏎> - [ ] pqa<split>⏎> - [x] pqb‸</ins>⏎> - two⏎> - <ins>bob</ins>three',
+      newest: '> - one⏎> - [ ] pqa⏎> - [x] pqb⏎> - two⏎> - bobthree',
+    },
+    {
+      name: "at a middle item's start, his deletion in a later item",
+      doc: '- one⏎- ‸two⏎- <del two>three',
+      others: 'bo',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- <del two>three',
+      on: '- one<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- two⏎- <del two>three',
+      newest: '- one⏎- [ ] pqa⏎- [x] pqb⏎- two⏎- three',
+    },
   ]);
+});
+
+// The review of #2522: in a list's first item the change would start at the list's start, and be
+// the list's replacement. Beside another person's mark in the list that would take it in: the plan
+// is the one the Epic had, which keeps their mark (its box, after the opener on the item's first
+// line, is drawn as text: #2545).
+describe('tasks pasted into a list’s first item beside another person’s mark: their mark kept', () => {
+  for (const [doc, body] of [
+    [
+      '- ‸one⏎- <ins>bob</ins>three',
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- <ins>bob</ins>three',
+    ],
+    ['- ‸⏎- <ins>bob</ins>two', '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- <ins>bob</ins>two'],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const run = (tc: boolean) =>
+          runScript({
+            name: doc,
+            doc: start,
+            keys: [{ paste: text('- [ ] pqa⏎- [x] pqb') }],
+            tc,
+            others: 'bo',
+            expect: {},
+          });
+        const on = run(true);
+        const off = run(false);
+        expect(on.refusals).toEqual([]);
+        // (The caret's notation reads the file's line breaks as ⏎, CRLF too.)
+        expect(on.caret).toBe(body);
+        expect(
+          parse(on.file)
+            .marks.filter((mark) => mark.entry.by === 'bo')
+            .map((m) => m.kind),
+        ).toEqual(['ins']);
+        expect(notation(newestView(on.file).text)).toBe(notation(newestView(off.file).text));
+        checkInvariants(on);
+      });
+    }
+  }
+});
+
+// The review of #2522: code items pasted into a task whose text starts with another person's
+// insertion or comment: the step after the box would take it into the replacement's old text, so
+// it isn't tried, and the key is refused as at the Epic, their mark as it was.
+describe('code items pasted into a task that starts with another person’s mark: refused', () => {
+  for (const doc of ['- [ ] <ins>bob</ins>two‸', '- [ ] one⏎- ‸[ ] <ins>bob</ins>two']) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const on = runScript({
+          name: doc,
+          doc: start,
+          keys: [{ paste: text('- pqa⏎⏎  ```⏎  pqb⏎  ```') }],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
+        expect(on.refusals.length).toBe(1);
+        expect(on.file).toBe(on.start);
+      });
+    }
+  }
 });
 
 describe("nested items and a sentence beside another person's mark: items, never text", () => {

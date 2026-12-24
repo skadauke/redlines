@@ -560,7 +560,7 @@ function widenIn(
     // A task's text, after its box, where the edits are all after it: the box stays in front of the
     // opener, where a reader with GFM's task lists draws it (format §3.3, #2043). Else the item
     // from its box on, as before.
-    const box = afterBox(text, closed, sorted, view);
+    const box = afterBox(text, parsed, closed, sorted, view, ctx.author.handle);
     const done =
       (box &&
         tryRung(
@@ -676,9 +676,11 @@ function widenIn(
  */
 function afterBox(
   text: string,
+  parsed: Parsed,
   rung: Rung,
   edits: readonly TextChange[],
   view: ReturnType<typeof newestView>,
+  author: string,
 ): Rung | undefined {
   // (An item, or the first block of one, whose prefix ends in the bullet.)
   if (!/(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(rung.prefix)) return undefined;
@@ -691,6 +693,16 @@ function afterBox(
   if (
     edits.some(
       (edit) => edit.from < viewFrom || (edit.from === viewFrom && /^\s/.test(edit.insert)),
+    )
+  ) {
+    return undefined;
+  }
+  // Not over another person's mark, or a comment, in the text after the box: the rung after it
+  // would take that in, where the rung with the box refuses or asks (the review of #2522).
+  const range = { from, to: rung.to };
+  if (
+    parsed.marks.some(
+      (mark) => (mark.kind === 'cmt' || mark.entry.by !== author) && touches(mark, range),
     )
   ) {
     return undefined;
