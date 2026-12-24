@@ -6,6 +6,7 @@
 // holds the three lists to the menu model, so a new menu row is found or must be listed here.
 
 import type { AppCommand } from '@redlines/toolbar';
+import type { RequestedPane } from './preferences/pane-request.ts';
 import type { MenuModel, MenuRow, MenuState } from './menu-model.ts';
 
 /** A row of a menu, by its path: `View/Simple Look`, `File/Open Recent/Clear Menu`. */
@@ -62,6 +63,44 @@ export function handWritten(key: string): {
   const line = HAND_WRITTEN[key];
   if (!line) throw new Error(`No hand-written line for ${key}`);
   return { ...line, menu: key.slice(0, key.indexOf('/')) };
+}
+
+/**
+ * The palette's lines that no row of the menu bar has, by id: Preferences' own controls and buttons,
+ * which the palette reaches by name (main.ts, `toolbarCommands`, takes each line's id and name from
+ * here). `menu-alignment.test.ts` holds their names to the rule, and `palette-lines.node.test.ts`
+ * holds main.ts to writing no line's name of its own.
+ */
+export const PALETTE_ONLY: Readonly<Record<string, string>> = {
+  'app.appearance': 'Appearance',
+  'app.agents.add': 'Add Agent…',
+  'app.agents.settings': 'Agent Settings…',
+  'app.agents.check': 'Check Agents Again',
+  'app.agents.update-claude': 'Update Claude Code',
+  'app.agents.update-codex': 'Update Codex',
+  'app.agents.update-skill': 'Update the Redlines Skill',
+  'app.agents.web': 'Let Agents Use the Web',
+};
+
+/** A line of `PALETTE_ONLY`: its id and name. */
+export function paletteOnly(id: string): { id: string; title: string } {
+  const title = PALETTE_ONLY[id];
+  if (title === undefined) throw new Error(`No palette line ${id}`);
+  return { id, title };
+}
+
+/** The panes of the Preferences window, by name: a line of the palette each, to go to it. */
+export const PREFERENCE_PANES: readonly (readonly [RequestedPane, string])[] = [
+  ['general', 'General'],
+  ['editor', 'Editor'],
+  ['appearance', 'Appearance'],
+  ['agents', 'Agents'],
+  ['shortcuts', 'Shortcuts'],
+];
+
+/** The palette's line for a pane of Preferences: its id and name. */
+export function paneLine(pane: RequestedPane, label: string): { id: string; title: string } {
+  return { id: `app.preferences.${pane}`, title: `Open ${label} Preferences` };
 }
 
 /**
