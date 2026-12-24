@@ -411,6 +411,26 @@ export function readsAlike(before: string, after: string, open: HtmlOpen): boole
   return reading !== undefined && reading === lineReading(after, open);
 }
 
+/**
+ * Whether `rest`, after the prefix of its container (`prefix`: its quote markers, the indentation of
+ * its list item), is indented four columns or more past where the container's text starts: a line
+ * of indented code, if nothing above it makes it a paragraph's. A tab goes on to the next stop of
+ * four from the line's start, so that after `- ` or `> ` it is two columns, never four.
+ */
+export function codeIndented(prefix: string, rest: string): boolean {
+  const line = new Line(prefix + rest, 0);
+  // A quote marker with no space after it: its one column of white space is the text's.
+  const start = line.column(prefix.length) + (/>$/.test(prefix) ? 1 : 0);
+  return line.column(line.textFrom(prefix.length)) - start >= 4;
+}
+
+/** The column a line's text starts at, past its leading spaces and tabs (a tab to the next stop of
+ * four). */
+export function leadColumns(text: string): number {
+  const line = new Line(text, 0);
+  return line.column(line.textFrom(0));
+}
+
 /** Whether a line is no line of indented code, whatever its containers: it has text after its
  * lead, and no run of white space four columns wide in its lead (a tab to the next stop of four). */
 export function neverCode(line: string): boolean {
