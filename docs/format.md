@@ -419,7 +419,9 @@ either (the selection reaches into their insertion: `Alpha bra<!--ins b2b2-->vo 
 with `charlie` bold; Bold off or Clear on their own pending bold), it is refused with "This change
 would take in another person's pending change. Accept or reject it first.", and the editor asks
 whether to accept their change and make the format on the text it leaves. A selection of whole
-cells (`trackedFormatRanges`) is not written this way: its replacement still holds their change. The
+cells is not written as a fine form; its replacement of the table is refused in the same way where
+it would hold their change: Bold on `| x <!--ins b2b2-->q<!--/b2b2--> and | c d |`, both cells
+selected, asks whether to accept Bo's insertion first. The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
 an insertion with a break in it joins two paragraphs. Comments and highlights don't count, and nor
 do changes in other paragraphs, though those in the same list, table or block quote are tried with

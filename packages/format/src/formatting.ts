@@ -2789,21 +2789,35 @@ function keepingOthers(
   // #2322) is not written as a replacement that holds their change in its old text: the editor
   // asks to make it without tracking, which keeps their change pending (#2488).
   if (!inlineFormat(op) && !codeBesideSource(text, range, op)) return done;
-  if (done.markIds.length === 0 || !takesInOthers(text, done.changes, ctx.author.handle))
-    return done;
-  const parsed = parse(applyChanges(text, done.changes));
-  const replaced = parsed.marks.some(
-    (mark) => mark.kind === 'sub' && done.markIds.includes(mark.id),
-  );
-  if (!replaced) return done;
+  if (!holdsTheirs(text, done, ctx)) return done;
   // Not written: the replacement's notice is not told.
   forgetWidenings(heard);
-  // Made without tracking, the change must keep their marks as they are; where it can't (Bold off
-  // on their own pending bold, text of their insertion), theirs is to be decided first (#2488).
-  if (inlineFormat(op) && !untrackedKeepsTheirs(text, range, op, ctx)) {
-    throw new EditError(THEIRS_FIRST, 'no-legal-placement');
+  throw theirsInTheWay(text, [range], op, ctx);
+}
+
+/** Whether `done` is a replacement that holds another person's change in its old text. */
+function holdsTheirs(text: string, done: TrackedEdits, ctx: EditContext): boolean {
+  if (done.markIds.length === 0 || !takesInOthers(text, done.changes, ctx.author.handle)) {
+    return false;
   }
-  throw new EditError(TAKES_IN, 'no-legal-placement');
+  const parsed = parse(applyChanges(text, done.changes));
+  return parsed.marks.some((mark) => mark.kind === 'sub' && done.markIds.includes(mark.id));
+}
+
+/** The refusal of an inline format on `ranges` that only a replacement holding another person's
+ * change could track (#2488): the editor asks to make it without tracking, which keeps theirs
+ * pending (`TAKES_IN`); where made so it can't keep theirs either (Bold off on their own pending
+ * bold, text of their insertion), theirs is to be decided first (`THEIRS_FIRST`). */
+function theirsInTheWay(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+): EditError {
+  const keeps =
+    !inlineFormat(op) || ranges.every((range) => untrackedKeepsTheirs(text, range, op, ctx));
+  if (keeps) return new EditError(TAKES_IN, 'no-legal-placement');
+  return new EditError(THEIRS_FIRST, 'no-legal-placement');
 }
 
 /** Whether `op` made without tracking on `range` writes something and keeps every other person's
@@ -2956,7 +2970,14 @@ export function trackedFormatRanges(
         error,
         text,
         () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
-        (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
+        (cause) => {
+          const heard = widenedSoFar();
+          const done = widenedCellFormat(text, ranges, op, recorded.replay(), cause);
+          // Whole cells, as one cell (#2488): never a replacement that holds their change.
+          if (!inlineFormat(op) || !holdsTheirs(text, done, ctx)) return done;
+          forgetWidenings(heard);
+          throw theirsInTheWay(text, ranges, op, ctx);
+        },
       );
     }
   });

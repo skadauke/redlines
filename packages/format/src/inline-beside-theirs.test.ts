@@ -4,7 +4,7 @@
 // replacement it widened to took their change into its old text: accepting it accepted theirs.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { trackedFormat, untrackedFormat } from './formatting.ts';
+import { trackedFormat, trackedFormatRanges, untrackedFormat } from './formatting.ts';
 import { EditError } from './errors.ts';
 import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
 import { pendingInTheWay } from './track.ts';
@@ -159,5 +159,25 @@ describe('where nothing narrower than a replacement holding their change reads r
       expect(error.message, marked).toBe(THEIRS_FIRST);
       expect(pendingInTheWay(error)).toBe(true);
     }
+  });
+});
+
+describe('Bold on whole cells beside their change (#2488)', () => {
+  it('is never a replacement holding his insertion: the editor asks to accept it first', () => {
+    const text = file('| a | b |\n| - | - |\n| x <!--ins b2b2-->q<!--/b2b2--> and | c d |\n', {
+      b2b2: 'bo',
+    });
+    const first = text.indexOf('x ');
+    const second = text.indexOf('c d');
+    const ranges = [
+      { from: first, to: text.indexOf(' |', first) },
+      { from: second, to: second + 3 },
+    ];
+    const bold = { kind: 'inline', format: 'bold', on: true } as const;
+    // The base wrote `<!--sub k3x9 | a | b |…-->` holding his insertion; made without tracking, Bold
+    // on the whole cell would take his inserted `q` in too.
+    expect(() =>
+      trackedFormatRanges(text, ranges, bold, context(ada, ['k3x9', 'm4n5', 'p6q7'])),
+    ).toThrow(THEIRS_FIRST);
   });
 });
