@@ -1,6 +1,7 @@
 // A letter typed with Track Changes on after another person's marks that are all of an item's text
-// (`- <!--del cq29 pw-->`, which the parse reads as an HTML block): the fine write gives the opener
-// its own line, §3.3's repair, and Ada's insertion follows it (#2546). The check that an opener gains
+// (`- <!--del cq29 pw-->`, which the parse reads as an HTML block): the opener stays alone on the
+// bullet's line, byte for byte, and Ada's insertion goes under it at the content column, §3.3's form
+// (#2546). The check that an opener gains
 // no carrier refused it, and the item's replacement was written instead, which took Bo's deletion
 // into its old text: accepting Ada's change accepted his.
 
@@ -9,7 +10,8 @@ import { applyChanges } from './changes.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
-import { fineEdits } from './track.ts';
+import { fineEdits, trackedEdits } from './track.ts';
+import { untrackedEdit } from './untracked.ts';
 
 const SHAPES: [string, string, string][] = [
   ['a bullet', '- ', ''],
@@ -53,4 +55,61 @@ describe('a letter after another person’s marks that are all of an item’s te
             },
           );
         }
+});
+
+const type = (text: string, at: number, typed: string) =>
+  applyChanges(
+    text,
+    trackedEdits(text, [{ from: at, to: at, insert: typed }], context(ada, ['zbb9'])).changes,
+  );
+
+describe('the form written after the markers (#2546)', () => {
+  it('after a task’s box, where the item’s text is a paragraph, the check is not loosened: the same form, which it passed before', () => {
+    const text = file('- [ ] <!--del cq29 pw-->', { cq29: 'bo' });
+    expect(bodyOf(type(text, 24, 'x')).trimEnd()).toBe(
+      '- [ ] <!--del cq29 pw-->\n  <!--ins zbb9-->\n  x<!--/zbb9-->',
+    );
+  });
+
+  // A markers-only first item of a list nested right under its parent's text reads otherwise before
+  // the edit, and this edit doesn't repair it: rejecting Ada's insertion gives those bytes back (#2569).
+  for (const body of [
+    '- parent\n  * <!--del cq29 two words-->\n\n  * b',
+    '- parent\n  1. <!--del cq29 b-->\n\n  2. zeta q',
+  ])
+    it.fails(
+      `a markers-only first item under its parent’s text: ${JSON.stringify(body)} (#2569)`,
+      () => {
+        const text = file(body, { cq29: 'bo' });
+        expectSound(body, type(text, body.indexOf('-->') + 3, 'x'));
+      },
+    );
+});
+
+describe('with Track Changes off (#2546)', () => {
+  const off = (text: string, at: number, typed: string) =>
+    applyChanges(text, untrackedEdit(text, { from: at, to: at, insert: typed }, context(ada, [])));
+  // The plain text under the opener at the content column; Bo's mark untouched.
+  const ROWS: [string, string, string][] = [
+    ['- <!--del cq29 pw-->', 'x', '- <!--del cq29 pw-->\n  x'],
+    ['1. <!--del cq29 pw-->', 'pq', '1. <!--del cq29 pw-->\n   pq'],
+    ['> - <!--del cq29 pw-->', 'x', '> - <!--del cq29 pw-->\n>   x'],
+    ['- [ ] <!--del cq29 pw-->', 'x', '- [ ] <!--del cq29 pw-->\n  x'],
+    ['- one\n- <!--del cq29 pw-->\n- two', 'x', '- one\n- <!--del cq29 pw-->\n  x\n- two'],
+  ];
+  for (const [body, typed, want] of ROWS)
+    for (const nl of ['\n', '\r\n'])
+      it(`${JSON.stringify(body)}${nl === '\r\n' ? ', CRLF' : ''}, ${typed}`, () => {
+        const text = file(body, { cq29: 'bo' }).replaceAll('\n', nl);
+        const at = text.indexOf('pw-->') + 5;
+        const written = off(text, at, typed);
+        expect(bodyOf(written).trimEnd()).toBe(want.replaceAll('\n', nl));
+        expectSound(body, written);
+      });
+  // Bo's empty insertion is refused instead (#2570).
+  it.fails('Bo’s empty insertion that is all of the item’s text (#2570)', () => {
+    const body = '- <!--ins cq29--><!--/cq29-->';
+    const text = file(body, { cq29: 'bo' });
+    expectSound(body, off(text, body.length, 'x'));
+  });
 });

@@ -5760,8 +5760,8 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
     plan.parsed.warnings.flatMap((w) => (w.code === 'line-start-marker' && w.id ? [w.id] : [])),
   );
   // (Nor one that, with no text after it, is all of an item's text on its line, `- <!--del cq29
-  // pw-->`, which the parse reads as an HTML block: text typed after it gives it its line the same
-  // way, §3.3's repair, #2546.)
+  // pw-->`, which the parse reads as an HTML block: it stays alone on the bullet's line and text
+  // typed after it goes under it at the content column, §3.3's form, #2546.)
   for (const id of markersOnlyItemOpeners(plan.text, plan.parsed)) startedLine.add(id);
   for (const [id, count] of carriers(parsed.marks, after)) {
     if (grown(id)) continue;
