@@ -120,10 +120,9 @@ describe('a delimiter key in a paragraph that holds marks', () => {
   }, 120_000);
 
   // One read of the paragraph before and after the key, each as written and in its newest view,
-  // twice over (`readsOtherMicromark` reads the four strings, then all four again: reading each
-  // once would halve the key's cost). A read more, of the paragraph or of the file, fails it, and
-  // so does reading the file in place of the paragraph (#1016) in 100 KB.
-  it('reads its paragraph with micromark at most 8 times, and nothing else, in 5 KB and in 100 KB', () => {
+  // and each once (#2214). A read more, of the paragraph or of the file, fails it, and so does
+  // reading the file in place of the paragraph (#1016) in 100 KB.
+  it('reads its paragraph with micromark 4 times, and nothing else, in 5 KB and in 100 KB', () => {
     for (const more of [0, 200]) {
       const { before, at } = documentOf(more);
       const paragraph = before.indexOf('\n\n');
@@ -131,9 +130,9 @@ describe('a delimiter key in a paragraph that holds marks', () => {
       press(before, at, 'z');
       expect(reads, `a plain key in ${more} more`).toEqual([]);
       press(before, at, '*');
-      expect(reads.length, `reads in ${more} more: ${reads.join()}`).toBeLessThanOrEqual(8);
+      expect(reads.length, `reads in ${more} more: ${reads.join()}`).toBe(4);
       const read = reads.reduce((sum, length) => sum + length, 0);
-      expect(read, `characters read in ${more} more`).toBeLessThan(8 * paragraph);
+      expect(read, `characters read in ${more} more`).toBeLessThan(4 * paragraph);
     }
   });
 
