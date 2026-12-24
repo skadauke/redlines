@@ -2362,11 +2362,14 @@ function eachDecidable(text: string, written: TrackedEdits, author: string): boo
   const parsed = parse(file);
   const mine = parsed.marks.filter((mark) => ids.has(mark.id));
   if (mine.length === 0) return true;
-  const ends = mine.flatMap((mark) =>
-    mark.segments.map((one) => [one.open.from, (one.close ?? one.open).to]),
-  );
-  const low = Math.min(...ends.map(([from]) => from!));
-  const high = Math.max(...ends.map(([, to]) => to!));
+  let low = Infinity;
+  let high = -Infinity;
+  for (const mark of mine) {
+    for (const one of mark.segments) {
+      low = Math.min(low, one.open.from);
+      high = Math.max(high, (one.close ?? one.open).to);
+    }
+  }
   const states = [file];
   for (const mark of parsed.marks) {
     if (ids.has(mark.id) || mark.entry.by === author || mark.kind === 'cmt' || mark.kind === 'hl') {

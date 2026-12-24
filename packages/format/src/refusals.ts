@@ -1033,6 +1033,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "a marker between a word and an emoji shortcode: a closer takes the shortcode in, and an edit's opener the word in front (#1601); where a marker, a bracket or an emphasis delimiter is in the way the fine form refuses it, and the writer widens the edit, else asks about it; a format's edge is refused",
   ],
   ['packages/format/src/track.ts', 'BREAK_AT_TEXT_END', 'widen', 'inventory #51'],
+  [
+    'packages/format/src/track.ts',
+    "This deletion can't be tracked without joining t",
+    'widen',
+    "a deletion from a heading's text whose blocks form can't be decided alone and whose pieces join two blocks (#2555): widened to a replacement of its unit (format §3.12), and asked about, naming whose change, where no unit holds it",
+  ],
   ['packages/format/src/track.ts', "A line break here can't be tracked.", 'widen', 'inventory #50'],
   [
     'packages/format/src/track.ts',
