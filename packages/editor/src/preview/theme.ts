@@ -614,6 +614,17 @@ export const baseThemeSpec: ThemeSpec = {
   '.cm-line .cm-widgetBuffer:has(+ .rl-image-own), .cm-line .rl-image-own + .cm-widgetBuffer': {
     position: 'absolute',
   },
+  // In a list item, on a line an item's indentation starts, and in a quote, the bullet, the
+  // indentation or the hidden `>` is drawn before the picture: as a block, the picture made a line box
+  // of them above it, and stood a line too low (#2332). There it fills the rest of the line, beside
+  // them.
+  '.cm-line.rl-hang > .rl-image-own, .cm-line.rl-li > .rl-image-own, .cm-line.rl-quote > .rl-image-own':
+    {
+      display: 'inline-block',
+      width: '100%',
+      boxSizing: 'border-box',
+      verticalAlign: 'top',
+    },
   '.rl-image-own.rl-image-center': { textAlign: 'center' },
   '.rl-image-own.rl-image-right': { textAlign: 'right' },
   '.rl-image-frame': {
