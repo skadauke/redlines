@@ -176,7 +176,7 @@ describe('what became of a change the agent suggested (#1593)', () => {
       ['The tests run', 'The checks run'],
     ]);
     editor.view.dispatch({ selection: { anchor: 0 } });
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     expect(changes.map((change) => tracker.stateOf(change).state)).toEqual([
       'accepted',
       'accepted',
