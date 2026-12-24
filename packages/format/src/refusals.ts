@@ -130,6 +130,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
+  [
+    'packages/editor/src/blocks/edits.ts',
+    'BREAK_BESIDE_THEIRS',
+    'alert',
+    "the words of the question `planOrAsk` asks before a second hard break whose paragraph's replacement would take another person's change into its old text: accept it first, or make the break with Track Changes off (#2338). It replaces the refusal of any second break next to a hard break",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
   [
@@ -304,7 +310,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/images.ts',
     'RAW_READ_ONLY',
     'disable',
-    'an image file pasted or dropped in Plain while edits are tracked holds no text to ask about: it says why',
+    'a spot the host asks for in Plain while edits are tracked (no edit to ask about yet) says why; a pasted or dropped picture there no longer refuses: it asks as a paste of text does, then goes in at the caret (#2326)',
   ],
   [
     'packages/editor/src/tracked/typing.ts',
@@ -1534,6 +1540,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'GRID_BREAK',
     'keep',
     'the same check in the fitting of an edit to the grid: a fitted table that reads as no grid table, and edits of one table that take each other’s text',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_LOADING',
+    'disable',
+    'GRID_NO_PLUGIN’s case while the host is loading the fitting (#2237, the review of #2430): the same edits are refused, in words that say it is coming. The words are a draft until they are seen in place',
   ],
   [
     'packages/format/src/grid-table.ts',

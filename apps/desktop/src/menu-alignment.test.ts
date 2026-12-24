@@ -68,6 +68,10 @@ const APP_ROWS: Readonly<Record<string, string>> = {
     'named for that menu, with its key shown once, in Insert',
   'Edit/Undo': 'the app’s, for the field that has the keys; the palette, typed in, leaves it out',
   'Edit/Redo': 'the app’s, for the field that has the keys; the palette, typed in, leaves it out',
+  'Edit/Select More':
+    'the app’s, for the field that has the keys or the document’s steps (#2354); search finds it',
+  'Edit/Select All':
+    'the app’s, for the field that has the keys or the whole document (#2354); search finds it',
   'Review/Review Changes':
     'opens the review from the app, as review.start, the palette’s Review Changes, does',
 };

@@ -139,14 +139,21 @@ export { tierOfCode } from './refusals.ts';
 export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';
 export { newestView, originalView, reviewView, threadEntries } from './views.ts';
-export { findInPayload, newestOldText, newestOldTextOf, payloadMarksOf } from './payload-marks.ts';
+export {
+  findInPayload,
+  heldChangesOf,
+  newestOldText,
+  newestOldTextOf,
+  payloadMarksOf,
+} from './payload-marks.ts';
 export { keptInDeletion, keptThreadPlace } from './table-kept.ts';
 export type { PayloadFound } from './payload-marks.ts';
 export { blockRunAt, moveBlockEdits, neighbourGap, trackedBlockMove } from './block-move.ts';
 export type { BlockGap, BlockRun } from './block-move.ts';
 export { quoteLevelChange, quoteLevelOf } from './quote-level.ts';
 export { Untrackable, WIDEN_MOST_BLOCKS, drainWidenings, widen } from './widen.ts';
-export { gridCaret } from './grid-table.ts';
+export { GRID_LOADING, gridCaret, gridTablesLoading, useGridTables } from './grid-table.ts';
+export type { GridFitting } from './grid-table.ts';
 export type { UntrackableReason, Widened, WidenedUnit } from './widen.ts';
 export { unitsOf } from './widen-units.ts';
 export type { Unit, UnitKind } from './widen-units.ts';

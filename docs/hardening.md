@@ -466,6 +466,13 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
    it. A shape that no random document draws is a shape nothing has tested.
 3. **Hold it to micromark.** The judge is micromark 4.0.2 with GFM, on the file and on every decision
    of it (`newestView`, `originalView`, `accept`, `reject`), and not your reading of the spec.
+   Where the judge reads part of the file for its cost (`stretchOf` for a key, `ordersReadNear`
+   for the orders near a write), the part must read alone as it does in the file: it is cut at
+   blank lines and starts at a container's own line, never on an indented line past a blank one
+   (an item's later paragraph or a nested item), however far up that line is. A false
+   "otherwise" there widens a write that needed none, and can fold another person's pending
+   change into it (property 2); a false "alike" lets a wrong write through (property 1). The rows
+   that hold it are in `indented-stretch.test.ts` and `loose-items-random.test.ts` (#2182, #2204).
 4. **Widen where no form reads alike.** The edit is a replacement of the unit that holds it
    (`widen.ts`), not a refusal, and a form that reads alike in most orders only is not a form. Don't
    add a refusal: `refusals.node.test.ts` fails on one with no tier.
