@@ -1994,7 +1994,10 @@ The importer ships in April.
   carrier would stay or go with the order of decisions. Such an edit is written as a replacement of
   the block (§3.12) (#108).
 - At top level, a blank line follows the opener. In a tight list none does, because a blank line
-  would make the list loose.
+  would make the list loose. A replacement of one line whose old text holds its container's marks,
+  where the next line is no blank one, has one line break after the opener
+  (`<!--sub k3x9 - # Harbor-->`⏎`# Harbor<!--/k3x9-->`⏎`  Ledger`, §3.12), as the writer has
+  always written a line's replacement there; it reads alike.
 - For a list item's first block, the opener follows the bullet, and the content starts on the next
   line at the item's content column. A file may hold the older form, the opener with the item's text
   after it on the bullet's line (`- <!--ins k3x9-->bob`). It can read otherwise than its newest view
@@ -5028,7 +5031,15 @@ sub-item), and Make Edit accepts those. A line break alone before the item's tex
 is held to the same: the replacement that would take their change into its old text is no write.
 A change of theirs further down, past the list, is not in the way, and the edit is written as in a
 file without it. The rest is read on its own, from the block that holds the edit to the end of the
-indented lines, so the key costs the size of its list, not of the file.
+indented lines, so the key costs the size of its list, not of the file. A list marker
+typed in the item that Return opened (`- pw bo⏎- ‸` and `*`, an item that holds an empty item,
+which a marker beside the `*` would make a paragraph) has no fine write either, and the list is
+replaced. Another person's pending change above it is held in the replacement's old text, which
+accepting it settles, every order reading alike (#2325): written so. Their comment or highlight
+there would be lost when the replacement is accepted: the key is asked about, in words that
+name their comment ("This change can't be tracked without taking in Bo Chen's comment next to
+it."), and is made without tracking only if the person agrees (#2462). A table's cells keep their
+own rule (§3.12).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
@@ -5044,7 +5055,22 @@ and the replacement may leave each of them, or mend it, and must add none; micro
 the file with the replacement is held the same way, run by run against the newest view, so that a
 closer the shapes allow but micromark reads as text (in indented code) is not written (#1372).
 Otherwise of
-the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
+the next larger one: a block, then its list item, its list, and the quote that holds it. A block of
+one line (a heading, or a paragraph in a quote, an item in a quote too) whose container's marks the
+edit takes off (Backspace in front of a heading's `#` in a quote or an item, or at a paragraph's
+start in a quote), where another person has a mark after it, to the end of its top-level block
+(`topBlockEnd`: the rest of the quote or the list, a tight next item, a list right under the quote,
+or a separate quote after a blank line), is first tried from its line's start, the quote marks or
+the bullet in its old text (`<!--sub k3x9 > # Harbor-->`⏎⏎`# Harbor<!--/k3x9-->`⏎`>`⏎`> Ledger
+<!--ins q7tz-->two<!--/q7tz-->.`; where the next line is no blank one, the opener is followed by
+one line break, as for any line's replacement: `<!--sub k3x9 - # Harbor-->`⏎`# Harbor<!--/k3x9-->`⏎`
+Ledger <!--ins q7tz-->two<!--/q7tz-->.`): the quote's or the item's replacement would hold their
+mark in its old text, where it is no longer theirs to decide (#2496). It is not tried past a loose
+next item or a lazy line, where the key asks as before. For a paragraph two quotes deep, the
+newest view keeps the next line's `> >` where the plain edit makes it `> `; micromark reads the two
+alike, in every order of decisions, since a `>` ends the paragraph. Not so a paragraph taken out of
+a quote into the item that holds it, where the quote's next line is its mark alone: the key leaves
+a blank line there, and the line's replacement the mark, so the item would read tight. A unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
 outside it takes the blocks it spans into the unit. A half of a move of blocks (§3.14) takes in the
 whole move: its other half, its splits, and the text after each split's break, which deciding the
