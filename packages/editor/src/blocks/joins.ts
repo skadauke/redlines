@@ -10,6 +10,9 @@
 // to the start of the second's text, the hidden markers at its edges left outside, which makes it
 // a join for the format and not a deletion "together with other text".
 
+import { deleteCharBackward } from '@codemirror/commands';
+import type { EditorView } from '@codemirror/view';
+import { deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import {
   type ChangeSet,
@@ -19,6 +22,7 @@ import {
   findClusterBreak,
   type Line,
   Prec,
+  type Transaction,
   StateEffect,
 } from '@codemirror/state';
 import {
@@ -33,6 +37,7 @@ import {
   Untrackable,
   widen,
   type FormatOp,
+  type Parsed,
   OUTDENT_NUMBERED_CHILD,
   type TextChange,
 } from '@redlines/format';
@@ -839,8 +844,31 @@ function theirsOutside(
   if (markers.some((m) => m.from < hi && m.to > lo)) return null;
   const start = maxOf([from, ...markers.filter((m) => m.to <= lo).map((m) => m.to)]);
   const after = markers.filter((m) => m.from >= hi).map((m) => m.from);
-  const end = after.length ? minOf(after) : state.doc.lineAt(block.lines.to).to;
-  if (start > lo || end < hi) return null;
+  const first = after.length ? minOf(after) : Infinity;
+  // The block's own line end where their first mark is further on (in the next item, #2451), else
+  // their mark.
+  const lineEnd = state.doc.lineAt(block.lines.to).to;
+  const ends = [...new Set([Math.min(first, lineEnd), first])].filter(
+    (end) => Number.isFinite(end) && end >= hi,
+  );
+  if (start > lo) return null;
+  for (const end of ends) {
+    const written = writtenOutside(state, set, parsed.marks, me, start, end);
+    if (written) return written;
+  }
+  return null;
+}
+
+/** The key's plan written as one replacement from `start` to `end`, where that keeps every mark of
+ * another person's live and the newest view reads as the plan. */
+function writtenOutside(
+  state: EditorState,
+  set: ChangeSet,
+  marks: Parsed['marks'],
+  me: string,
+  start: number,
+  end: number,
+): KeyEdit | null {
   const text = state.doc.toString();
   const planned = set.apply(state.doc).toString();
   const insert = planned.slice(start, set.mapPos(end, 1));
@@ -849,7 +877,7 @@ function theirsOutside(
     const { changes } = fineEdits(text, [{ from: start, to: end, insert }], ctx);
     const written = applyChanges(text, changes);
     const live = new Set(parse(written).marks.map((mark) => mark.id));
-    if (parsed.marks.some((mark) => mark.entry.by !== me && !live.has(mark.id))) return null;
+    if (marks.some((mark) => mark.entry.by !== me && !live.has(mark.id))) return null;
     const read = (file: string) => newestView(file).text.replace(/\n+$/, '');
     if (read(written) !== read(planned)) return null;
     const caret = caretKeptInLine(state, changes, state.selection.main.head);
@@ -2640,7 +2668,7 @@ export function planBackspace(state: EditorState): KeyEdit | null {
   if (!block) return null;
   if (NO_TEXT.has(block.kind)) return inNoText(state, block, head, false);
   if (block.kind === 'rule') return null;
-  if (head < block.text.from) return null;
+  if (head < block.text.from) return inFrontOfText(state, block, head);
   const start = textStart(state, block);
   if (head > start) {
     return (
@@ -2666,11 +2694,13 @@ export function planBackspace(state: EditorState): KeyEdit | null {
   } else edit = joinOrMove(state, block, prev, 'delete.backward.block');
   // At an item's start or in a quote, a write that would take another person's mark into the
   // author's old text asks to be made without tracking instead, which keeps the mark theirs (#2405,
-  // #2413). Their marks are looked for from the block above to the end of the outermost container.
+  // #2413). Their marks are looked for from the block above to the end of the block after the
+  // list or the quote (`reachOf`): the write the tracked layer makes can reach past the outermost
+  // container (the paragraph after a quote) or into the next item, and only the write itself says
+  // which of their marks it takes in (#2451).
   if (item || nodes.some((node) => node.name === 'Blockquote')) {
     const from = prev ? prev.lines.from : (nodes[0]?.from ?? block.lines.from);
-    const to = Math.max(nodes[0]?.to ?? 0, block.lines.to);
-    if (foldsTheirs(state, edit, from, to)) {
+    if (foldsTheirs(state, edit, from, reachOf(state, block))) {
       return theirsOutside(state, edit, from, block) ?? { ...nothing(state), refusal: TAKES_IN };
     }
   }
@@ -2687,6 +2717,69 @@ export function planBackspace(state: EditorState): KeyEdit | null {
     return { ...edit, fallback: { ...nothing(state), refusal: DEEP_AT_START } };
   }
   return edit;
+}
+
+/**
+ * Backspace in a block's prefix that shows as source (in front of a heading's `#` in a quote or an
+ * item) is CodeMirror's: lang-markdown's `deleteMarkupBackward`, which takes the quote's or the
+ * item's marker off. Null, but where that key, tracked, would take another person's mark into the
+ * author's old text (the quote or the list replaced, their change in a later block or item, #2451).
+ * Then it is written as one replacement that ends at the end of the heading's line, before their
+ * mark, where that reads alike in every order (`theirsOutside`); where it doesn't, the editor asks
+ * to make the key's edit without tracking, which keeps their mark theirs.
+ */
+function inFrontOfText(state: EditorState, block: Block, head: number): KeyEdit | null {
+  if (!state.field(trackingField, false) || head === 0) return null;
+  const nodes = containerNodes(state, block);
+  if (nodes.length === 0) return null;
+  const { prev } = neighbours(state, block);
+  const from = prev ? prev.lines.from : (nodes[0]?.from ?? block.lines.from);
+  // The cheap question first: a mark of another person's in what the write can reach.
+  if (!othersMarkIn(state, from, reachOf(state, block))) return null;
+  // The key's own edit, as CodeMirror makes it (the keymap's commands in turn), read with Track
+  // Changes off.
+  const off = state.update({ effects: setTrackingEffect.of(false) }).state;
+  let made: Transaction | null = null;
+  const target = {
+    state: off,
+    dispatch: (tr: Transaction) => {
+      made = tr;
+    },
+  };
+  // (Where lang-markdown's key does nothing, CodeMirror's own deletes the character before.)
+  // (`deleteCharBackward` reads only the state and dispatches, as a state command does.)
+  if (!deleteMarkupBackward(target)) deleteCharBackward(target as unknown as EditorView);
+  const tr = made as Transaction | null;
+  if (!tr || tr.changes.empty) return null;
+  const changes: ChangeSpec[] = [];
+  tr.changes.iterChanges((a, b, _c, _d, inserted) =>
+    changes.push({ from: a, to: b, insert: inserted.toString() }),
+  );
+  const plain: KeyEdit = {
+    changes,
+    selection: tr.selection ?? EditorSelection.single(head),
+    userEvent: 'delete.backward' as KeyEdit['userEvent'],
+  };
+  if (!foldsTheirs(state, plain, from, reachOf(state, block))) return null;
+  return (
+    theirsOutside(state, plain, from, block) ?? {
+      ...nothing(state),
+      refusal: TAKES_IN,
+      untracked: plain,
+    }
+  );
+}
+
+/**
+ * How far a write at `block` can reach: the end of the block after the top-level block that holds
+ * it (the list or the quote it is in, and the paragraph after it). The tracked layer's replacement
+ * of a list or a quote takes no more (#2451).
+ */
+function reachOf(state: EditorState, block: Block): number {
+  let node = syntaxTree(state).resolveInner(block.lines.from, 1);
+  while (node.parent && node.parent.name !== 'Document') node = node.parent;
+  const next = node.nextSibling;
+  return Math.min(state.doc.length, Math.max(block.lines.to, (next ?? node).to));
 }
 
 /**

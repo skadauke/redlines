@@ -7,7 +7,7 @@ import { newestView, parse } from '@redlines/format';
 import { describe, expect, it, vi } from 'vitest';
 import type { Editor, EditorOptions } from './index.ts';
 import { PROJECT_IMAGE_TYPE } from './image-drop.ts';
-import { imageSpot } from './images.ts';
+import { imageSpot, lastBlockWord } from './images.ts';
 import {
   askerOf,
   bos,
@@ -273,4 +273,49 @@ describe('a picture dropped beside Bo’s new paragraph with Track Changes off (
       }
     });
   }
+});
+
+// #2191 (from #2443's review): the notice named only the first block of the run the picture is
+// put beside, "after the text" where it went after a list Bo added under a paragraph.
+describe('the notice names the block the picture goes after (#2191)', () => {
+  const kinds: [string, string, (start: string) => number][] = [
+    ['the list', '- new item', (start) => start.indexOf('new item') + 1],
+    ['the quote', '> a new quote', (start) => start.indexOf('new quote') + 1],
+    ['the heading', '## A new heading', (start) => start.indexOf('new heading') + 1],
+    ['the table', '| a | b |\n| - | - |\n| 1 | 2 |', (start) => start.indexOf('| 1') + 2],
+    ['the text', 'A new paragraph.', (start) => start.indexOf('new paragraph') + 1],
+  ];
+  for (const [word, block, at] of kinds) {
+    it(`a paragraph, then ${word} Bo added under it: after ${word}`, async () => {
+      // Bo's change runs from the paragraph's end (its break) through the block he added.
+      const start = byBo('Intro text here.\n\nAfter.\n', 16, `\n\n${block}`);
+      const editor = make(start);
+      const { said } = await pasteAsHost(editor, at(start));
+      expect(said).toEqual([`The picture went after ${word}, which keeps Bo’s change whole.`]);
+      const text = newestView(editor.getDoc()).text;
+      expect(text.indexOf('![](p.png)')).toBeGreaterThan(text.indexOf(block.split('\n').at(-1)!));
+      holdsInEveryOrder(start, editor.getDoc());
+    });
+  }
+
+  it('names each kind of block the run ends with, its markers no part of it', () => {
+    const rows: [string, string][] = [
+      ['Intro.\n\n- one\n- two', 'the list'],
+      ['Intro.\n\n1. one\n2. two', 'the list'],
+      ['Intro.\n\n> quoted\n> more', 'the quote'],
+      ['Intro.\n\n| a |\n| - |\n| 1 |', 'the table'],
+      ['Intro.\n\n```js\ncode();\n```', 'the code block'],
+      ['Intro.\n\n~~~\ncode\n~~~', 'the code block'],
+      ['Intro.\n\n## Heading', 'the heading'],
+      ['Intro.\n\nHeading\n=======', 'the heading'],
+      ['Intro.\n\nMore text.', 'the text'],
+      ['- one\n\nMore text.', 'the text'],
+      ['Intro.\n\n<!--ins bq4k-->- one<!--/bq4k-->', 'the list'],
+      ['Intro.\n\n- one<!--/bq4k-->\n<!--/bq4k-->', 'the list'],
+    ];
+    for (const [doc, word] of rows) {
+      const editor = make(`${doc}\n`);
+      expect(lastBlockWord(editor.view.state, { from: 0, to: doc.length }), doc).toBe(word);
+    }
+  });
 });
