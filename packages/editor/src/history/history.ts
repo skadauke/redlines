@@ -1414,8 +1414,14 @@ class HistoryState {
     const branch = side === DONE ? this.done : this.undone;
     if (branch.length === 0) return null;
     const event = branch[branch.length - 1]!;
+    // Redlines: an Undo of the step the text is still at (nothing since, from here or elsewhere)
+    // keeps the selection the step left for its Redo, which the start, mapped over the step, can't
+    // give where the step wrote more than one place (#2572: the caret after ⌘↩ in the paragraph it
+    // opened, not past the ledger it wrote).
+    const left = side === DONE && (!event.mapped || event.mapped.empty) ? state.selection : null;
     const selection =
       event.selectionsAfter[0] ||
+      left ||
       (event.startSelection
         ? event.startSelection.map(event.changes!.invertedDesc, 1)
         : state.selection);
