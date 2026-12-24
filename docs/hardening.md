@@ -615,7 +615,10 @@ replacement would hold another person's marks in its old text first tries the un
 block beside it, which leaves them out (`theirsKeptOut` in `edits-widen.ts`, #2411): kept only where
 every mark stands outside a payload after it, micromark reads it as its newest view, and the stretch
 from the block before it gives one text in every order (`ordersReadNear`, `ordersDifferNear`).
-`block-theirs-out.test.ts` holds it against the writes before it. What is left is a cost, not a hole: the edit is
+`block-theirs-out.test.ts` holds it against the writes before it. A key whose write would hold them
+tries the same insertion where it gives the same text and then the unit alone, held by the same
+checks and by the original view's being unchanged (`keptOut` in `kept-out.ts`, #2383, #2448);
+`callout-theirs-out.test.ts` holds it against the writes before it. What is left is a cost, not a hole: the edit is
 not written, so nothing is silently wrong. The tests that pin it say `(#107)` in
 their comments (`issues.test.ts`, `code-substitution.test.ts`). Also not held:
 

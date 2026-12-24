@@ -4911,7 +4911,16 @@ and the edit is not written. A change that holds the unit in its new text is
 no neighbour: the unit is written inside it. For a grid table (§9.7), another person's insertion, comment or highlight around all of it, at the
 top of the document, with its opener on a line of markers of its own above the table and its closer
 on one under it or further down, is no neighbour either: the table is written without those lines, inside the mark, which
-stays whole and theirs (§3.6; #2278). The rest of this paragraph is what is written. Marks in a payload are written in the payload's
+stays whole and theirs (§3.6; #2278). Where a write holds another person's marks in its old text and
+another write of the same edit leaves them out, the writer writes that one: a block command's unit
+alone (#2411); a key's insertion placed further on or back where it gives the same text, as a line
+break and its prefix typed at a line's end, which repeat the ones already there, written as a split
+beside their mark; or a key's unit alone, as the item's first lines where a line break loosens a
+tight item (#2383, #2448). It is kept only where every mark stands outside a payload after it, it
+leaves the original view as it was, it reads as the first write's newest view, a reader reads the
+file as its newest view, and every order of deciding it and the marks around it gives one text
+that reads as its newest view; elsewhere the write below stands. The rest of this paragraph is what
+is written. Marks in a payload are written in the payload's
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its
 opener and closer are in the same payload, and payloads nest at most three deep

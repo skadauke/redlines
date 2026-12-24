@@ -28,6 +28,7 @@
 // What cannot be put anywhere is refused with the code `no-legal-placement`; a change that would put
 // its markers inside code or an HTML comment, where nothing would read them, with `inside-code`.
 
+import { keptOut } from './kept-out.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import { offFenceColumn, withoutFenceStarts } from './div-ends.ts';
 import { isAlignPayload } from './format-ops.ts';
@@ -145,7 +146,7 @@ import {
   NOT_CODE,
   theirChange,
 } from './code-edit.ts';
-import { widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -6225,21 +6226,27 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const write = () =>
-    edits.some((edit) => offFenceColumn(text, edit))
-      ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
-      : editsWidening(text, edits, ctx, true);
+  const writeOf = (on: string, asked: readonly TextChange[], made: EditContext) =>
+    asked.some((edit) => offFenceColumn(on, edit))
+      ? withoutFenceStarts(() => editsWidening(on, asked, made, true))
+      : editsWidening(on, asked, made, true);
+  // The ids the write draws, for the same insertion at another place to draw again (#2448).
+  const recorded = recordIds(ctx);
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
-      written = write();
+      written = writeOf(text, edits, recorded.ctx);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
       if (bare) return bare;
       throw error;
     }
-    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    return (
+      leadWrittenAsNothing(text, edits, ctx, written) ??
+      keptOut(text, edits, ctx, written, writeOf, () => recorded.replay()) ??
+      written
+    );
   });
 }
 
