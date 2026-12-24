@@ -560,7 +560,7 @@ The window, on the desktop:
   Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
   list of that kind, or turn the selected items into another kind, with Track Changes on and off,
   as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
-  run. A conversion the block commands can't make (in a table cell, in Plain while tracking) is
+  run. A conversion the block commands can't make (in a table cell; in Plain every command of the palette but Edit is grayed, §5.3) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
@@ -1170,7 +1170,15 @@ the view any of them shows (a look saved there as Simple opens in Redlines' simp
 menu also previews the original (every change rejected) and one person's changes alone (everyone
 else's rejected). The previews are read-only. Plain can be edited while Track Changes is off; while it
 is on, or locked on, typing in Plain asks first, because Redlines can't mark a change there: a sheet
-offers to make the edit without tracking, as Word does (§5.4).
+offers to make the edit without tracking, as Word does (§5.4). Plain is text only (#2356): typing
+there is plain text (no list, heading or pair is completed as it is typed), and no command runs
+there but Find and Replace, the outline, the toolbar and Review Changes, which goes to Redlines
+first. Every other one is grayed, tracked or not, in the menus, the palette and at its key, with
+one reason, "Plain is the file's own text. Switch to Clean or Redlines for this.": the Format,
+Paragraph, Insert and Table menus, the picture commands, comments, highlights, Ask, Accept and
+Reject, and Accept All Changes and Stop Tracking. The registry asks it first, for every command,
+so that a command added later is closed there too. A review bar left open from Redlines closes
+when Plain is shown.
 
 ### 5.4 Track Changes
 
@@ -2467,8 +2475,9 @@ question's default button.
    them Redlines**, checked: the Redlines skill for the agents found (what Preferences › Agents
    installs, for Claude and Codex), so that they keep changes and comments when they edit a Markdown
    file outside Redlines. Its line says where it is written (`~/.claude/skills`,
-   `~/.agents/skills`, for the agents found), and, where Claude is found, Preferences' note that
-   Claude Code lists the skill twice beside its plugin. It is installed as Continue is pressed, and
+   `~/.agents/skills`, for the agents found) and that an older copy is kept beside it; the note on
+   Claude Code's plugin is left to Preferences › Agents. Where no agent found takes the skill (only
+   OpenClaw, say), the row isn't shown and nothing is installed. It is installed as Continue is pressed, and
    the next screen says so only when it failed, for which agent if for one and not the other, with
    "Preferences › Agents can try it again". Until the agents are found the keys are on the line
    that says they are looked for (a status, which VoiceOver reads as it changes) and Continue waits;
@@ -2489,9 +2498,10 @@ question's default button.
    way. What each install said stays in view until Continue. Each install is the app's own command:
    the onboarding writes nothing itself. Esc goes on and installs nothing.
 4. **Try it in a real document.** No count, and the line "A short document is ready, with changes
-   and a comment in it, and a few cards show you around. It stays in Help › Welcome to Redlines.",
-   which is the way back to it after any ending. A small picture of it shows its first lines with
-   their changes. **Try It** ends the first run and the tour follows;
+   and a comment in it. Four small things to try, about a minute. It stays in Help › Welcome to
+   Redlines." The four things are the tour's cards, and Help › Welcome to Redlines is the way back
+   to the document after any ending. A small picture of it shows its first lines with their
+   changes. **Try It** ends the first run and the tour follows;
    **New Empty Document**, at the left in Skip Setup's place, ends it with no tour, and so does Esc.
 
 **Welcome to Redlines** (#2351) is the app's own document to try it in (`welcome-document.md`,
@@ -2507,18 +2517,37 @@ person's. A file the app is given never takes its window's place. **Help › Wel
 in every build, opens it in the window it is chosen in when that window holds nothing, and
 otherwise in a window of its own, of which there is only ever one (`open_welcome_document`).
 
-**The tour,** in the document window, which comes forward. It opens Welcome to Redlines in the
-first window, if nothing else is open in it, and shows five cards, one at a time
-with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
-look for in bold: the Redlines pen (Track Changes); the views button (**Clean**, **Redlines**,
-**Plain**); the command palette (**⇧⌘P**: it has no button, so its card stands in the middle of the
-window, where the palette opens, with no arrow); the sidebar's button (#1873), which the card opens
-at Files and shows Chat a moment later, the card standing beside the sidebar with its arrow on the
-two tabs; and the report button at the sidebar's foot, the card above it: what a report sends (the
-build, the system, what went wrong), and that the document's text goes in only if the person
-chooses to add it (the lines around a refusal, #1562). After the
-report button's card the sidebar is put back as it was, closed if it was closed. The last card
-says **Done**.
+**The tour,** in the document window, which comes forward (#2351). It opens Welcome to Redlines
+in the first window if nothing else is open in it. Where that window holds the person's text, the
+document opens in a window of its own and the tour runs there (the page's storage tells that
+window, `redlines.tour-pending`), never over the person's text. It shows four cards, one at a time, each
+counting its place ("1 of 4"), the words to look for in bold. The first three each ask for one
+thing, point at where it is done, and wait for it: when it is done the card says so a moment and
+the next comes by itself. **Next** goes on at any time and is never disabled; **Skip Tour** and Esc,
+wherever the keyboard is, end the tour (but not while an input method composes). While a card
+waits the keyboard stays in the document, so that the person can type and use the keys of the
+views and the review; the card's foot names its keys, "⌥⌘↩ Next · Esc Skip Tour", and ⌥⌘Return
+presses Next from anywhere (⌥Return is the editor's: a new block, a line break in a table cell).
+Each card is read as it comes, through a polite live region (its title, its place, its words and
+its keys), and what is done of a step is a status that is read as it changes.
+
+1. **Make a change**, at the Redlines pen: "Track Changes is on. Type a few words anywhere in the
+   document." Once a change of the person's own appears, the card adds "✓ **That's your change**,
+   in your color, signed" with their name.
+2. **Switch views**, at the views button: try **Clean**, the text as it will read, and **Plain**,
+   the Markdown itself, then come back to **Redlines**. A tick for each view as it is seen, which
+   says "seen" to a screen reader; Redlines' only after the other two, and the simple look counts
+   as Redlines.
+3. **Accept or reject**, at Bo's change in the document, every part of it ringed: "Bo suggested a
+   change here. Hover over it and choose **Accept** or **Reject**, or press **⌥⌘]** and then
+   **A**" (the key Review › Next Change has now, or no keys where the person took it away). The
+   card stands under the paragraph that holds the change, so that it covers none of it, and under
+   the hover card the change opens. Once it is decided, either way, the card says so, and, with
+   the change gone, stands in the middle of the window.
+4. **You're all set**, in the middle of the window, with no arrow: mention **@Claude** in a comment
+   (⌥⌘M) and it answers in the thread; **⇧⌘P** finds any command; the document stays in **Help ›
+   Welcome to Redlines**. Its one button, **Done**, has the keyboard. Review Changes, if a step
+   opened it, is closed as this card shows.
 
 **Skip and resume.** Esc on a question goes on to the next and saves nothing of it; **Skip Setup**,
 a button at the left of the row, ends the setup from any screen, and the tour with it (the setup's

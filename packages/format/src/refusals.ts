@@ -77,12 +77,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/image-crop.ts',
-    'CROP_RAW',
-    'disable',
-    "Crop… is disabled in Raw, with this reason as the menu item's hint (#624)",
-  ],
-  [
-    'packages/editor/src/image-crop.ts',
     'CROP_MOVED',
     'info',
     'the cropped copy is written, and the image it was made from is gone from the text meanwhile: there is nothing to point, and the notice says so (#624)',
@@ -293,12 +287,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'tracked ? "These changes overlap, so they can\'t be tracked t',
     'widen',
     'inventory #71',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
-    'RAW_FORMAT',
-    'disable',
-    'format and block commands are grayed in Plain while edits are tracked (R6a)',
   ],
   [
     'plugins/formatting/src/index.ts',
@@ -1312,9 +1300,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/ask/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Ask is grayed in Plain, with this as its hint (#1601)',
+    'Ask is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/ask/index.ts',
@@ -1330,9 +1318,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Edit Image Alt Text is grayed in Plain, with this as its hint (#1601)',
+    'Edit Image Alt Text is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
@@ -1399,12 +1387,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
-    'RAW_READ_ONLY',
-    'disable',
-    'a format or block command in Plain is grayed with its reason (R6a); this is what its key says if it runs past that',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
     'TAGS_NOT_A_PAIR',
     'widen',
     'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
@@ -1468,18 +1450,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'IN_FRONT_MATTER_HINT',
     'disable',
     'Highlight is grayed in front matter, format §3.8 (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'IN_RAW_HINT',
-    'disable',
-    'Highlight is grayed in Plain, where its markers are text (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'REFUSED_IN_RAW',
-    'disable',
-    'a comment is a mark, so it is never made untracked: Add Comment is grayed in Plain with its reason (R6a)',
   ],
   [
     'plugins/review/src/highlight.ts',
