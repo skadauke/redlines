@@ -2902,8 +2902,13 @@ its opener between the bullet and the new box, where a reader with GFM's task li
 checkbox. Pasted at the start of an item after another, they are new items at the end of the
 previous one, the item left as it is (`- one<!--ins k3x9--><!--split m2bd-->`⏎`- [ ] pqa`…). In a
 list's first item the change would start at the list's start, and be the list's replacement: it is
-written so only where no pending mark or comment of another person's is in the list, and else as
-an insertion after the bullet, which keeps their mark (its box is then drawn as text, #2545). GFM reads the box and the text on the next line as the item's, and no reader
+written so only where no pending mark or comment is in the list, another person's or the author's
+own (rejecting the paste would take her earlier words with it), and else as an insertion after the
+bullet, which keeps every mark (its box is then drawn as text, #2545). The items go in at the
+previous item's end only after a line of its paragraph's text; after a fence, code, a table, a
+quote or a nested list, as an insertion after the bullet. Tasks that hold code, pasted into an item
+that is no task in a list that holds a task, are typed as text, where the code block is refused as
+before (#2545). GFM reads the box and the text on the next line as the item's, and no reader
 shows that line break: the suites' oracle reads it as the space of `- [ ] Three` (§12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else

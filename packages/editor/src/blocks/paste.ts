@@ -40,7 +40,7 @@ import {
   textEnd,
   textStart,
 } from './edits.ts';
-import { authorFacet, parsedField } from '../tracked/field.ts';
+import { parsedField } from '../tracked/field.ts';
 import { trackingField } from '../tracked/typing.ts';
 import { EMPTY_ITEM } from './empty-item.ts';
 import { openBlock } from './open.ts';
@@ -672,24 +672,43 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     !!above &&
     above.to > prevItem.from &&
     above.from <= prevItem.to &&
-    !/^[ \t>]*$/.test(above.text);
+    !/^[ \t>]*$/.test(above.text) &&
+    // Only after a line of the previous item's paragraph: after a fence, code, a table, a quote or
+    // a nested list the new items would read otherwise (the review of #2522, round 2).
+    prevItem.lastChild?.name === 'Paragraph' &&
+    doc.lineAt(prevItem.lastChild.to).number === above.number;
   // A list's first item: the change starts at the list's start, and is the list's replacement,
-  // made only where no pending mark or comment of another person's is in the list.
+  // made only where no pending mark or comment is in the list, the author's own neither (rejecting
+  // the paste would take her earlier words with it, #2186's kind).
   const list = item.node.parent;
-  const me = state.facet(authorFacet)?.handle;
   const listClear =
     !prevItem &&
     !!list &&
     !state
       .field(parsedField, false)
-      ?.marks.some(
-        (mark) =>
-          (mark.kind === 'cmt' || mark.entry.by !== me) &&
-          mark.segments.some(
-            ({ open, close }) => open.from < list.to && (close?.to ?? open.to) > list.from,
-          ),
+      ?.marks.some((mark) =>
+        mark.segments.some(
+          ({ open, close }) => open.from < list.to && (close?.to ?? open.to) > list.from,
+        ),
       );
   const markerHeld = tightAfterPrev || listClear;
+  // Tasks that hold code (a fence or indented code, past the quote marks of each line), in a list
+  // that holds a task: no tracked write puts them behind the item's marker with the box after it,
+  // so the paste takes the text way, as it did before #2043 there (the review of #2522, round 2;
+  // #2545). In a list with no task it keeps the plan it had.
+  let listTask = false;
+  for (let child = item.node.parent?.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'ListItem' && child.getChild('Task')) listTask = true;
+  }
+  const codeItems =
+    boxFirst &&
+    /\n[ \t]*(?:```|~~~)|\n(?: {4}|\t)/.test(
+      items(0)
+        .map((c) => sep + c)
+        .join('')
+        .replace(/\n(?:[ \t]*>[ \t]?)*/g, '\n'),
+    );
+  const holdsCode = codeItems && listTask;
   const withMarker = (to: number, after = '') => {
     const insert =
       items(0)
@@ -716,6 +735,7 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     if (head < (box?.to ?? markEnd) || head > at || state.sliceDoc(head, at).trim()) return null;
     const spaced = /[ \t]$/.test(state.sliceDoc(line.from, at));
     if (!spaced && state.field(trackingField, false)) return null;
+    if (holdsCode) return null;
     if (boxFirst && markerHeld) return withMarker(at);
     return done(at, (spaced ? '' : ' ') + inPlace() + rest());
   }
@@ -730,16 +750,13 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     const tail = `${sep}${item.indent}${markerAt(pasted.length)}${item.after}${copy}`;
     // At the start of an item after another, the pasted items go in as new items at the end of the
     // previous one, and the item is left as it is: its marker stays out of the change.
+    if (holdsCode) return null;
     if (boxFirst && listClear) return withMarker(start, tail);
-    // Not where a pasted item holds code, which no insertion holds there: the write would widen to
-    // the list, and take in another person's mark in it (#2545).
-    const moved = items(0)
-      .map((c) => sep + c)
-      .join('');
-    // (Read past the quote marks of each line.)
-    const unquoted = moved.replace(/\n(?:[ \t]*>[ \t]?)*/g, '\n');
-    if (boxFirst && tightAfterPrev && !/\n[ \t]*(?:```|~~~)|\n(?: {4}|\t)/.test(unquoted)) {
-      const insert = moved;
+    // (Not for code items, which no insertion holds there: the write would widen to the list.)
+    if (boxFirst && tightAfterPrev && !codeItems) {
+      const insert = items(0)
+        .map((c) => sep + c)
+        .join('');
       return {
         changes: [{ from: prevEnd, insert }],
         selection: EditorSelection.single(prevEnd + insert.length),

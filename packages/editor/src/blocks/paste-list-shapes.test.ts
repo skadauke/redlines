@@ -998,3 +998,117 @@ describe('code items pasted at a middle item’s start beside another person’s
     }
   }
 });
+
+// The review of #2522, round 2. Each row: Track Changes on against off, the newest views alike, the
+// pending marks of the start all in the file, the bytes pinned, LF and CRLF.
+describe('tasks pasted beside the author’s own marks, after other blocks, and tasks with code', () => {
+  const T = '- [ ] pqa⏎- [x] pqb';
+  const C = '- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```';
+  for (const [name, doc, paste, body] of [
+    // A list's first item, her own insertion, deletion or replacement in the list: the plan the
+    // Epic had, never the list's replacement, which would take her earlier words in. (Here and
+    // after other blocks the Epic's plan puts the opener before the box: #2545.)
+    [
+      'her insertion',
+      '- ‸one⏎- <ins>three</ins>',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- <ins>three</ins>',
+    ],
+    [
+      'her insertion, an empty first item',
+      '- ‸⏎- <ins>three</ins>',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- <ins>three</ins>',
+    ],
+    [
+      'her deletion',
+      '- ‸one⏎- t<del x>hree',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- t<del x>hree',
+    ],
+    [
+      'her replacement',
+      '- ‸one⏎- t<sub x>y</sub>hree',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- t<sub x>y</sub>hree',
+    ],
+    // After a previous item that ends in other than a paragraph's text: the Epic's plan.
+    [
+      'after a fence',
+      '- one⏎  ```⏎  code⏎  ```⏎- ‸two',
+      T,
+      '- one⏎  ```⏎  code⏎  ```⏎- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸two',
+    ],
+    [
+      'after indented code',
+      '- one⏎⏎      code⏎⏎- ‸two',
+      T,
+      '- one⏎⏎      code⏎⏎- <ins>⏎  [ ] pqa<split>⏎⏎- [x] pqb</ins><split>⏎⏎- ‸two',
+    ],
+    [
+      'after a quote',
+      '- one⏎  > q⏎- ‸two',
+      T,
+      '- one⏎  > q⏎- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸two',
+    ],
+    [
+      'after a nested list',
+      '- one⏎  - n⏎- ‸two',
+      T,
+      '- one⏎  - n⏎- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸two',
+    ],
+    // After a paragraph's text, a hard break in it too: at the previous item's end.
+    [
+      'after a hard break',
+      '- one\\⏎  two⏎- ‸three',
+      T,
+      '- one\\⏎  two<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- three',
+    ],
+    // A numbered item's start: the pasted items numbered on, the target keeps its number (reads
+    // alike: only the first number counts).
+    [
+      'a numbered item',
+      '1. one⏎2. ‸two⏎3. three',
+      T,
+      '1. one<ins><split>⏎2. [ ] pqa<split>⏎3. [x] pqb‸</ins>⏎2. two⏎3. three',
+    ],
+    // Tasks with code in a list that holds a task: the text way, refused as at the Epic (#2545).
+    ['tasks with code in a task list', '- [ ] one⏎- ‸two', C, 'REFUSED'],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`${name}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const run = (tc: boolean) =>
+          runScript({
+            name,
+            doc: start,
+            keys: [{ paste: text(paste) }],
+            tc,
+            expect:
+              body === 'REFUSED' && tc
+                ? { refusal: "A code block can't be tracked as typed here." }
+                : {},
+          });
+        const on = run(true);
+        if (body === 'REFUSED') {
+          expect(on.refusals).toEqual(["A code block can't be tracked as typed here."]);
+          expect(on.file).toBe(on.start);
+          return;
+        }
+        const off = run(false);
+        expect(on.caret).toBe(body);
+        // (At a numbered item's start the off file numbers the target on, `4. two`, and the newest
+        // view keeps `2. two`: only the first number counts, so they read alike.)
+        if (name === 'a numbered item') {
+          expect(html(newestView(on.file).text)).toBe(html(newestView(off.file).text));
+        } else {
+          expect(notation(newestView(on.file).text)).toBe(notation(newestView(off.file).text));
+        }
+        const kept = parse(on.start).marks.map((mark) => `${mark.id}:${mark.kind}`);
+        const now = parse(on.file).marks.map((mark) => `${mark.id}:${mark.kind}`);
+        expect(now).toEqual(expect.arrayContaining(kept));
+        checkInvariants(on);
+      });
+    }
+  }
+});
