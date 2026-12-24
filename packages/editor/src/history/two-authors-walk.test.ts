@@ -100,7 +100,16 @@ function tookOthers(before: string, after: string, person: string): string | nul
     if (mark.entry.by === person || mark.kind === 'cmt') continue;
     const entry = JSON.stringify(was.ledger.marks[mark.id]);
     if (!now.marks.some((m) => m.id === mark.id)) {
-      if (was.ledger.marks[mark.id]?.note !== undefined) return `${mark.id}, with its note, gone`;
+      // A part joined to the part before it, its entry whole there (the review of #2541, round 2),
+      // took nothing.
+      const joined = now.marks.some(
+        (m) =>
+          m.id !== mark.id &&
+          JSON.stringify(now.ledger.marks[m.id]) === entry &&
+          was.marks.some((w) => w.id === m.id),
+      );
+      if (was.ledger.marks[mark.id]?.note !== undefined && !joined)
+        return `${mark.id}, with its note, gone`;
     } else if (now.ledger.marks[mark.id] && JSON.stringify(now.ledger.marks[mark.id]) !== entry) {
       return `${mark.id}'s entry changed`;
     }

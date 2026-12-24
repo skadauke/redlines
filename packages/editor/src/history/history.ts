@@ -880,6 +880,18 @@ function bodyEdits(changes: ChangeSet, text: string): TextChange[] {
   const ledgerAt = parse(text).ledgerRange?.from ?? null;
   const edits: TextChange[] = [];
   changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+    // Body text the step wrote at the body's end, which the others' edits have mapped to the
+    // ledger's start (the second part of a substitution after their insertion, the review of
+    // #2541, round 2): it is the body's, at its end, in front of the line breaks before the ledger.
+    if (ledgerAt !== null && from === ledgerAt && to === ledgerAt) {
+      const insert = inserted.toString();
+      if (insert && !insert.includes('<!-- redlines')) {
+        let end = ledgerAt;
+        while (end > 0 && /[\r\n]/.test(text[end - 1]!)) end--;
+        edits.push({ from: end, to: end, insert });
+      }
+      return;
+    }
     if (ledgerAt !== null && from >= ledgerAt) return;
     edits.push({
       from,
@@ -1061,11 +1073,11 @@ function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
   }
   // A line break and container prefix put back after an opener (its carrier, format §3.3) goes
   // after the opener that starts a line of text again, wherever their edits have moved it.
-  const carriers: string[] = [];
+  const carriers: TextChange[] = [];
   for (let i = text.length - 1; i >= 0; i--) {
     const edit = text[i]!;
     if (edit.from === edit.to && /^(?:\r?\n[> \t]*)+$/.test(edit.insert)) {
-      carriers.push(edit.insert);
+      carriers.push(edit);
       text.splice(i, 1);
     } else if (edit.from === edit.to && !edit.insert) text.splice(i, 1);
   }
@@ -1076,11 +1088,59 @@ function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
     const put = parse(after)
       .warnings.filter((w) => w.code === 'line-start-marker' && w.range && !was.has(w.code + w.id))
       .slice(0, carriers.length)
-      .map((w, i) => ({ from: w.range!.to, to: w.range!.to, insert: carriers[i]! }));
-    changes = changes.compose(ChangeSet.of(put, after.length));
+      .map((w, i) => ({ from: w.range!.to, to: w.range!.to, insert: carriers[i]!.insert }));
+    // A line break no opener claims is the step's own, deleted (a Backspace that joined two
+    // paragraphs): it goes back where the step deleted it (the review of #2541, round 2: else the
+    // Undo wrote nothing, and the break never came back).
+    const own = carriers
+      .slice(put.length)
+      .map((edit) => {
+        const at = changes.mapPos(edit.from, 1);
+        return { from: at, to: at, insert: edit.insert };
+      })
+      .toSorted((a, b) => a.from - b.from);
+    const placed = ChangeSet.of(put, after.length);
+    const rest = own.map((edit) => {
+      const at = placed.mapPos(edit.from, 1);
+      return { ...edit, from: at, to: at };
+    });
+    changes = changes.compose(placed);
     after = applyChanges(after, put);
+    if (rest.length) {
+      changes = changes.compose(ChangeSet.of(rest, after.length));
+      after = applyChanges(after, rest);
+    }
   }
   const notes: Record<string, LedgerNote> = {};
+  ({ changes, after } = joinParted(before, after, changes, notes));
+  const sync = ledgerSync(after, notes);
+  changes = changes.compose(ChangeSet.of(sync, after.length));
+  after = applyChanges(after, sync);
+  try {
+    const result = parse(after);
+    const ledgers = (t: string) => t.match(/^<!-- redlines/gm)?.length ?? 0;
+    if (result.warnings.length > before.warnings.length) return null;
+    if (ledgers(after) > Math.max(1, ledgers(doc))) return null;
+  } catch {
+    return null;
+  }
+  return changes;
+}
+
+/**
+ * `changes` (from the text `before` was read from, to `after`) with each part of a mark of one
+ * entry that now follows the part before it, with nothing between, joined to it, where the two were
+ * not side by side before (the review of #2541: else another person's one suggestion stays two to
+ * decide). The parts' entries go in `notes`.
+ */
+function joinParted(
+  before: ReturnType<typeof parse>,
+  after: string,
+  changes: ChangeSet,
+  notes: Record<string, LedgerNote>,
+  /** Only the marks of this person, and the marks whose ids are given, where given. */
+  only?: { person: string | null; ids: ReadonlySet<string> },
+): { changes: ChangeSet; after: string } {
   // A part of a mark that now follows the part before it, with nothing between, joins it.
   for (let joined = true; joined;) {
     joined = false;
@@ -1088,6 +1148,7 @@ function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
     for (const mark of parsed.marks) {
       const [seg] = mark.segments;
       if (mark.segments.length !== 1 || !seg?.close || mark.kind !== 'ins') continue;
+      if (only && mark.entry.by !== only.person && !only.ids.has(mark.id)) continue;
       const prev = parsed.marks.find(
         (other) =>
           other !== mark &&
@@ -1113,18 +1174,43 @@ function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
       break;
     }
   }
-  const sync = ledgerSync(after, notes);
-  changes = changes.compose(ChangeSet.of(sync, after.length));
-  after = applyChanges(after, sync);
+  return { changes, after };
+}
+
+/**
+ * `changes`, the Undo or Redo of `event` written on `state`, with the parts of an insertion it
+ * leaves side by side joined (`joinParted`): the person's own, or a piece the step wrote (its letter
+ * parted another person's insertion, and their letter beside it has gone since; the review of
+ * #2541, round 2). Two of another person's suggestions can stand side by side: those it leaves.
+ */
+function joinedAfter(event: HistEvent, state: EditorState, changes: ChangeSet): ChangeSet {
+  const person = event.meta.person;
+  const before = state.field(parsedField, false);
+  if (!before || !before.marks.some((mark) => mark.kind === 'ins')) return changes;
+  const notes: Record<string, LedgerNote> = {};
+  let after = changes.apply(state.doc).toString();
+  let joined = changes;
   try {
-    const result = parse(after);
-    const ledgers = (t: string) => t.match(/^<!-- redlines/gm)?.length ?? 0;
-    if (result.warnings.length > before.warnings.length) return null;
-    if (ledgers(after) > Math.max(1, ledgers(doc))) return null;
+    // (the pieces the step wrote: its way back deletes their openers)
+    const ids = new Set<string>();
+    const doc = state.doc.toString();
+    event.changes?.iterChanges((from, to) => {
+      for (const found of doc.slice(from, to).matchAll(/<!--ins ([a-z0-9]{4})-->/g))
+        ids.add(found[1]!);
+    });
+    ({ changes: joined, after } = joinParted(before, after, changes, notes, { person, ids }));
+    // A part its text joined to the part before it (the plain way back of a letter typed between
+    // them) leaves no entry behind in the ledger.
+    const now = new Set(parse(after).marks.map((mark) => mark.id));
+    for (const mark of before.marks) {
+      if (!now.has(mark.id) && mark.kind === 'ins') notes[mark.id] ??= { entry: mark.entry };
+    }
   } catch {
-    return null;
+    return changes;
   }
-  return changes;
+  if (Object.keys(notes).length === 0) return changes;
+  const sync = ledgerSync(after, notes);
+  return sync.length ? joined.compose(ChangeSet.of(sync, after.length)) : joined;
 }
 
 /** `selection` with its points no further than `length`: the last resort, after mapping. */
@@ -1738,7 +1824,9 @@ class HistoryState {
         };
       };
       // As recorded, or made again with its ledger from its notes (`plainWay`).
-      const changes = personal ? event.changes : (back ?? plainWay(event, state));
+      const changes = personal
+        ? event.changes
+        : joinedAfter(event, state, back ?? plainWay(event, state));
       const meta = personal ? noted(personal) : noted(changes);
       // A step made again (its ledger from its notes) writes other bytes than it recorded: the
       // steps below are mapped over that difference, as below for a personal one (#2461).
