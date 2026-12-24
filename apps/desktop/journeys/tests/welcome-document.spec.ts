@@ -32,11 +32,13 @@ test.describe('Welcome to Redlines @views', () => {
     start,
   }) => {
     const j = await start({ wordCount: false });
+    const before = await j.text();
     const opened = j.page.context().waitForEvent('page');
     expect(await j.menu('Welcome to Redlines')).toBe(true);
     const other = await opened;
     expect(new URL(other.url()).search).toBe('?welcome-document');
-    // This window keeps its own document.
-    expect(await j.text()).not.toMatch(/^# Welcome to Redlines\n/);
+    // This window keeps its own document, the page's sample.
+    expect(await j.text()).toBe(before);
+    await expect(j.page.locator('.rl-title')).not.toHaveText('Welcome to Redlines');
   });
 });
