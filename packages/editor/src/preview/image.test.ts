@@ -114,8 +114,9 @@ describe('a picture’s move handle (#1883)', () => {
   it('is drawn as every handle is: a 24 px reach, the theme’s tokens, no shadow, and no press while hidden (#1893)', () => {
     const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
     expect(rule('.rl-image-move')).toMatchObject({
-      width: '24px',
-      height: '24px',
+      // 24 px at 100%, following the text size within limits (#2357).
+      width: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
+      height: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
       opacity: '0',
       pointerEvents: 'none',
     });
@@ -399,6 +400,8 @@ describe('images', () => {
       '- [ ] ![A cat](cat.png)\n',
       '> - ![A cat](cat.png)\n',
       '- Words\\\n  ![A cat](cat.png)\n',
+      'Before\n\n> [!NOTE]\n> ![A cat](cat.png)\n',
+      'Before\n\n> Words\\\n> ![A cat](cat.png)\n',
       `Before\n\n- ![A cat](cat.png)<!--del k3x9 wicks-->\n${ledger(['k3x9'])}`,
     ]) {
       expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(true);

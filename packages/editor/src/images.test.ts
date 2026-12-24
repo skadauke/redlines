@@ -595,13 +595,14 @@ describe('an image written while Track Changes is on', () => {
 });
 
 describe('where the editor takes no image', () => {
-  it('refuses in Plain while Track Changes is on, with the reason, and pastes nothing', () => {
+  it('takes none in Plain while Track Changes is on where nothing asks, and pastes nothing', () => {
     const { editor, given, notices } = load('One two\n', { view: 'raw', tracking: true });
     editor.view.dispatch({ selection: { anchor: 3 } });
     const event = pasteFiles(editor, [png()]);
     // The image is not pasted into the page by the browser either.
     expect(event.defaultPrevented).toBe(true);
     expect(given).toEqual([]);
+    // Plain is read-only there, and says so once, as for a paste of text.
     expect(notices).toEqual([RAW_READ_ONLY]);
     expect(editor.getDoc()).toBe('One two\n');
   });
