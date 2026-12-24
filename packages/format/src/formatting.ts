@@ -64,6 +64,7 @@ import {
   planBlock,
 } from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
+import { maxOf, minOf } from './many.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds, theirsKeptOut, widenedAtOnce } from './edits-widen.ts';
 import { besideGrid } from './grid-beside.ts';
@@ -2622,10 +2623,10 @@ function holdsBesideTheirs(text: string, changes: readonly TextChange[], me: str
   const standing = new Set(read.marks.map((mark) => mark.id));
   if (!before.marks.every((mark) => standing.has(mark.id))) return false;
   if (readsOtherMicromark(text, [...changes])) return false;
-  const from = Math.min(...body.map((change) => change.from));
+  const from = minOf(body.map((change) => change.from));
   let shift = 0;
   for (const change of body) shift += change.insert.length - (change.to - change.from);
-  const to = Math.max(...body.map((change) => change.to)) + shift;
+  const to = maxOf(body.map((change) => change.to)) + shift;
   if (ordersReadNear(after, from, to) !== 'alike') return false;
   // The marks of the stretch decided in every order give one text: read on the stretch alone, with
   // the ledger after it, so that the cost is the paragraph's, not the file's.
@@ -2691,8 +2692,8 @@ function keptOutOfFormat(
   const read = parse(text);
   const end = read.ledgerRange?.from ?? text.length;
   const body = done.changes.filter((change) => change.from < end);
-  const from = Math.min(...body.map((change) => change.from));
-  const to = Math.max(...body.map((change) => change.to));
+  const from = minOf(body.map((change) => change.from));
+  const to = maxOf(body.map((change) => change.to));
   const held = read.marks
     .filter((mark) =>
       mark.segments.some(({ open, close }) => open.from < to && (close?.to ?? open.to) > from),
