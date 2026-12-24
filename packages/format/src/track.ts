@@ -190,6 +190,7 @@ import type {
   TextChange,
 } from './types.ts';
 import { crossesIntoBlockAbove } from './fine-crossing.ts';
+import { writtenNear } from './read-near.ts';
 
 /** Pending text that can hold other text: an insertion or a substitution, in one segment. */
 interface Container {
@@ -6615,7 +6616,8 @@ function editsWideningAll(
   const grid = gridEdits(text, edits);
   if (!grid) {
     if (widening && edits.length === 1 && itemsBelowMarkedList(text, edits[0]!)) {
-      return itemsBelowMarked(text, edits[0]!, ctx);
+      // Worked out on the text near the list (#2320's review).
+      return writtenNear(text, edits[0]!, (near, edit) => itemsBelowMarked(near, edit, ctx))!;
     }
     return editsWideningIn(text, edits, ctx, widening);
   }
@@ -6668,7 +6670,8 @@ function takesOthers(text: string, changes: readonly TextChange[], author: strin
  * no reader shows). Undefined unless that write takes in or moves no other person's change, the file
  * reads as its newest view, that view reads as the edit asked for, and every order of deciding the
  * marks around it reads alike (#2320, #2329). Where the blocks end in a line break, the same without
- * it is tried too.
+ * it is tried too, and last the blocks without it where they are put, as the fine write writes them
+ * (#2320's review).
  */
 function insertedAfterBlockAbove(
   text: string,
@@ -6677,33 +6680,42 @@ function insertedAfterBlockAbove(
   again: () => EditContext,
 ): TrackedEdits | undefined {
   const start = lineStart(text, edit.from);
+  const trimmed = edit.insert.replace(/\r?\n$/, '');
+  const tries: TextChange[] = [];
   // The line above, past blank lines (quote markers aside), with text: the block's last line.
   let line = start;
-  for (;;) {
-    if (line === 0) return undefined;
+  while (line > 0) {
     line = lineStart(text, line - 1);
     const here = text.slice(line, lineEnd(text, line));
-    if (!/^[ \t>]*\r?$/.test(here)) break;
+    if (/^[ \t>]*\r?$/.test(here)) continue;
+    const end = lineEnd(text, line) - (text[lineEnd(text, line) - 1] === '\r' ? 1 : 0);
+    const gap = text.slice(end, edit.from);
+    if (end !== start) {
+      tries.push({ from: end, to: end, insert: gap + edit.insert });
+      if (trimmed !== edit.insert) tries.push({ from: end, to: end, insert: gap + trimmed });
+    }
+    break;
   }
-  const end = lineEnd(text, line) - (text[lineEnd(text, line) - 1] === '\r' ? 1 : 0);
-  if (end === start) return undefined;
-  const gap = text.slice(end, edit.from);
+  // The blocks without their last line break, where they are put: an insertion after a definition
+  // or a table row can't be written (a marker there ends it), and this can (#2320's review).
+  if (trimmed !== edit.insert) tries.push({ ...edit, insert: trimmed });
   const asked = readAlikeTarget(text, edit);
   const theirs = othersOf(text, ctx.author.handle);
-  const inserts = [edit.insert];
-  if (/\r?\n$/.test(edit.insert)) inserts.push(edit.insert.replace(/\r?\n$/, ''));
-  for (const insert of inserts) {
-    if (insert.trim() === '') continue;
+  for (const change of tries) {
+    if (change.insert.trim() === '') continue;
     let done: TrackedEdits;
     try {
-      done = editsWideningIn(text, [{ from: end, to: end, insert: gap + insert }], again(), false);
+      done = editsWideningIn(text, [change], again(), false);
     } catch (error) {
       if (error instanceof EditError) continue;
       throw error;
     }
-    // An insertion: nothing of the body is taken out or replaced (the ledger aside).
+    // An insertion: nothing of the body is taken out or replaced (the ledger aside). Where the
+    // blocks are put, the fine write's own unit may be (the line break after a table row), with no
+    // other person's change in it (`othersOf` below).
     const body = parse(text).ledgerRange?.from ?? text.length;
-    if (done.changes.some((change) => change.from < body && change.from !== change.to)) continue;
+    const put = change.from === edit.from;
+    if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) continue;
     const file = applyChanges(text, done.changes);
     if (othersOf(file, ctx.author.handle) !== theirs) continue;
     if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) continue;
@@ -7150,7 +7162,11 @@ function editsWideningIn(
     ) {
       // Before asking: the blocks as an insertion of their own after the block above, past its
       // last line, with their change outside it (#2320, #2329).
-      const after = between ? insertedAfterBlockAbove(text, edits[0]!, ctx, again) : undefined;
+      const after = between
+        ? writtenNear(text, edits[0]!, (near, edit) =>
+            insertedAfterBlockAbove(near, edit, ctx, again),
+          )
+        : undefined;
       if (after) return after;
       // Asked in words that name why: the fine write's own refusal names something else (a
       // marker in front of a bullet), which isn't what stops the edit here (#2319's last look).
