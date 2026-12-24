@@ -4,6 +4,7 @@ import {
   acceleratorFor,
   appMenuModel,
   drawnCommandsCheck,
+  GOES_TO_MOST,
   type ActionRow,
   type MenuCommands,
   type MenuModel,
@@ -183,6 +184,16 @@ describe('Open Recent', () => {
     expect(() =>
       actionRow(appMenuModel(commands(), registryOf()), 'File', 'Render with Quarto…').action(),
     ).not.toThrow();
+  });
+});
+
+describe('File › Close (#2350)', () => {
+  it('is the system’s Close Window, never turned off, for whichever window is in front', () => {
+    // Preferences and the first run's window have no window buttons: a person who only points closes
+    // them here. The system's item closes the key window, buttons hidden or not, as ⌘W does.
+    const rows = rowsOf(appMenuModel(commands(), registryOf()), 'File');
+    const close = rows.filter((row) => 'item' in row && row.item === 'CloseWindow');
+    expect(close).toEqual([{ item: 'CloseWindow', text: 'Close' }]);
   });
 });
 
@@ -490,6 +501,27 @@ describe('the menu model', () => {
     expect(back.enabled?.(state({ canGoBack: true }))).toBe(true);
     expect(forward.enabled?.(state({ canGoBack: true }))).toBe(false);
     expect(forward.enabled?.(state({ canGoForward: true }))).toBe(true);
+    // Each names the file it goes to, as the title bar does, and is plain with nowhere to go (#2341).
+    expect(back.textFor?.(state())).toBe('Back');
+    expect(forward.textFor?.(state())).toBe('Forward');
+    expect(back.textFor?.(state({ canGoBack: true, backTo: 'Build 25.md' }))).toBe(
+      'Back to “Build 25.md”',
+    );
+    expect(forward.textFor?.(state({ canGoForward: true, forwardTo: 'Long document.md' }))).toBe(
+      'Forward to “Long document.md”',
+    );
+    // A name left over from a step that is gone isn't shown.
+    expect(back.textFor?.(state({ canGoBack: false, backTo: 'Build 25.md' }))).toBe('Back');
+    // A long name loses its middle, and keeps its start and its extension.
+    const long = `${'Quarterly planning notes for the harbor office '.repeat(3)}final.md`;
+    const named = back.textFor?.(state({ canGoBack: true, backTo: long })) ?? '';
+    expect(named).toMatch(/^Back to “Quarterly planning .*….*final\.md”$/);
+    expect(Array.from(named).length).toBe('Back to “”'.length + GOES_TO_MOST);
+    // An emoji is never cut in two.
+    const emoji = `${'🌊'.repeat(60)}.md`;
+    const cut = back.textFor?.(state({ canGoBack: true, backTo: emoji })) ?? '';
+    expect(Array.from(cut).length).toBe(Array.from('Back to “”').length + GOES_TO_MOST);
+    expect(cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 
     // One name for the sidebar, which holds the files and the chat (#1892).
     const sidebar = actionRow(model, 'View', 'Show Sidebar');

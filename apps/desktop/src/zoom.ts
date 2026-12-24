@@ -9,6 +9,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { stepSize, ZOOM_LADDER } from './text-size.ts';
 
+// The level a page starts at, apart, for the windows that call none of the app's zoom commands.
+import { applyZoom } from './zoom-level.ts';
+export { applyZoom, initialZoom } from './zoom-level.ts';
+
 /** The event the app sends a window with the level, just before it sets the window's zoom. */
 export const ZOOM_EVENT = 'zoom';
 
@@ -18,23 +22,12 @@ export const REPORT_WAIT_MS = 3000;
 /** How long after the event the page waits for the `resize` before it sets `--rl-zoom` anyway. */
 export const RESIZE_WAIT_MS = 500;
 
-/** The level the app's initialization script handed this page (`window.__REDLINES_ZOOM__`), if a rung. */
-export function initialZoom(): number | null {
-  const level = (window as unknown as { __REDLINES_ZOOM__?: unknown }).__REDLINES_ZOOM__;
-  return typeof level === 'number' && ZOOM_LADDER.includes(level) ? level : null;
-}
-
 /**
  * The level a change of the window zoom comes to: `by` steps of the window zoom's own ladder (it
  * stops at 200%, where the text size goes on), or `to` a level, as Actual Size does.
  */
 export function nextZoom(from: number, change: { by: number } | { to: number }): number {
   return 'to' in change ? change.to : stepSize(from, change.by, ZOOM_LADDER);
-}
-
-/** Sets `--rl-zoom` on `root`. */
-export function applyZoom(root: HTMLElement, level: number): void {
-  root.style.setProperty('--rl-zoom', String(level));
 }
 
 /** What the page and the app say to each other. */

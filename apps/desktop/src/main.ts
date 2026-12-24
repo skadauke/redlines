@@ -51,7 +51,7 @@ import {
 import { EditError, newestView } from '@redlines/format';
 import { createEmoji } from '@redlines/emoji';
 import { createFormatting } from '@redlines/formatting';
-import { type AppCommand, createToolbar, pageClipboard } from '@redlines/toolbar';
+import { type AppCommand, createToolbar, MENU_ORDER, pageClipboard } from '@redlines/toolbar';
 import { createTables } from '@redlines/tables';
 import type { AgentInfo, AgentScope } from '@redlines/plugin-api';
 import { createReview, manifest as reviewManifest } from '@redlines/review';
@@ -92,6 +92,7 @@ import { documentKind, markdownDialect } from './file-names.ts';
 import { findWorks, prepareWork } from './citation-insert.ts';
 import { createCitationSheet } from './ui/citation-sheet.ts';
 import {
+  basename,
   createHost,
   dirname,
   NOT_A_DOCUMENT,
@@ -121,6 +122,7 @@ import {
   createNativeMenu,
   installPlusKeys,
   installShortcuts,
+  installTextSystemKeys,
   type NativeMenu,
 } from './native-menu.ts';
 import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
@@ -185,7 +187,7 @@ import { noteCommands, showBugMenu } from './dev-log-menu.ts';
 import { eventContext, logNotices } from './dev-log-notices.ts';
 import { linkedNotice } from './linked-notices.ts';
 import { runTour } from './onboarding.ts';
-import { requestWelcome, watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
+import { watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
 import sampleDocument from './sample.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
@@ -2311,6 +2313,7 @@ function toolbarCommands(): AppCommand[] {
     {
       id: 'app.tracking',
       title: 'Track Changes',
+      menu: 'Review',
       keys: keyFor('Review/Track Changes', '⇧⌘E'),
       synonyms: ['suggest', 'suggesting', 'redline'],
       control: {
@@ -2324,6 +2327,7 @@ function toolbarCommands(): AppCommand[] {
     {
       id: 'app.resolved',
       title: 'Show Resolved Comments',
+      menu: 'Review',
       synonyms: ['done', 'closed'],
       control: {
         kind: 'switch',
@@ -2353,43 +2357,50 @@ function toolbarCommands(): AppCommand[] {
       },
     },
     {
+      // The View menu's names (#2358): the menu word says the rest.
       id: 'app.clean',
-      title: 'Show Clean View',
+      title: 'Clean',
+      menu: 'View',
       keys: keyFor('View/Clean', '⌥⌘1'),
-      synonyms: ['preview', 'read'],
+      synonyms: ['preview', 'read', 'show'],
       run: () => editor.showView('clean'),
     },
     {
       id: 'app.redlines',
-      title: 'Show Redlines View',
+      title: 'Redlines',
+      menu: 'View',
       keys: keyFor('View/Redlines', '⌥⌘2'),
-      synonyms: ['changes', 'markup'],
+      synonyms: ['changes', 'markup', 'show'],
       run: () => editor.showView('redlines'),
     },
     {
       id: 'app.raw',
-      title: 'Show Raw View',
+      title: 'Plain',
+      menu: 'View',
       keys: keyFor('View/Plain', '⌥⌘3'),
-      synonyms: ['markdown', 'source'],
+      synonyms: ['markdown', 'source', 'raw', 'show'],
       run: () => editor.showView('raw'),
     },
     {
       id: 'app.simple',
       title: 'Simple Look',
+      menu: 'View',
       keys: keyFor('View/Simple Look', '⌥⌘4'),
       synonyms: ['plain', 'quiet'],
       run: () => editor.switchLook(),
     },
     {
       id: 'app.preferences',
-      title: 'Open Preferences',
+      title: 'Preferences',
+      menu: 'Redlines',
       keys: keyFor('Redlines/Preferences…', '⌘,'),
-      synonyms: ['settings', 'options'],
+      synonyms: ['settings', 'options', 'open'],
       run: () => commands.openPreferences(),
     },
     {
       id: 'app.updates',
       title: 'Check for Updates',
+      menu: 'Redlines',
       run: () => commands.checkForUpdates(),
       available: () => updateNotifications !== undefined,
     },
@@ -2725,10 +2736,9 @@ if (agentUpdates) {
 let onboarding = false;
 
 /**
- * The first-launch onboarding (#1206, design §5.11a). Its first three screens are the Preferences
- * window's Welcome mode, which holds the app's install commands (this window is granted none of
- * them): it is asked for through the page's storage and opened, and says how it ended. This window
- * then runs the tour.
+ * The first-launch onboarding (#1206, design §5.11a). Its first three screens are a window of their
+ * own (#2350), which holds the app's install commands (this window is granted none of them): it is
+ * opened, and says through the page's storage how it ended. This window then runs the tour.
  */
 async function runOnboarding(): Promise<void> {
   if (onboarding) return;
@@ -2736,8 +2746,7 @@ async function runOnboarding(): Promise<void> {
   try {
     noteStarted(localStorage);
     const ended = new Promise<WelcomeResult>((resolve) => watchWelcomeResult(resolve));
-    requestWelcome();
-    await invoke('open_preferences');
+    await invoke('open_welcome');
     if ((await ended) === 'finished') await runWelcomeTour();
   } catch (error) {
     console.error('Could not run the onboarding', error);
@@ -2751,7 +2760,7 @@ async function runOnboarding(): Promise<void> {
  * button, the palette, the sidebar and the report button.
  */
 async function runWelcomeTour(): Promise<void> {
-  // The Preferences window is in front: the tour is in this one.
+  // The first run's window was in front: the tour is in this one.
   if (isTauri)
     await getCurrentWindow()
       .setFocus()
@@ -3115,7 +3124,11 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
 
 // The menus show the commands registered by now: plugins register theirs above this line.
 if (devLog.enabled) noteCommands(commands, (name) => devLog.noteCommand(name));
-const menuModel = appMenuModel(commands, editor.commands, { browser: !isTauri });
+// The menus list their commands in the palette's order (#2358): one list, the menu bar and the palette.
+const menuModel = appMenuModel(commands, editor.commands, {
+  browser: !isTauri,
+  order: MENU_ORDER,
+});
 shortcutBook.setEntries(shortcutEntries(menuModel, editor.commands.list()));
 // The Shortcuts pane of Preferences lists them, and has no menu bar of its own to read them from.
 publishShortcutEntries(shortcutBook.entries());
@@ -3232,6 +3245,8 @@ function render(): void {
     recent: recentShown,
     canGoBack: fileHistory.canGoBack,
     canGoForward: fileHistory.canGoForward,
+    backTo: fileHistory.backPath && basename(fileHistory.backPath),
+    forwardTo: fileHistory.forwardPath && basename(fileHistory.forwardPath),
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
     disabledReasons: ui.disabledReasons,
@@ -3329,8 +3344,11 @@ if (isTauri) {
   // The zoom rows were disabled until now.
   render();
   // ⌘+ typed as "+" reaches Zoom In through the page: the menu bar's keys have no plus key.
-  if (/Macintosh/.test(navigator.userAgent))
+  if (/Macintosh/.test(navigator.userAgent)) {
     installPlusKeys(menuModel, () => menuState, shortcutBook);
+    // ⌃⌘← and ⌃⌘→ (Back and Forward) are the text system's before the menu bar's (#2341).
+    installTextSystemKeys(menuModel, () => menuState, shortcutBook);
+  }
   // A file the app gives this window, from its command line, the system (`open -a Redlines
   // plan.md`) or a drop on a window, opens in place of the empty document. Should the window have
   // been used by the time it opens, it takes a window of its own. The app gives documents alone.
@@ -3416,7 +3434,7 @@ if (isTauri) {
     }
   }
   // Debug only (the onboarding journey): `?onboarding` runs the tour in the plain page. Its first
-  // three screens are the Preferences page's Welcome mode (`/preferences.html?welcome`).
+  // three screens are the first run's own page (`/welcome.html`, #2350).
   if (import.meta.env.DEV && query.has('onboarding')) void runWelcomeTour();
   // Debug only (apps/desktop/journeys): the Playwright journeys start a document and read the
   // editor through this, in the plain page only. Nothing in a release build or the app has it.

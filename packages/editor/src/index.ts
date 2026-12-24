@@ -25,6 +25,7 @@ import type {
   Author,
   DocumentKind,
   Editor,
+  EditorCommand,
   EditorOptions,
   MarkdownDialect,
   MetPerson,
@@ -65,6 +66,7 @@ export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
 export { dropProjectImage, leaveProjectImage, overProjectImage } from './images.ts';
 import { blockKeys, canOpenAround, openAround } from './blocks/keys.ts';
 import { blankRun, openBlock, openBlocks, takeBackChanges, throughOpen } from './blocks/open.ts';
+import { caretPastContainerSyntax } from './blocks/prefix-caret.ts';
 import { emptyLineTyping } from './blocks/shift-line.ts';
 import { typedSyntax } from './blocks/typed.ts';
 import { lineChanges } from './diff.ts';
@@ -97,6 +99,7 @@ import {
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
 import { guardCoords } from './coords-guard.ts';
+import { drawnScrollAnchor } from './scroll-anchor.ts';
 import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
@@ -128,6 +131,7 @@ import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
   imageOpening,
+  picturesLoadedAhead,
   pictureFinding,
   imageReader,
   imageResolver,
@@ -540,6 +544,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     // Before the blocks' keys, which Return would else replace a selected HTML block with a line.
     htmlBlockKeys,
     openBlocks(),
+    // A caret put in front of a quote's marks or an item's marker rests past them (#2309).
+    caretPastContainerSyntax,
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),
@@ -594,6 +600,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.math ? mathFacet.of(options.math) : [],
     quartoDocuments(),
     imageSelection(),
+    // Pictures loaded before they are drawn, so none comes in blank (#2330).
+    picturesLoadedAhead(),
     // Pictures counted at their height before they are drawn (#1431).
     pictureEstimates(),
     // The space between blocks counted before a block is drawn (#1502).
@@ -763,6 +771,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   // The lines not drawn are counted from a plain line of text, never from one of the document's
   // (#1875), from the first measure on.
   steadyTextSize(view);
+  drawnScrollAnchor(view);
   // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
   guardCoords(view);
   shownLook = lookOf(view.state);
@@ -1287,6 +1296,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       {
         id: 'image.crop',
         title: 'Crop Image',
+        menu: 'image',
+        group: 'edit',
         // ⌘K crops a selected picture; everywhere else it is Link… (#1884).
         shortcut: 'Mod-k',
         keyWhere: (state) => selectedImage(state) !== null,
@@ -1307,11 +1318,20 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   if (openImage) {
     // For a host's Image menu (a host that has one gives `openImage`): the image under the caret or
     // in the selection, its size and its alignment.
-    commands.register(imageSizeCommands(options.onNotice));
+    // The menu bar's Format › Image (#2358), in the palette's Image menu's order.
+    commands.register(
+      imageSizeCommands(options.onNotice).map((command): EditorCommand => ({
+        ...command,
+        menu: 'image',
+        group: command.id.startsWith('image.align.') ? 'align' : 'size',
+      })),
+    );
     commands.register([
       {
         id: 'image.edit',
         title: 'Edit Image in Preview',
+        menu: 'image',
+        group: 'edit',
         disabledReason: (state) =>
           localImageAt(state) === null
             ? 'Select an image in the document to edit it in Preview.'

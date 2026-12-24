@@ -480,6 +480,8 @@ const STYLE = `
   color: inherit;
   font: inherit;
   resize: none;
+  /* It wraps: never a bar across (#2337). */
+  overflow-x: hidden;
 }
 .rl-bubble .rl-note-box textarea:focus { border-color: var(--rl-ink-3); }
 .rl-bubble .rl-note-box-row { display: flex; justify-content: flex-end; gap: 2px; margin: 5px -6px 0 0; }

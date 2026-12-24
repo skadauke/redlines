@@ -158,7 +158,8 @@ export interface EditorCommand {
   /** Only in the registry's list, and only on a command whose key was changed: the key it came with, or "" for none. */
   defaultShortcut?: string;
   /** Where a host with menus shows it. */
-  menu?: 'file' | 'edit' | 'insert' | 'format' | 'paragraph' | 'table' | 'view' | 'review';
+  menu?:
+    'file' | 'edit' | 'insert' | 'format' | 'paragraph' | 'table' | 'image' | 'view' | 'review';
   /** Items with different groups get a separator between them. */
   group?: string;
   /**

@@ -28,7 +28,8 @@ import {
 import { openClawConnections, openClawNode } from '../openclaw-commands.ts';
 import { copyText } from '../copy-text.ts';
 import { reportIconRotation } from '../dock-icon.ts';
-import { guessedFrom, guessedIdentity, type AppIdentity, type Guessed } from '../identity.ts';
+import { guessedIdentity } from '../identity.ts';
+import { devIdentity, devQuickLook } from '../dev-answers.ts';
 import { loadSettings, updateSettings, watchSettings, type Settings } from '../settings.ts';
 import { ignorePinch } from '../text-size.ts';
 import { installContextMenus } from '../ui/context-menu.ts';
@@ -47,10 +48,7 @@ import {
   type RequestedAction,
 } from './pane-request.ts';
 import { markSetting } from './mark-setting.ts';
-import { runWelcome, type InstallResult } from '../onboarding.ts';
-import { noteFinished } from '../onboarding-state.ts';
-import { QUICK_LOOK_IN_SETTINGS, quickLookOn, type QuickLookState } from '../quick-look-state.ts';
-import { reportWelcome, takeWelcomeRequest, watchWelcomeRequests } from '../welcome-request.ts';
+import type { QuickLookState } from '../quick-look-state.ts';
 import { devGuided } from './dev-openclaw.ts';
 import { createSetupRegistry } from './setup-registry.ts';
 import { forgetShortcutsFilter } from './shortcuts-pane.ts';
@@ -74,8 +72,11 @@ import '@redlines/themes/tokens.css';
 import '../zoom.css';
 import './preferences.css';
 import './openclaw-sheet.css';
-import '../ui/welcome-sheet.css';
 import '../ui/title-hints.css';
+import { swallowBackAndForward } from '../text-system-keys.ts';
+
+// ⌃⌘← and ⌃⌘→ do nothing here, without a sound (#2341).
+swallowBackAndForward();
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 /** On Windows the app has no agents yet: the Agents pane and the onboarding say so. */
@@ -109,25 +110,6 @@ const plugins = {
     }
   },
 };
-
-/**
- * In a plain browser, `?identity-from=<source>` answers as the app does on a Mac where the name and
- * handle come from `git` (its name and email), the `account` (its full and short names), the
- * account's name with git's email (`mixed`), or `none` (#1869), with Ada's made-up names, for a
- * look at the line under the setup's fields. The page's own code makes the line from it.
- */
-function devIdentity(): Guessed | null {
-  if (!import.meta.env.DEV || isTauri) return null;
-  const asked = new URLSearchParams(location.search).get('identity-from');
-  const answers: Record<string, AppIdentity> = {
-    git: { name: 'Ada Lovelace', email: 'ada@example.org', source: 'git' },
-    account: { name: 'Ada Lovelace', email: null, login: 'ada', source: 'account' },
-    mixed: { name: 'Ada Lovelace', email: 'ada@example.org', login: 'ada', source: 'account' },
-    none: { name: 'Me', email: null, source: 'none' },
-  };
-  const answer = asked === null ? undefined : answers[asked];
-  return answer ? guessedFrom(answer) : null;
-}
 
 /** Who the app guesses the person is, before Preferences hold a name, and where that came from. */
 const guessed = devIdentity() ?? (await guessedIdentity().catch(() => undefined));
@@ -229,41 +211,6 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
   };
 }
 
-/**
- * In a plain browser, `?quick-look=<state>` draws the Quick Look rows of the onboarding and of
- * Preferences › General as on a Mac where the two extensions are `on`, `off` (turned off in System
- * Settings), `unset` (never chosen) or `unknown` (pluginkit couldn't be asked), where turning them
- * on `fails`, or in a copy that isn't the installed one (`elsewhere`), which the app refuses with
- * the words of quick_look.rs (#1872). Turn On turns them on but in the last two, and the dev page's
- * System Settings opens nowhere.
- */
-function devQuickLook(): {
-  state: () => Promise<QuickLookState>;
-  turnOn: () => Promise<QuickLookState>;
-} | null {
-  if (!import.meta.env.DEV || isTauri) return null;
-  const asked = new URLSearchParams(location.search).get('quick-look');
-  if (asked === null) return null;
-  const election = (['on', 'off', 'unset', 'unknown'] as const).find((e) => e === asked) ?? 'unset';
-  let state: QuickLookState = { preview: election, thumbnails: election };
-  return {
-    state: () => Promise.resolve(state),
-    turnOn: () => {
-      if (asked === 'elsewhere') {
-        // NOT_INSTALLED in quick_look.rs, the words of the app's refusal.
-        return Promise.reject(
-          new Error(
-            'Only the Redlines in Applications turns these on, and this copy runs from somewhere ' +
-              'else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines ' +
-              'Thumbnails in System Settings.',
-          ),
-        );
-      }
-      if (asked !== 'fails' && asked !== 'unknown') state = { preview: 'on', thumbnails: 'on' };
-      return Promise.resolve(state);
-    },
-  };
-}
 const devQuickLookState = devQuickLook();
 
 /**
@@ -661,6 +608,13 @@ window.addEventListener('keydown', (event) => {
     leaveFilter();
     return;
   }
+  // Otherwise Escape closes the window, as ⌘W does, unless a sheet, a menu or a field of a pane
+  // took it first (#2350): the window has no buttons of its own.
+  if (event.key === 'Escape' && isTauri && !document.querySelector('[aria-modal="true"]')) {
+    event.preventDefault();
+    void getCurrentWindow().close();
+    return;
+  }
   // A first letter or digit, from anywhere but a field that takes text (filter-key.ts), and not
   // while the filter is open.
   if (!filter.hidden || !startsFilter(event)) return;
@@ -720,91 +674,3 @@ if (isTauri) {
   await document.fonts.ready;
   await getCurrentWindow().show();
 }
-
-/**
- * The Welcome mode (#1206, design §5.11a): the first three screens of the first-launch onboarding,
- * over this window, asked for by the document window through the page's storage (welcome-request.ts).
- * It is here because this window holds the app's install commands; the document window has none.
- * Its end is left for the document window, which then runs the tour.
- */
-let welcoming = false;
-async function startWelcome(): Promise<void> {
-  if (welcoming) return;
-  welcoming = true;
-  try {
-    const pretend = async (line: string): Promise<InstallResult> => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      return { ok: true, line };
-    };
-    const installs = isTauri
-      ? (await import('../onboarding-tauri.ts')).tauriInstalls
-      : {
-          skills: () => pretend('Installed for Claude and Codex.'),
-          quickLook: async () => {
-            let state: QuickLookState | null;
-            try {
-              state = await (devQuickLookState?.turnOn() ?? Promise.resolve(null));
-            } catch (refusal) {
-              return {
-                ok: false,
-                line: refusal instanceof Error ? refusal.message : String(refusal),
-              };
-            }
-            return state === null || quickLookOn(state)
-              ? pretend('On: press Space on a document in Finder.')
-              : pretend(QUICK_LOOK_IN_SETTINGS);
-          },
-          commandLine: () => pretend('Installed: type redlines in Terminal.'),
-        };
-    const found = async () => {
-      const states = await Promise.all(
-        providers.map(async (provider) => {
-          const state = await (!isTauri && import.meta.env.DEV
-            ? import('./dev-detect.ts').then(({ devDetect }) => devDetect(provider.id))
-            : provider.detect());
-          return { provider, state };
-        }),
-      );
-      return states
-        .filter(({ state }) => state.found)
-        .map(({ provider }) => ({
-          id: provider.id,
-          name: provider.name,
-        }));
-    };
-    const ended = await runWelcome({
-      container: document.body,
-      identity: settings.identity ?? git ?? { name: '', handle: '' },
-      // Where the guess came from, only while it is what the fields show (#1869).
-      ...(!settings.identity && guessed?.from ? { identityFrom: guessed.from } : {}),
-      saveIdentity: (name, handle) => {
-        settings = updateSettings({ identity: { name, handle } });
-      },
-      color: settings.authorColor,
-      saveColor: (color) => {
-        settings = updateSettings({ authorColor: color });
-      },
-      agents: noAgentsHere ? () => Promise.resolve([]) : found,
-      ...(noAgentsHere ? { agentsUnavailable: noAgentsHere } : {}),
-      defaultAgent: settings.defaultAgent,
-      saveDefaultAgent: (id) => {
-        settings = updateSettings({ defaultAgent: id });
-      },
-      quickLook: hasQuickLook || !isTauri,
-      quickLookOn: isTauri
-        ? (await import('../onboarding-tauri.ts')).quickLookAlreadyOn
-        : () => (devQuickLookState?.state() ?? Promise.reject(new Error('none'))).then(quickLookOn),
-      install: installs,
-      restoreFocus: () => {},
-    });
-    // The onboarding is done with its questions, and the document window runs the tour.
-    noteFinished(localStorage);
-    reportWelcome(ended);
-  } finally {
-    welcoming = false;
-  }
-}
-if (takeWelcomeRequest() || (import.meta.env.DEV && location.search.includes('welcome'))) {
-  void startWelcome();
-}
-watchWelcomeRequests(() => void startWelcome());

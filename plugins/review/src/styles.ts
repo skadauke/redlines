@@ -342,6 +342,9 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     color: 'inherit',
     font: 'inherit',
     resize: 'none',
+    // The text wraps, so the field never scrolls across: at a fractional width (a window zoom, a
+    // text size) the browser's own overflow would show a bar under one line (#2337).
+    overflowX: 'hidden',
   },
   '.rl-note-box textarea:focus': { borderColor: 'var(--rl-ink-3)' },
   '.rl-note-box textarea::placeholder': { color: 'var(--rl-ink-2)' },
@@ -654,6 +657,8 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     font: 'inherit',
     userSelect: 'text',
     WebkitUserSelect: 'text',
+    // It wraps: never a bar across (#2337).
+    overflowX: 'hidden',
   },
   '.rl-rp-field:focus': { outline: '2px solid var(--rl-ink-3)', outlineOffset: '-1px' },
   // Two rows on one grid (#665): Accept, Reject and Comment on one line, never wrapping; Previous

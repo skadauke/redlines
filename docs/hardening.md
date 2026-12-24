@@ -326,6 +326,19 @@ re-run. For the change that made a bold change, a row move and a typed edit read
 single decisions: the branch refused 42 decisions that main wrote, and in every one of them main's
 result read otherwise in some order, or reached a dead end.
 
+An agent's change of blocks written as one replacement (format §3.11, #2187, #2305) is held by
+`agent-blocks.test.ts`:
+- a random suite over edited and random documents: every change of blocks written whole reads as
+  asked, rejected gives the file's bytes back, and reads alike in every order;
+- rows for a pending split, the agent's own, beside the blocks, and in the item above them, in a
+  quote, in an item and with CRLF;
+- rows that hold a write in a piece of a long file to the file's own write, byte for byte, with the
+  edit after or inside each HTML block that a blank line doesn't end;
+- a random suite that holds the quick answer for words changed inside a line to the answer read
+  from every block.
+The review's differential compared the writer with the Epic's over 5,348 agent edits: nothing that
+was sound became wrong or refused.
+
 ### A change on disk under unsaved edits: `packages/editor/src/tracked`
 
 `outside-change.test.ts` holds what a window brings in when its file changes on disk under unsaved
@@ -597,7 +610,12 @@ mark is decided with the block next to it, and a heading typed after another per
 insertion of its own, would read `## xbeta` in one order and `xbeta` in another (#107). Before that
 refusal applies, the block beside the unit is tried, which holds the split in the old text of one
 substitution (across a quote's blank `>` line too, and as the whole quote in an item), and that is
-what typing and a block change after a split write. What is left is a cost, not a hole: the edit is
+what typing and a block change after a split write. A block command (a type, a list, Quote) whose
+replacement would hold another person's marks in its old text first tries the unit alone, never the
+block beside it, which leaves them out (`theirsKeptOut` in `edits-widen.ts`, #2411): kept only where
+every mark stands outside a payload after it, micromark reads it as its newest view, and the stretch
+from the block before it gives one text in every order (`ordersReadNear`, `ordersDifferNear`).
+`block-theirs-out.test.ts` holds it against the writes before it. What is left is a cost, not a hole: the edit is
 not written, so nothing is silently wrong. The tests that pin it say `(#107)` in
 their comments (`issues.test.ts`, `code-substitution.test.ts`). Also not held:
 
