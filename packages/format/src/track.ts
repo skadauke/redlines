@@ -1782,6 +1782,19 @@ function coverBreaks(
         to = found.end;
         continue;
       }
+      // Inside the prefix of the line after the author's own split (`<split>⏎   1. ‸- ‸`, the
+      // marker replaced): the split is her own insertion, and is cancelled with its break, and what
+      // stays of the break and the prefix is typed again around what is typed, its line breaks as
+      // new splits, as for text replaced in the break (#419, #2367). Moved past the prefix instead,
+      // the change would leave the marker it replaces and write what is typed after it.
+      if (insidePrefix && to <= found.end && from > found.start && own()) {
+        lead = visibleText(plan.text, plan.markers, found.start, from);
+        tail = visibleText(plan.text, plan.markers, to, found.end);
+        retype = true;
+        from = found.start;
+        to = found.end;
+        continue;
+      }
       // A range that starts inside the underline of a setext heading that the break holds, or
       // behind it, and does not take all of it, starts behind it: the underline is the heading's
       // own, and a deletion that took it would leave a paragraph (#372). No marker may stand
