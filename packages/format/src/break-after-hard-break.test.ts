@@ -5,11 +5,13 @@
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import {
+  accept,
   acceptAll,
   applyChanges,
   newestView,
   originalView,
   parse,
+  reject,
   rejectAll,
   trackedEdit,
 } from './index.ts';
@@ -35,10 +37,10 @@ describe('a line break after a hard break’s backslash, their mark in the next 
   };
   for (const [where, shape] of Object.entries(shapes)) {
     for (const [kind, [line, id]] of Object.entries(marks)) {
-      // (A blank line typed in an item ends it, and takes the list's replacement still: #2191.)
-      for (const insert of where === 'para' || where === 'quote' || where === 'three'
-        ? ['\n', '\n\n']
-        : ['\n']) {
+      // (A blank line typed in an item ends it, and takes the list's replacement still: #2191. In a
+      // quote it would leave a line out of the quote where one split is rejected alone, so it is
+      // written as before, and takes their mark in: #2538.)
+      for (const insert of where === 'para' || where === 'three' ? ['\n', '\n\n'] : ['\n']) {
         it(`${where}, ${kind}, ${JSON.stringify(insert)}`, () => {
           const marked = shape.replace('W', line!) + ledger(id!);
           const at = marked.indexOf('‸');
@@ -154,6 +156,103 @@ describe('the narrow write wherever their mark is on those lines (#2478, I1)', (
           rejectAll(file, (m) => m.id !== 'm2b4'),
         );
         expect(bodyOf(rejected)).toBe(bodyOf(doc));
+      });
+    }
+  }
+});
+
+/**
+ * Each of the author's new marks decided alone, accepted and then rejected: every line of the
+ * result's views is a line of the start's views or of the edit's newest view (a local copy of
+ * `expectEachLineOldOrNew`, #2423).
+ */
+function expectEachLineOldOrNew(start: string, file: string): void {
+  const lines = (text: string) => bodyOf(text).replaceAll('\r\n', '\n').split('\n');
+  const known = new Set([
+    ...lines(newestView(start).text),
+    ...lines(originalView(start).text),
+    ...lines(newestView(file).text),
+  ]);
+  for (const mark of parse(file).marks.filter((m) => m.entry.by === 'ada')) {
+    for (const decide of [accept, reject]) {
+      const after = applyChanges(file, decide(file, mark.id));
+      for (const view of [newestView(after).text, originalView(after).text]) {
+        for (const line of lines(view)) {
+          expect(known.has(line), `${decide.name} ${mark.id}: ${JSON.stringify(line)}`).toBe(true);
+        }
+      }
+    }
+  }
+}
+
+// C1 and I2 of #2510's second review: the narrow write only inside one paragraph, and, in a quote
+// or an item, only where every new line keeps the container's marks. Elsewhere the edit is written
+// as before: one decision alone leaves no line that neither view has.
+describe('a line break by a hard break before another block, or a blank line in a container', () => {
+  const rows: readonly (readonly [string, string, string])[] = [
+    // [the file, ‸ the caret; what is typed; the body after]
+    [
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\‸\n# Head\n',
+      '\n',
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\\n\n# Head',
+    ],
+    [
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\‸\n- item\n',
+      '\n',
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\\n\n- item',
+    ],
+    [
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\‸\n> q\n',
+      '\n',
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\\n\n> q',
+    ],
+    [
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\‸\n1. item\n',
+      '\n',
+      'Prev t<!--ins m2b4-->b<!--/m2b4-->\\\n\n1. item',
+    ],
+    [
+      '> One\\‸\n> two <!--ins m2b4-->bo<!--/m2b4-->.\n',
+      '\n\n',
+      '> One<!--sub zbb9 \\\\\\n> two-->\\\n\n\n> two<!--/zbb9--> <!--ins m2b4-->bo<!--/m2b4-->.',
+    ],
+    [
+      '- One\\‸\n  two <!--ins m2b4-->bo<!--/m2b4-->.\n',
+      '\n\n',
+      '- One<!--sub zbb9 \\\\\\n  two-->\\\n\n\n  two<!--/zbb9--> <!--ins m2b4-->bo<!--/m2b4-->.',
+    ],
+  ];
+  for (const [shape, typed, body] of rows) {
+    for (const crlf of [false, true]) {
+      it(`${JSON.stringify(shape)}, ${JSON.stringify(typed)}${crlf ? ', CRLF' : ''}`, () => {
+        const nl = crlf ? '\r\n' : '\n';
+        const start = (shape.replace('‸', '') + ledger('m2b4')).replaceAll('\n', nl);
+        const at = shape.replaceAll('\n', nl).indexOf('‸');
+        const insert = typed.replaceAll('\n', nl);
+        const file = applyChanges(start, trackedEdit(start, { from: at, to: at, insert }, ctx));
+        // (The new mark's id is drawn at random: read as zbb9.)
+        expect(
+          bodyOf(file)
+            .replaceAll('\r\n', '\n')
+            .replace(/(?<=<!--(?:sub |\/))(?!m2b4)[a-z\d]{4}/g, 'zbb9'),
+        ).toBe(body);
+        expect(parse(file).marks.find((mark) => mark.id === 'm2b4')?.entry.by).toBe('bo');
+        const off = applyChanges(newestView(start).text, [
+          {
+            from: newestView(start).map.fromSource(at),
+            to: newestView(start).map.fromSource(at),
+            insert,
+          },
+        ]);
+        expect(read(newestView(file).text)).toBe(read(off));
+        const rejected = applyChanges(
+          file,
+          rejectAll(file, (m) => m.id !== 'm2b4'),
+        );
+        // (Before another block the blank line reads as nothing, and is written as it is typed, as
+        // at the Epic: rejecting reads as the start.)
+        expect(read(newestView(rejected).text)).toBe(read(newestView(start).text));
+        expectEachLineOldOrNew(start, file);
       });
     }
   }

@@ -2389,8 +2389,9 @@ function breakAgain(
     // #2510's review).
     const run = hardBreakRunAt(state, block, there.to);
     if (run && (run.from !== there.from || run.to !== there.to)) {
-      const runLead = state.sliceDoc(state.doc.lineAt(run.to).from, run.to);
-      const longer = breakAgainNarrow(state, run, runLead);
+      // The new break where the plain edit puts it, at the caret's break, and the caret after it
+      // (I3 of #2510's second review).
+      const longer = breakAgainNarrow(state, run, lead, there.to);
       if (longer) return longer;
     }
     return {
@@ -2412,6 +2413,8 @@ function breakAgainNarrow(
   state: EditorState,
   there: { from: number; to: number },
   lead: string,
+  /** Where in `there` the new break goes: at its end, or inside a run of breaks. */
+  breakAt = there.to,
 ): KeyEdit | null {
   const line = state.doc.lineAt(there.to);
   const at = there.to;
@@ -2433,10 +2436,10 @@ function breakAgainNarrow(
   if (othersIn(state, at, at + 1) || inTheirText(state, at)) return null;
   const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
   const end = at + (code > 0xffff ? 2 : 1);
-  const old = state.sliceDoc(there.from, at);
-  const insert = `${old}\\\n${lead}`;
+  const insert = `${state.sliceDoc(there.from, breakAt)}\\\n${lead}`;
+  const after = state.sliceDoc(breakAt, end);
   const edit: KeyEdit = {
-    changes: [{ from: there.from, to: end, insert: insert + state.sliceDoc(at, end) }],
+    changes: [{ from: there.from, to: end, insert: insert + after }],
     selection: EditorSelection.single(there.from + insert.length),
     userEvent: 'input.break.line',
     caretAfterText: { from: there.from, text: insert },

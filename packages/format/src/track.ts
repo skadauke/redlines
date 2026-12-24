@@ -6558,7 +6558,32 @@ function breakAfterHardBreak(
   const from = backslash ? at - 1 : at;
   const breakAt = backslash ? at : spaces.lastIndex;
   const next = breakAt + (text.startsWith('\r\n', breakAt) ? 2 : 1);
-  const start = next + (/^[ \t>]*/.exec(text.slice(next, lineEnd(text, next)))?.[0].length ?? 0);
+  // Only a hard break inside one paragraph: the next line goes on with the same quote marks and
+  // starts no block (C1 of #2510's second review); a write across a block's end would leave a
+  // decision of one of its marks alone with a line that neither view has.
+  const lineFrom = lineStart(text, from);
+  const nextLine = text.slice(next, lineEnd(text, next));
+  const nextLead = /^[ \t>]*/.exec(nextLine)?.[0] ?? '';
+  const quotes = (lead: string) => lead.replace(/[^>]/g, '').length;
+  // The break's line's container marks: quote marks, indents and an item's marker.
+  const ownLead =
+    /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*/.exec(text.slice(lineFrom, from))?.[0] ?? '';
+  if (quotes(nextLead) !== quotes(ownLead)) return undefined;
+  if (
+    /^(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~|<|\||=+[ \t]*$|(?:[-*_][ \t]*){3,}$)/.test(
+      nextLine.slice(nextLead.length),
+    )
+  ) {
+    return undefined;
+  }
+  // Every line the typed text makes inside a quote or an item carries its marks (I2 of the same
+  // review): a blank line typed there would leave a line out of the container where one split is
+  // rejected alone.
+  const inner = edit.insert.split(/\r?\n/).slice(1, -1);
+  if (ownLead.length > 0 && inner.some((line) => !line.startsWith(nextLead) || line === '')) {
+    return undefined;
+  }
+  const start = next + nextLead.length;
   const letter = text.codePointAt(start);
   if (letter === undefined || /[\s*_~`\\[!<]/.test(String.fromCodePoint(letter))) return undefined;
   // The first letter, or an entity whole (`&amp;`).
@@ -6570,7 +6595,6 @@ function breakAfterHardBreak(
   // Only where another person has a mark on the break's line or the next, and no mark covers
   // any of what is replaced.
   const parsed = parse(text);
-  const lineFrom = lineStart(text, from);
   const lineTo = lineEnd(text, next);
   const theirs = parsed.marks.some(
     (mark) =>

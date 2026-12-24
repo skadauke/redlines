@@ -5,7 +5,7 @@
 // asked where that write reads as the keys do with Track Changes off.
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
-import { newestView, parse } from '@redlines/format';
+import { accept, applyChanges, newestView, originalView, parse, reject } from '@redlines/format';
 import { checkInvariants, runScript, type Step } from './script.ts';
 
 const read = (text: string) => micromark(text.replace(/\r\n/g, '\n'));
@@ -114,6 +114,105 @@ describe('a third Shift-Return beside a run of breaks, their mark in the paragra
             .map((mark) => mark.kind),
         ).toEqual(['ins']);
         expect(read(newestView(on.file).text)).toBe(read(newestView(off.file).text));
+        checkInvariants(on);
+      });
+    }
+  }
+});
+
+// I3 of #2510's second review: the new break where Track Changes off puts it, after the break the
+// caret is at, and the caret after it: a letter typed next reads as it does off.
+describe('a third Shift-Return beside a run of breaks, then a letter: as with Track Changes off', () => {
+  for (const doc of [
+    'Prev.⏎⏎One‸\\⏎\\⏎t<ins>w</ins>o.⏎',
+    'Prev.⏎⏎One\\‸⏎\\⏎t<ins>w</ins>o.⏎',
+    'Prev.⏎⏎One\\⏎‸\\⏎t<ins>w</ins>o.⏎',
+    'Prev.⏎⏎One\\⏎\\⏎‸t<ins>w</ins>o.⏎',
+    '- One‸\\⏎  \\⏎  t<ins>w</ins>o.⏎',
+    '> One‸\\⏎> \\⏎> t<ins>w</ins>o.⏎',
+    'One‸\\⏎\\⏎t<ins>w</ins>o.',
+  ]) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const run = (tc: boolean) =>
+          runScript({
+            name: start,
+            doc: start,
+            keys: ['Shift-Enter', { type: 'x' }],
+            tc,
+            others: 'bo',
+            expect: {},
+          });
+        const off = run(false);
+        const on = run(true);
+        expect(newestView(on.file).text.replaceAll('\r\n', '\n')).toBe(
+          newestView(off.file).text.replaceAll('\r\n', '\n'),
+        );
+        if (on.refusals.length === 0) {
+          expect(
+            parse(on.file)
+              .marks.filter(isBo)
+              .map((mark) => mark.kind),
+          ).toEqual(['ins']);
+          checkInvariants(on);
+        }
+      });
+    }
+  }
+});
+
+// C1 of #2510's second review: Shift-Return in front of a break of two spaces before another block
+// (a quote, a heading, an item): no narrow write across the block's end. Each of Ada's new marks,
+// decided alone, leaves every line one of the start's or the key's.
+describe('Shift-Return in front of a two-space break before another block: no write across it', () => {
+  const lines = (text: string) =>
+    text.slice(0, text.indexOf('<!-- redlines')).replaceAll('\r\n', '\n').trimEnd().split('\n');
+  for (const doc of [
+    'Prev <ins>b</ins>‸  ⏎> q⏎',
+    'Prev <ins>b</ins>‸  ⏎# Head⏎',
+    'Prev <ins>b</ins>‸  ⏎- item⏎',
+  ]) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const run = (tc: boolean) =>
+          runScript({
+            name: start,
+            doc: start,
+            keys: ['Shift-Enter'],
+            tc,
+            others: 'bo',
+            expect: {},
+          });
+        const on = run(true);
+        if (on.refusals.length > 0) {
+          expect(on.file).toBe(on.start);
+          return;
+        }
+        const off = run(false);
+        expect(read(newestView(on.file).text)).toBe(read(newestView(off.file).text));
+        // The next block is out of the change, as it was. (The paragraph's replacement still holds
+        // Bo's insertion here, as at the Epic: #2538.)
+        expect(lines(on.file).at(-1)).toBe(lines(on.start).at(-1));
+        const known = new Set([
+          ...lines(newestView(on.start).text),
+          ...lines(originalView(on.start).text),
+          ...lines(newestView(on.file).text),
+        ]);
+        for (const mark of parse(on.file).marks.filter((m) => m.entry.by !== 'bo')) {
+          for (const decide of [accept, reject]) {
+            const after = applyChanges(on.file, decide(on.file, mark.id));
+            for (const line of [
+              ...lines(newestView(after).text),
+              ...lines(originalView(after).text),
+            ]) {
+              expect(known.has(line), `${decide.name} ${mark.id}: ${JSON.stringify(line)}`).toBe(
+                true,
+              );
+            }
+          }
+        }
         checkInvariants(on);
       });
     }
