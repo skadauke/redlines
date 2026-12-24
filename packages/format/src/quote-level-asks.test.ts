@@ -7,11 +7,9 @@ import { applyChanges } from './changes.ts';
 import { acceptMarks, rejectMarks } from './decide.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
-import { readHtml } from './micromark-read.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, expectEachLineOldOrNew, file } from './test-helpers.ts';
-import { newestView } from './views.ts';
 
 const IDS = ['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc', 'q4wn', 'z8tk', 'f3hm', 'j6ry', 'b9dx'];
 const DEEPER: FormatOp = { kind: 'quote', on: true, deeper: true };
@@ -50,7 +48,7 @@ const ROWS: [string, string, string, string | undefined, FormatOp, string][] = [
     'wicks',
     undefined,
     OFF,
-    '<!--sub k3x9 > Cotton wicks\\n> burn -->\n\nCotton wicks\nburn <!--/k3x9--><!--ins m2bd-->slow<!--/m2bd--> today.<!--del m2b4 \\n>-->\n> Oil lamps glow.\n',
+    '<!--sub k3x9 > Cotton wicks\\n> burn -->\n\nCotton wicks\nburn <!--/k3x9--><!--ins m2bd-->slow<!--/m2bd--> today.\n<!--sub m2b4 >-->\n<!--/m2b4-->\n> Oil lamps glow.\n',
   ],
 ];
 
@@ -83,14 +81,14 @@ describe('a quote level written apart from another person’s mark where a hand 
         expectEveryOrderRead(label, after);
         expectEachLineOldOrNew(label, doc, after);
         // Bo's mark stands, outside every payload; Ada's, rejected, give the file back, and
-        // accepted, read as Track Changes off's write.
+        // accepted, Track Changes off's bytes.
         const adas = parse(after)
           .marks.filter((mark) => mark.entry.by === 'ada')
           .map((mark) => mark.id);
         expect(bodyOf(applyChanges(after, rejectMarks(after, adas)))).toBe(bodyOf(doc));
         const off = applyChanges(doc, untrackedFormat(doc, { from, to }, op));
         const accepted = applyChanges(after, acceptMarks(after, adas));
-        expect(readHtml(newestView(accepted).text), label).toBe(readHtml(newestView(off).text));
+        expect(bodyOf(accepted), label).toBe(bodyOf(off));
       });
     }
   }

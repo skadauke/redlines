@@ -3060,13 +3060,9 @@ function soundApart(
     // A replacement that ends after a fence closes on a line of its own (§3.3), which accepted is a
     // bare line of the quote at its end: the same quote, read alike.
     const endless = (quoted: string) => quoted.replace(/^(?:> ?)+[ \t]*\r?\n(?=\r?\n|$)/gm, '');
-    // Nor a blank line that a line's deletion takes with it, where a quote after a paragraph
-    // starts without one (#2533): the same lines, read alike.
-    const unblank = (lines: string) => lines.replace(/(?:\r?\n)+/g, '\n');
-    const alike =
-      readHtml(got) === readHtml(wanted) &&
-      (endless(got) === wanted || unblank(got) === unblank(wanted));
-    if (got !== wanted && !alike) return false;
+    if (got !== wanted && (endless(got) !== wanted || readHtml(got) !== readHtml(wanted))) {
+      return false;
+    }
     const rejected = applyChanges(after, rejectMarks(after, deciding));
     if (bodyText(rejected) !== bodyText(text)) return false;
   } catch (error) {
@@ -3100,7 +3096,8 @@ const CONTAINERS = /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/
  *   new lines, their first with the prefix the item's lines go on with (`  > `), with the quote's
  *   blank line between or without it (format §3.3). Or, after the line above (a callout's type
  *   line), its opener at that line's end and the line break in both texts.
- * - A part that only takes a blank line's quote markers away: their deletion, on the line.
+ * - A part that only takes a blank line's quote markers away: their replacement by an empty line,
+ *   on the line.
  */
 function* ownLineForms(
   text: string,
@@ -3182,14 +3179,14 @@ function* ownLineForms(
       const gone = old.slice(head, old.length - tail);
       const blank = lineOf(at);
       if (part.insert.length === head + tail && at === blank.from && gone === blank.text) {
-        // With the line break before it, at the end of the line above: deciding a deletion of a
-        // line's whole text takes the line break after it, which would join the next line.
-        const lineBreak = /\r?\n$/.exec(text.slice(Math.max(0, at - 2), at))?.[0];
-        if (/^[ \t]*>[ \t>]*$/.test(gone) && lineBreak) {
+        // Replaced by an empty line, on the line: Accept leaves the blank line Track Changes off
+        // writes. (A deletion of the line's whole text takes a line break, which joins the lines
+        // next to it, or drops the blank line.)
+        if (/^[ \t]*>[ \t>]*$/.test(gone)) {
           ways.push({
-            from: at - lineBreak.length,
+            from: at,
             to: at + gone.length,
-            insert: `<!--del ${id} ${encodePayload(lineBreak + gone, eol)}-->`,
+            insert: `<!--sub ${id} ${encodePayload(gone, eol)}-->${eol}<!--/${id}-->`,
           });
         }
       }
