@@ -3,9 +3,10 @@
 // insertion at another place that gives the same text, or the unit alone. Kept only where it holds
 // up as #2411's write of a block command does.
 
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
-import { keepsTheirsOut, widenedAtOnce } from './edits-widen.ts';
+import { theirsOutRead, widenedAtOnce } from './edits-widen.ts';
 import { readHtmlExactly } from './micromark-read.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
@@ -14,8 +15,8 @@ import { parse } from './parse.ts';
 import type { TrackedEdits } from './track.ts';
 import type { EditContext, MarkRange, Parsed, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
-import { accept } from './decide.ts';
-import { Untrackable, ordersDifferNear, ordersReadNear, readsOtherMicromark } from './widen.ts';
+import { accept, reject } from './decide.ts';
+import { Untrackable, ordersDifferNear, ordersReadNear } from './widen.ts';
 
 /** Whether `changes` take a mark of another person's out of the file's marks: into the old text of
  * a replacement, where it is decided with it. */
@@ -45,15 +46,18 @@ function readAlike(a: string, b: string): boolean {
     end++;
   }
   // Back to a blank line before a line at the left edge, and on to one after the stretch.
+  const leftEdge = (text: string, at: number) =>
+    /\S/.test(text[at] ?? '') && !/[ \t>]/.test(text[at] ?? '');
   const before = (text: string, at: number) => {
-    for (let k = text.lastIndexOf('\n\n', at); k > 0; k = text.lastIndexOf('\n\n', k - 1)) {
-      if (/\S/.test(text[k + 2] ?? '') && !/[ \t>]/.test(text[k + 2] ?? '')) return k + 2;
+    for (let blank = blankBefore(text, at); blank; blank = blankBefore(text, blank.from - 1)) {
+      if (blank.from > 0 && leftEdge(text, blank.to)) return blank.to;
+      if (blank.from <= 0) break;
     }
     return 0;
   };
   const after = (text: string, at: number) => {
-    for (let k = text.indexOf('\n\n', at); k >= 0; k = text.indexOf('\n\n', k + 1)) {
-      if (/\S/.test(text[k + 2] ?? '') && !/[ \t>]/.test(text[k + 2] ?? '')) return k;
+    for (let blank = blankAfter(text, at); blank; blank = blankAfter(text, blank.to - 1)) {
+      if (leftEdge(text, blank.to)) return blank.from;
     }
     return text.length;
   };
@@ -195,10 +199,12 @@ function keptOutIn(
     // A place where the insertion is white space that no view shows may write it untracked.
     if (originalView(file).text !== original) return false;
     if (!readAlike(file, first)) return false;
-    return (
-      !takesTheirsIn(text, done.changes, ctx.author.handle) &&
-      (keepsTheirsOut(text, done.changes) || keepsTheirsOutPlain(text, done.changes))
-    );
+    if (takesTheirsIn(text, done.changes, ctx.author.handle)) return false;
+    // Where the stretch has more marks than are read, other people's plain marks are decided first
+    // (#2087); never where it reads otherwise.
+    const read = theirsOutRead(text, done.changes);
+    if (read === 'otherwise') return false;
+    return read === 'alike' || keepsTheirsOutPlain(text, done.changes, ctx.author.handle);
   };
   const tries: (() => TrackedEdits | undefined)[] = [];
   const [edit] = edits;
@@ -232,56 +238,67 @@ function keptOutIn(
 }
 
 /**
- * `keepsTheirsOut`, read with other people's plain marks decided first (#2087): where the stretch
- * has more marks than are read, an insertion, deletion or replacement on one line whose texts are
- * letters, digits and spaces, with letters, digits or spaces next to its markers, after a word on its
- * line and not next to the changes, reads the same however it is decided, and in any order
- * with the others: no block or span starts or ends at a letter. Those are accepted, and the rest are
- * read in every order as before. False where there are none such, or the rest read otherwise.
+ * `theirsOutRead`'s 'unread', read again with other people's plain marks decided first (#2087):
+ * an insertion, deletion or replacement on one line whose texts are letters, digits and spaces,
+ * with letters, digits or spaces next to its markers, after a letter on its line, not next to the
+ * changes, and on a line with no `<`, `[`, `&`, `@` or `www.` before it. Such a mark reads the same
+ * accepted or rejected: no block or span starts or ends at it. The stretch is read with all of them
+ * accepted, then with all of them rejected, and the rest in every order each time. False where
+ * there are none such, or either reads otherwise.
  */
-function keepsTheirsOutPlain(text: string, changes: readonly TextChange[]): boolean {
-  let file = applyChanges(text, changes);
-  const standing = new Set(parse(file).marks.map((mark) => mark.id));
-  if (!parse(text).marks.every((mark) => standing.has(mark.id))) return false;
-  if (readsOtherMicromark(text, changes)) return false;
+function keepsTheirsOutPlain(
+  text: string,
+  changes: readonly TextChange[],
+  author: string,
+): boolean {
+  const start = applyChanges(text, changes);
   const end = parse(text).ledgerRange?.from ?? Infinity;
   const body = changes.filter((change) => change.from < end);
   if (body.length === 0) return true;
   const at = minOf(body.map((change) => change.from));
   let shift = 0;
   for (const change of body) shift += change.insert.length - (change.to - change.from);
-  let to = maxOf(body.map((change) => change.to)) + shift;
-  let from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, at - 2)));
+  const to0 = maxOf(body.map((change) => change.to)) + shift;
+  const from0 = blankBefore(start, Math.max(0, at - 2))?.from ?? 0;
   const before = new Set(parse(text).marks.map((mark) => mark.id));
   const plain = (mark: MarkRange) => {
     const segment = mark.segments[0];
+    if (mark.entry.by === author) return false;
     if (!before.has(mark.id) || mark.segments.length !== 1 || !segment) return false;
     if (mark.kind !== 'ins' && mark.kind !== 'del' && mark.kind !== 'sub') return false;
     const a = segment.open.from;
     const b = (segment.close ?? segment.open).to;
-    if (b < from || a > to) return false;
-    // Not next to the changes, and not at the start of a line's text, where digits or a letter
-    // after them could start a list item.
-    if (b >= at - 1 && a <= to + 1) return false;
-    const line = file.lastIndexOf('\n', a - 1) + 1;
-    if (!/[\p{L}\p{N}]/u.test(file.slice(line, a))) return false;
-    const words = `${file.slice(segment.content.from, segment.content.to)}${mark.payload ?? ''}`;
+    if (b < from0 || a > to0) return false;
+    // Not next to the changes.
+    if (b >= at - 1 && a <= to0 + 1) return false;
+    // After a letter on its line: digits alone could start a list item (`123456789.`). And not
+    // where a tag, a link, an entity, an address or an autolink could take it in.
+    const line = start.slice(start.lastIndexOf('\n', a - 1) + 1, a).replace(/<!--[\s\S]*?-->/g, '');
+    if (!/\p{L}/u.test(line) || /[<[&@]|www\./i.test(line)) return false;
+    const words = `${start.slice(segment.content.from, segment.content.to)}${mark.payload ?? ''}`;
     if (!/^[\p{L}\p{N} ]*$/u.test(words)) return false;
-    const sides = `${file[a - 1] ?? ''}${file[b] ?? ''}`;
+    const sides = `${start[a - 1] ?? ''}${start[b] ?? ''}`;
     return /^[\p{L}\p{N} ]*$/u.test(sides);
   };
-  const settled = parse(file).marks.filter(plain);
+  const settled = parse(start).marks.filter(plain);
   if (settled.length === 0) return false;
-  for (const mark of settled) {
-    const decided = accept(file, mark.id);
-    const markFrom = minOf(decided.map((change) => change.from));
-    let moved = 0;
-    for (const change of decided) moved += change.insert.length - (change.to - change.from);
-    file = applyChanges(file, decided);
-    if (markFrom < from) from += moved;
-    to += moved;
+  for (const decide of [accept, reject]) {
+    let file = start;
+    let from = from0;
+    let to = to0;
+    for (const mark of settled) {
+      const decided = decide(file, mark.id);
+      const markFrom = minOf(decided.map((change) => change.from));
+      let moved = 0;
+      for (const change of decided) moved += change.insert.length - (change.to - change.from);
+      file = applyChanges(file, decided);
+      if (markFrom < from) from += moved;
+      to += moved;
+    }
+    if (ordersReadNear(file, from, to) !== 'alike' || ordersDifferNear(file, from, to))
+      return false;
   }
-  return ordersReadNear(file, from, to) === 'alike' && !ordersDifferNear(file, from, to);
+  return true;
 }
 
 /**
@@ -293,14 +310,11 @@ function keepsTheirsOutPlain(text: string, changes: readonly TextChange[]): bool
 function emphasisNear(text: string, at: number): boolean {
   const end = parse(text).ledgerRange?.from ?? text.length;
   let from = at;
-  for (let n = 0; n < 2 && from > 0; n++) {
-    const found = text.lastIndexOf('\n\n', from - 1);
-    from = found === -1 ? 0 : found;
-  }
+  for (let n = 0; n < 2 && from > 0; n++) from = blankBefore(text, from - 1)?.from ?? 0;
   let to = at;
   for (let n = 0; n < 2 && to < end; n++) {
-    const found = text.indexOf('\n\n', to + 1);
-    to = found === -1 || found > end ? end : found;
+    const found = blankAfter(text, to + 1)?.from;
+    to = found === undefined || found > end ? end : found;
   }
   return /[*_~`]/.test(text.slice(from, to));
 }
@@ -370,30 +384,38 @@ function excerptOf(
     }
   | undefined {
   const ledger = parsed.ledgerRange;
-  if (!ledger || ledger.from < 20_000 || text.includes('\r')) return undefined;
+  if (!ledger || ledger.from < 20_000) return undefined;
+  // The file's own line breaks; a file that mixes them is read whole.
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  if (eol === '\r\n' ? /\r(?!\n)|(?<!\r)\n/.test(text) : text.includes('\r')) return undefined;
   const body = changes.filter((change) => change.from < ledger.from);
   if (body.length === 0) return undefined;
   const low = minOf(body.map((change) => change.from));
   const high = maxOf(body.map((change) => change.to));
-  const plainAt = (at: number) => PLAIN_START.test(text.slice(at, text.indexOf('\n', at)));
+  const plainAt = (at: number) =>
+    PLAIN_START.test(text.slice(at, text.indexOf('\n', at)).replace(/\r$/, ''));
   // A start at or before `at`, `blocks` blocks back.
   const back = (at: number, blocks: number) => {
     let found = 0;
-    for (let k = text.lastIndexOf('\n\n', at - 1); k >= 0; k = text.lastIndexOf('\n\n', k - 1)) {
-      if (plainAt(k + 2) && ++found === blocks) return k + 2;
+    for (let blank = blankBefore(text, at - 1); blank; blank = blankBefore(text, blank.from - 1)) {
+      if (plainAt(blank.to) && ++found === blocks) return blank.to;
+      if (blank.from <= 0) break;
     }
     return 0;
   };
   const on = (at: number, blocks: number) => {
     let found = 0;
     for (
-      let k = text.indexOf('\n\n', at);
-      k >= 0 && k < ledger.from;
-      k = text.indexOf('\n\n', k + 1)
+      let blank = blankAfter(text, at);
+      blank && blank.from < ledger.from;
+      blank = blankAfter(text, blank.to - 1)
     ) {
-      if (plainAt(k + 2) && ++found === blocks) return k;
+      if (plainAt(blank.to) && ++found === blocks) return blank.from;
     }
-    return undefined;
+    // Fewer blocks than that before the ledger: to the body's end.
+    let last = ledger.from;
+    while (last > at && /\s/.test(text[last - 1] ?? '')) last--;
+    return last;
   };
   const from = back(low, 2);
   const to = on(high, 2);
@@ -407,9 +429,9 @@ function excerptOf(
   if (across(from) || across(to)) return undefined;
   // The blocks, the blank line after them (`to` is where it starts), and the ledger.
   const head = text.slice(from, to);
-  const ledgerAt = head.length + 2;
+  const ledgerAt = head.length + 2 * eol.length;
   return {
-    text: `${head}\n\n${text.slice(ledger.from)}`,
+    text: `${head}${eol}${eol}${text.slice(ledger.from)}`,
     toExcerpt: (at) => (at >= ledger.from ? ledgerAt + (at - ledger.from) : at - from),
     toFile: (at) => (at >= ledgerAt ? ledger.from + (at - ledgerAt) : at + from),
     ledgerAt,

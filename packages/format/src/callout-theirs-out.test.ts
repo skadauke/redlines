@@ -149,51 +149,59 @@ describe('a key in a callout leaves another person’s change out of a replaceme
     );
   });
 
-  it('in a long file, writes what it writes in a short one, read on the blocks around it alone', () => {
-    const shape =
-      '- Intro.\n\n  ::: {.callout-note}\n  Zero line here.\n  Alpha <!--ins b2cd-->bo <!--/b2cd-->beta gamma.\n  :::';
-    const filler = (n: number, id: string) =>
-      Array.from({ length: n }, (_, i) =>
-        i === 7
-          ? `Para ${i} of ${id}, with <!--ins ${id}-->Bo's words<!--/${id}--> in it.`
-          : `Para ${i} of the long file, which goes on for a while to be long enough.`,
-      ).join('\n\n');
-    const short = file(`${shape}\n\nAfter.`, { b2cd: 'bo' });
-    const long = file(`${filler(300, 'bz2q')}\n\n${shape}\n\nAfter.\n\n${filler(300, 'bz3q')}`, {
-      bz2q: 'bo',
-      b2cd: 'bo',
-      bz3q: 'bo',
-    });
-    const returnIn = (text: string) => {
-      const at = text.indexOf('here.') + 5;
-      return withDialect('pandoc', () =>
-        trackedEdit(text, { from: at, to: at, insert: '\n  ' }, ctx()),
+  for (const eol of ['\n', '\r\n']) {
+    it(`in a long file, writes what it writes in a short one, read on the blocks around it alone${eol === '\n' ? '' : ', CRLF'}`, () => {
+      const shape =
+        '- Intro.\n\n  ::: {.callout-note}\n  Zero line here.\n  Alpha <!--ins b2cd-->bo <!--/b2cd-->beta gamma.\n  :::';
+      const filler = (n: number, id: string) =>
+        Array.from({ length: n }, (_, i) =>
+          i === 7
+            ? `Para ${i} of ${id}, with <!--ins ${id}-->Bo's words<!--/${id}--> in it.`
+            : `Para ${i} of the long file, which goes on for a while to be long enough.`,
+        ).join('\n\n');
+      const short = file(`${shape}\n\nAfter.`, { b2cd: 'bo' }).replaceAll('\n', eol);
+      const long = file(`${filler(300, 'bz2q')}\n\n${shape}\n\nAfter.\n\n${filler(300, 'bz3q')}`, {
+        bz2q: 'bo',
+        b2cd: 'bo',
+        bz3q: 'bo',
+      }).replaceAll('\n', eol);
+      const returnIn = (text: string) => {
+        const at = text.indexOf('here.') + 5;
+        return withDialect('pandoc', () =>
+          trackedEdit(text, { from: at, to: at, insert: `${eol}  ` }, ctx()),
+        );
+      };
+      const near = (text: string) => {
+        const body = bodyOf(text);
+        const from = body.indexOf('- Intro.');
+        return body.slice(from, body.indexOf('After.', from));
+      };
+      const one = applyChanges(short, returnIn(short));
+      expect(
+        classOf(short, {
+          from: short.indexOf('here.') + 5,
+          to: short.indexOf('here.') + 5,
+          insert: `${eol}  `,
+        }).cls,
+      ).toBe('sound');
+      const changes = returnIn(long);
+      const many = applyChanges(long, changes);
+      expect(near(many)).toBe(near(one));
+      // Every mark of the file stands, with its entry, and Ada's new marks have theirs.
+      const read = parse(many);
+      expect(read.marks.map((mark) => mark.id).sort()).toEqual(
+        [...parse(one).marks.map((mark) => mark.id), 'bz2q', 'bz3q'].sort(),
       );
-    };
-    const near = (text: string) => {
-      const body = bodyOf(text);
-      const from = body.indexOf('- Intro.');
-      return body.slice(from, body.indexOf('After.', from));
-    };
-    const one = applyChanges(short, returnIn(short));
-    expect(
-      classOf(short, {
-        from: short.indexOf('here.') + 5,
-        to: short.indexOf('here.') + 5,
-        insert: '\n  ',
-      }).cls,
-    ).toBe('sound');
-    const changes = returnIn(long);
-    const many = applyChanges(long, changes);
-    expect(near(many)).toBe(near(one));
-    // Every mark of the file stands, with its entry, and Ada's new marks have theirs.
-    const read = parse(many);
-    expect(read.marks.map((mark) => mark.id).sort()).toEqual(
-      [...parse(one).marks.map((mark) => mark.id), 'bz2q', 'bz3q'].sort(),
-    );
-    for (const mark of read.marks) expect(read.ledger.marks[mark.id], mark.id).toBeDefined();
-    expect(withDialect('pandoc', () => readsOtherMicromark(long, changes))).toBe(false);
-  });
+      for (const mark of read.marks) expect(read.ledger.marks[mark.id], mark.id).toBeDefined();
+      expect(withDialect('pandoc', () => readsOtherMicromark(long, changes))).toBe(false);
+      // Read on the blocks around it: no change reaches the filler.
+      const ledger = parse(long).ledgerRange!.from;
+      const body = changes.filter((change) => change.from < ledger);
+      expect(Math.min(...body.map((change) => change.from))).toBeGreaterThan(
+        long.indexOf('- Intro.') - 2,
+      );
+    });
+  }
 
   it(
     'no write that was sound is anything else, and every write reads as before',
@@ -250,4 +258,40 @@ describe('a key in a callout leaves another person’s change out of a replaceme
     },
     fuzzTimeout(120_000, 8),
   );
+});
+
+// A timing test, run with REDLINES_COST set as the others are: a busy machine can't time it. The
+// same key in the same long file costs in CRLF what it costs in LF: the blocks around it are found
+// by their blank lines in both (`blankBefore`, `blankAfter`), and only they are read (#2483's review:
+// read from the file's start, `*` after Bo's insertion took 919 ms at 0.5 MB against 64 ms in LF).
+describe.skipIf(!process.env['REDLINES_COST'])('the cost of a key beside Bo’s insertions', () => {
+  it('is the same in CRLF as in LF', () => {
+    const filler = (n: number, id: string) =>
+      Array.from({ length: n }, (_, i) =>
+        i % 40 === 7
+          ? `Para ${i} of ${id}, with <!--ins ${id}${i}-->Bo's words<!--/${id}${i}--> in it.`
+          : `Para ${i} of the long file, which goes on for a while to be long enough.`,
+      ).join('\n\n');
+    const marks: Record<string, string> = { bc2d: 'bo', bd2d: 'bo' };
+    const above = filler(3000, 'bz');
+    for (const m of above.matchAll(/<!--ins (bz\d+)-->/g)) marks[m[1]!] = 'bo';
+    const lf = file(
+      `${above}\n\nword <!--ins bc2d-->X<!--/bc2d--> word <!--ins bd2d-->X<!--/bd2d--> end.\n\nAfter.`,
+      marks,
+    );
+    const time = (text: string) => {
+      const end = text.indexOf('end.') + 4;
+      const at = end + (text.startsWith('\r\n', end) ? 2 : 1);
+      const runs: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const t = performance.now();
+        withDialect('pandoc', () => trackedEdit(text, { from: at, to: at, insert: '*' }, ctx()));
+        runs.push(performance.now() - t);
+      }
+      return runs.slice(1).sort((a, b) => a - b)[2]!;
+    };
+    const one = time(lf);
+    const two = time(lf.replaceAll('\n', '\r\n'));
+    expect(two).toBeLessThan(one * 1.5 + 20);
+  }, 300_000);
 });

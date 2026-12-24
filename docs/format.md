@@ -1511,7 +1511,10 @@ at the outer edge of a whole inline construct. A marker never goes:
    refused, in words that say so or name the change whose marker it is;
 5. where it would change how an emphasis delimiter flanks: on the inner side of `**`, `*` or `~~`
    only when the run's outer neighbor is a space, punctuation or a line edge, and never next to a
-   `_` whose other neighbor is a letter or digit. A renderer reads a marker next to a run as
+   `_` whose other neighbor is a letter or digit. One write puts a delimiter next to a marker on purpose: a delimiter
+   typed where another person's change would otherwise be held in a replacement's old text, written
+   as a letter would be and only where nothing in the blocks around it can pair with it (§3.12,
+   #2087). A renderer reads a marker next to a run as
    punctuation, which can make a run that a letter is on both sides of close where it could also
    open. That is no change when the closer is one of the change's own: a run that closes an
    emphasis that the change's text opens, which the rule of three reads the same with the markers
@@ -4989,14 +4992,23 @@ alone (#2411); a key's insertion placed further on or back where it gives the sa
 break and its prefix typed at a line's end, which repeat the ones already there, written as a split
 beside their mark; or a key's unit alone, as the item's first lines where a line break loosens a
 tight item (#2383, #2448); or, for an emphasis delimiter that rule 5 of §3.1 lets no form write
-next to a marker, the write a letter gets there, with the delimiter in the letter's place (#2087).
+next to a marker, the write a letter gets there, with the delimiter in the letter's place (#2087):
+only for one run of one delimiter (`*`, `_` or `~`), and only where no `*`, `_`, `~` or backtick
+stands in the blocks around it, markers and payloads included, so that it has nothing to pair with
+in any order. An insertion that holds a hard break's line break (a backslash's) is never placed
+further on. A later key near a delimiter written so is written as the hold below where it would
+pair with it across another person's marker.
 It is kept only where every mark stands outside a payload after it, it leaves the original view as
 it was, it reads as the first write's newest view, a reader reads the file as its newest view, and
 every order of deciding it and the marks around it gives one text that reads as its newest view;
-elsewhere the write below stands. Where those marks are more than the orders are read for, another
-person's mark on one line whose texts and neighbours are letters, digits and spaces, after a word
-of its line and not next to the edit, is decided first: no block or span starts or ends at a
-letter, so it reads the same in every order. The rest of this paragraph is what
+elsewhere the write below stands. Where every other condition holds but those marks are more than
+the orders are read for, another person's mark (never the writer's own) on one line whose texts and
+neighbours are letters, digits and spaces, after a letter of its line, not next to the edit, and on
+a line with no `<`, `[`, `&`, `@` or `www.` in front of it, is decided first: the stretch is read
+with all such marks accepted and again with all of them rejected, the rest in every order each
+time, and the write is kept only where both read alike. Digits alone in front of it could start a
+list item (`123456789.`), and a tag, link, entity or autolink could take it in; after a letter, on
+such a line, no block or span starts or ends at it. The rest of this paragraph is what
 is written. Marks in a payload are written in the payload's
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its
