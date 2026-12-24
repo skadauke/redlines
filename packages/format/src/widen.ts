@@ -2341,11 +2341,11 @@ export function stretchReplacement(
   const start = lineStart(text, edit.from);
   const prefix = text.slice(start, edit.from);
   if (/<!--/.test(prefix)) return undefined;
-  // (not where the selection ends in an item's line: the rest of that item would leave it)
+  // (the stretch's own not where the selection ends in an item's line: the rest of that item would
+  // leave it)
   const ending = text.slice(lineStart(text, edit.to), edit.to).replace(/^[ \t>]*/, '');
-  if (lineStart(text, edit.to) !== start && /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(ending)) {
-    return undefined;
-  }
+  const endsInItem =
+    lineStart(text, edit.to) !== start && /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(ending);
   // (the paragraph's end: the end of the edit's line, and the lines after it that go on with its
   // text, behind the same quote markers, until a blank line or a line that starts an item; or
   // another person's mark)
@@ -2392,7 +2392,15 @@ export function stretchReplacement(
   };
   // The replacement of `from`–`to`, its new text after `lead` (the opener's own line, when it
   // goes after the line's prefix).
+  // (a write that can't be read, decided or put in the file is none: \`attempt\` gives undefined)
   const attempt = (from: number, to: number, lead: string) => {
+    try {
+      return attempted(from, to, lead);
+    } catch {
+      return undefined;
+    }
+  };
+  const attempted = (from: number, to: number, lead: string) => {
     // (no mark of anyone in the old text, so rejecting gives the bytes back)
     if (from > edit.from || to < edit.to || to > body) return undefined;
     if (opens.some((mark) => mark.from < to && mark.to > from)) return undefined;
@@ -2424,7 +2432,9 @@ export function stretchReplacement(
   // the next line; else the paragraph's lines between the blank lines around it, the opener at the
   // first line's start (in front of the prefix); else those lines parted around another person's
   // one mark among them, the replacement on the edit's side of it (#2450's third round).
-  const stretch = attempt(edit.from, end, `${eol}${continuationPrefix(prefix)}`);
+  const stretch = endsInItem
+    ? undefined
+    : attempt(edit.from, end, `${eol}${continuationPrefix(prefix)}`);
   if (stretch) return stretch;
   const top = blankBefore(text, Math.max(0, edit.from - 1))?.to ?? 0;
   const bottom = Math.min(blankAfter(text, edit.to)?.from ?? body, body);
