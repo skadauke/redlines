@@ -985,7 +985,8 @@ function replaceRange(plan: Plan, from: number, to: number, typing: Typing): voi
   // the first piece, which leaves no line starting with the markers of the old text (#2401).
   const lead = leadReplace(plan, pieces, from, to, typing);
   if (lead) {
-    plan.changes.push(lead.sub, ...deletionChanges(plan, lead.rest, { merge: false }));
+    plan.changes.push(lead.sub);
+    for (const change of deletionChanges(plan, lead.rest, { merge: false })) plan.changes.push(change);
     return;
   }
   // The new text comes after the old, where the range ends.
