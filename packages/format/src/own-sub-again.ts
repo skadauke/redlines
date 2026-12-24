@@ -239,13 +239,25 @@ function oldTextReplaced(
   // past it are the new text's own, which may make it indented code (#2323).
   const before = text.slice(text.lastIndexOf('\n', opener - 1) + 1, opener);
   const width = before.replace(/[-*+]|\d{1,9}[.)]/g, (marker) => ' '.repeat(marker.length)).length;
-  const first = now.slice(lead(now), Math.max(lead(now), now.length - trail(now)));
+  // The new text's own lines around it, in a quote its blank quote lines (`>`) as well.
+  const leadNow = /^(?:[ \t>]*\r?\n)*/.exec(now)![0].length;
+  const trailNow = /(?:\r?\n[ \t>]*)*$/.exec(now)![0].length;
+  const first = now.slice(leadNow, Math.max(leadNow, now.length - trailNow));
   const prefix = Math.min(/^[ \t>]*/.exec(first)![0].length, width);
-  return {
-    from: at + lead(written),
-    to: Math.max(at + lead(written), at + written.length - trail(written)),
-    insert: first.slice(prefix),
-  };
+  let from = at + lead(written);
+  let to = Math.max(from, at + written.length - trail(written));
+  let insert = first.slice(prefix);
+  // Only what differs: the old text's own line prefix (a quote's markers) is not written again,
+  // which would make the write a replacement of the line where it is spaces typed (#2323).
+  while (from < to && insert !== '' && dropped[from] === insert[0]) {
+    from++;
+    insert = insert.slice(1);
+  }
+  while (to > from && insert !== '' && dropped[to - 1] === insert.at(-1)) {
+    to--;
+    insert = insert.slice(0, -1);
+  }
+  return { from, to, insert };
 }
 
 /** The one change from the view `before` to `target`, at the source of `before`. */
