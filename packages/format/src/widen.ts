@@ -45,7 +45,15 @@ import {
   payloadOfFile,
 } from './payload-marks.ts';
 import { decodePayload, encodePayload } from './payload.ts';
-import { asBeforeLazyItemLines, lazyStartIn, shapeOf, unitsOf } from './widen-units.ts';
+import {
+  asBeforeLazyItemLines,
+  lazyDecidedIn,
+  lazyLineIn,
+  lazyStartIn,
+  looksLikeAStart,
+  shapeOf,
+  unitsOf,
+} from './widen-units.ts';
 import { TAKES_IN } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
@@ -149,7 +157,8 @@ export function widen(
   // The write that the units before #2445 make (the line alone, where an item's lazy line was read
   // as a block of its own) is tried first, then the paragraph's; where each holds their mark, the
   // edit is refused for it, and the editor asks to make it without tracking (format §3.12).
-  if (!lazyLineEdited(text, edits)) return widenAsRead(text, edits, ctx, beside, blocks);
+  const lazy = lazyLineEdited(text, edits);
+  if (!lazy) return widenAsRead(text, edits, ctx, beside, blocks);
   const theirs = new Set(
     parse(text)
       .marks.filter((mark) => mark.entry.by !== ctx.author.handle)
@@ -168,9 +177,21 @@ export function widen(
         },
       }
     : ctx;
-  let refused: Untrackable | EditError | undefined;
   // (A write not taken is no unit widened to, for the editor to tell of.)
   const told = heard.length;
+  if (lazy === 'read') {
+    // Read so before #2445 too: the one write, without their mark.
+    const done = widenAsRead(text, edits, ctx, beside, blocks);
+    if (!folds(done)) return done;
+    heard.length = told;
+    throw new EditError(TAKES_IN, 'no-legal-placement');
+  }
+  let refused: Untrackable | EditError | undefined;
+  const view = newestView(text);
+  const lo = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
+  const hi = view.map.toSource(maxOf(edits.map((edit) => edit.to)), 1);
+  const was = linesOnly;
+  linesOnly = { from: lineStart(text, lo), to: lineEnd(text, hi) };
   try {
     const before = asBeforeLazyItemLines(() => widenAsRead(text, edits, recording, beside, blocks));
     if (!folds(before)) return before;
@@ -178,6 +199,8 @@ export function widen(
   } catch (error) {
     if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
     refused = error;
+  } finally {
+    linesOnly = was;
   }
   let next = 0;
   const replay: EditContext = original
@@ -192,19 +215,55 @@ export function widen(
   const done = widenAsRead(text, edits, replay, beside, blocks);
   if (!folds(done)) return done;
   heard.length = told;
-  if (refused) throw refused;
+  if (refused instanceof EditError) throw refused;
   throw new EditError(TAKES_IN, 'no-legal-placement');
 }
 
+/** The lines a write of the units before #2445 must stay in (`widen`): the ladder ends past them. */
+let linesOnly: Range | undefined;
+
 /** Whether `edits` (in the newest view's offsets) touch a lazy line of a paragraph that looks like
- * the start of a block (`lazyStartIn`). */
-function lazyLineEdited(text: string, edits: readonly TextChange[]): boolean {
+ * the start of a block (`lazyStartIn`), before them or after them: `item` where only the flag of
+ * #2445 reads it so (the units before it read a block there), `read` where they read it so too, or
+ * where the edit makes such a line one (`x+ cd` under a paragraph). */
+function lazyLineEdited(text: string, edits: readonly TextChange[]): 'item' | 'read' | false {
   if (edits.length === 0 || !/\n[ \t>]*(?:\d{1,9}[.)]|[-*+#>`~<])/.test(text)) return false;
   const view = newestView(text);
-  const from = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
-  const to = view.map.toSource(maxOf(edits.map((edit) => edit.to)), 1);
+  const lo = minOf(edits.map((edit) => edit.from));
+  const hi = maxOf(edits.map((edit) => edit.to));
   unitsOf(text, parse(text));
-  return lazyStartIn(from, to);
+  const from = view.map.toSource(lo, -1);
+  const to = view.map.toSource(hi, 1);
+  if (lazyDecidedIn(from, to)) return 'item';
+  if (lazyStartIn(from, to)) return 'read';
+  // Or a line that looks like one, which the edit makes a lazy line: read in its paragraph, from
+  // the blank line above it to the one under it, in the newest view after the edit.
+  if (!looksLikeAStart(view.text.slice(view.text.lastIndexOf('\n', lo - 1) + 1))) return false;
+  const after = applyChanges(view.text, edits);
+  const end = hi + after.length - view.text.length;
+  let start = after.lastIndexOf('\n', lo - 1) + 1;
+  for (let lines = 0; start > 0 && lines < 200; lines++) {
+    const top = after.lastIndexOf('\n', start - 2) + 1;
+    if (/^[ \t>]*\r?$/.test(after.slice(top, start - 1))) break;
+    start = top;
+  }
+  let stop = end;
+  for (let lines = 0; stop < after.length && lines < 200; lines++) {
+    const next = after.indexOf('\n', stop);
+    if (next === -1) {
+      stop = after.length;
+      break;
+    }
+    const lineEnd = after.indexOf('\n', next + 1);
+    if (/^[ \t>]*\r?$/.test(after.slice(next + 1, lineEnd === -1 ? after.length : lineEnd))) {
+      stop = next;
+      break;
+    }
+    stop = lineEnd === -1 ? after.length : lineEnd;
+  }
+  const region = after.slice(start, stop);
+  unitsOf(region, parse(region));
+  return lazyLineIn(lo - start, Math.max(lo, end) - start) ? 'read' : false;
 }
 
 function widenAsRead(
@@ -620,6 +679,10 @@ function widenIn(
       continue;
     }
     tried.add(key);
+    // The write of the units before #2445 is the edited lines alone, or none (`widen`).
+    if (linesOnly && (closed.lineFrom < linesOnly.from || closed.to > linesOnly.to)) {
+      throw new Untrackable('no-unit', 'No unit of these lines alone can hold this change.');
+    }
     const blocks = topLevelBlocks(units, closed);
     if (blocks > WIDEN_MOST_BLOCKS) {
       throw new Untrackable(

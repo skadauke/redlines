@@ -102,9 +102,32 @@ const LOOKS_LIKE_A_START =
  * block (`LOOKS_LIKE_A_START`), in the source. */
 let lazyStarts: Range[] = [];
 
-function noteLazy(line: Line): void {
+/** Every lazy line the last `unitsOf` read, in the source. */
+let lazyAny: Range[] = [];
+
+/** The lines the last `unitsOf` read as lazy lines only for the flag of #2445 (`Line.lazy`): read
+ * with the units before it, they start a block. */
+let lazyDecided: Range[] = [];
+
+function noteLazy(line: Line, decided = false): void {
+  lazyAny.push({ from: line.lineFrom, to: line.to });
   if (LOOKS_LIKE_A_START.test(line.text)) lazyStarts.push({ from: line.lineFrom, to: line.to });
+  if (decided) lazyDecided.push({ from: line.lineFrom, to: line.to });
 }
+
+/** Whether the last `unitsOf` read a line between `from` and `to` as a lazy line only for the flag
+ * of #2445, where the units before it read a block. */
+export function lazyDecidedIn(from: number, to: number): boolean {
+  return lazyDecided.some((line) => line.from <= to && from <= line.to);
+}
+
+/** Whether the last `unitsOf` read a lazy line of a paragraph between `from` and `to`. */
+export function lazyLineIn(from: number, to: number): boolean {
+  return lazyAny.some((line) => line.from <= to && from <= line.to);
+}
+
+/** Whether `line` looks like the start of a block (`LOOKS_LIKE_A_START`). */
+export const looksLikeAStart = (line: string): boolean => LOOKS_LIKE_A_START.test(line);
 
 /** Whether the last `unitsOf` read a lazy line that looks like the start of a block between `from`
  * and `to` (in the source), ends included. */
@@ -115,6 +138,8 @@ export function lazyStartIn(from: number, to: number): boolean {
 /** The units of the body of a file: its top-level blocks, with the containers in them. */
 export function unitsOf(text: string, parsed: Parsed, region?: Range): Unit[] {
   lazyStarts = [];
+  lazyAny = [];
+  lazyDecided = [];
   const stop = region?.to ?? parsed.ledgerRange?.from ?? text.length;
   const lines: Line[] = [];
   for (let at = region?.from ?? bodyStart(text); at <= stop;) {
@@ -282,7 +307,7 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
             !blank(lines[k - 1]!)
           ) {
             // A lazy line: it goes on the paragraph above.
-            noteLazy(line);
+            noteLazy(line, startsBlock(line.text));
             inner.push(line);
             end = k;
           } else break;
@@ -316,7 +341,7 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
             ((lazyItemLines && lines[end + 1]!.lazy) || !startsBlock(lines[end + 1]!.text))
           ) {
             end++;
-            noteLazy(lines[end]!);
+            noteLazy(lines[end]!, startsBlock(lines[end]!.text));
           }
           // A line of dashes and nothing else right under the paragraph is its underline, a setext
           // heading, as `===` is, and no rule (`a⏎---`; `- - -` stays a rule): one unit, which a
@@ -447,8 +472,10 @@ function readList(
       ) {
         // (Only under a paragraph: a table's row or a heading takes no lazy line, and the line is
         // read in the item as before.)
-        if (!NO_LAZY_AFTER.test(lines[j - 1]!.text)) lazy.add(j);
-        noteLazy(next);
+        if (!NO_LAZY_AFTER.test(lines[j - 1]!.text)) {
+          lazy.add(j);
+          noteLazy(next);
+        }
         last = j;
         continue;
       }
