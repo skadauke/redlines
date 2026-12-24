@@ -7,7 +7,7 @@ import { GFM } from '@lezer/markdown';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, parsedField, type ViewMode } from '../index.ts';
 import { idFor, longDocument } from '../test-documents.ts';
-import { buildTables, type Table, tablesField, tablesOf } from '../table/model.ts';
+import { buildTables, type Table, tableStats, tablesOf } from '../table/model.ts';
 import { struckStats, trackedDecorations } from '../tracked/decorations.ts';
 import { previewDecorations } from './decorations.ts';
 
@@ -335,45 +335,21 @@ describe('a long document with a table', () => {
     );
   });
 
-  // The rows a change rebuilds are pinned by count elsewhere (`layoutStats`).
-  timed('keeps the table layer’s share of a row edit small', () => {
-    // A state with the markdown parse and nothing else, and one that has the tables too: what they
-    // differ by is the layer's share.
-    const make = (extra: boolean) => {
-      const view = new EditorView({
-        state: EditorState.create({
-          doc,
-          extensions: [markdown({ extensions: [GFM] }), ...(extra ? [tablesField] : [])],
-        }),
-        parent: document.body,
-      });
-      forceParsing(view, doc.length, 10_000);
-      // The parse that went on is read by the field at the next transaction.
-      const state = view.state.update({ selection: { anchor: 0 } }).state;
-      view.destroy();
-      return state;
-    };
-    const apply = (state: EditorState) => {
-      const edit = () => state.update({ changes: { from: cell, insert: 'x' } }).state;
-      edit();
-      const runs: number[] = [];
-      for (let i = 0; i < 60; i++) {
-        const start = performance.now();
-        edit();
-        runs.push(performance.now() - start);
-      }
-      return median(runs);
-    };
-    const withState = make(true);
-    expect(tablesOf(withState)[0]?.rows).toHaveLength(301);
-    const plain = apply(make(false));
-    const withTables = apply(withState);
-    console.log(
-      `table layer's share: ${(withTables - plain).toFixed(3)} ms (${plain.toFixed(2)} -> ${withTables.toFixed(2)})`,
-    );
-    // Under 1 ms here, and on a slower machine (CI's runners take about twice as long) under what the
-    // markdown parse alone takes for the same edit: never a table read whole.
-    expect(withTables - plain).toBeLessThan(Math.max(1, plain));
+  // The table layer's share of a row edit, counted: the edit reads its row again and no table
+  // whole (#2195). A timing of the share took the best of interleaved runs and still could not tell
+  // a whole rebuild per edit from none (the layer's share is under the timer's noise here), and a
+  // busy runner moved it; a count it can't move. The rows the layout builds are pinned by count
+  // too (`layoutStats`).
+  it('reads one row again for a row edit, and no table whole', () => {
+    const state = loaded();
+    expect(tablesOf(state)[0]?.rows).toHaveLength(301);
+    for (const insert of ['x', 'y', 'z']) {
+      tableStats.tables = 0;
+      tableStats.rows = 0;
+      const next = state.update({ changes: { from: cell, insert } }).state;
+      expect(tablesOf(next)[0]?.rows).toHaveLength(301);
+      expect(tableStats).toEqual({ tables: 0, rows: 1 });
+    }
   });
 
   it('keeps the tables of the state equal to a rebuild after keystrokes', () => {
