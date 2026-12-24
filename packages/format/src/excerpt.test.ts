@@ -50,6 +50,30 @@ describe('excerptOf', () => {
     });
   }
 
+  for (const eol of ['\n', '\r\n']) {
+    const list = Array.from({ length: 3000 }, (_, i) => `- item ${i} of the list`).join(eol);
+    const name = eol === '\n' ? 'LF' : 'CRLF';
+    it(`reads a tight list beside the changes from its item next to them, with \`items\` (${name})`, () => {
+      for (const [where, body] of [
+        ['above', `${list}${eol}${eol}The <!--ins k3x9-->new<!--/k3x9--> lamp.`],
+        ['below', `The <!--ins k3x9-->new<!--/k3x9--> lamp.${eol}${eol}${list}`],
+      ] as const) {
+        const text = file(body, { k3x9: 'bo' }).replaceAll(/\r?\n/g, eol);
+        const at = text.indexOf('lamp');
+        const edit = [{ from: at, to: at, insert: 'x' }];
+        const part = excerptOf(text, parse(text), edit, { shortest: 0, items: true })!;
+        const head = part.text.slice(0, part.ledgerAt);
+        expect(head, where).toContain('The <!--ins k3x9-->new<!--/k3x9--> lamp.');
+        // One item of the list, the one next to the paragraph.
+        expect(head.match(/^- item /gm), where).toHaveLength(1);
+        expect(head, where).toContain(where === 'above' ? '- item 2999 ' : '- item 0 ');
+        expect(part.toFile(part.toExcerpt(at)), where).toBe(at);
+        // Without `items`, the list is more than half the body: the file is read whole.
+        expect(excerptOf(text, parse(text), edit, { shortest: 0 }), where).toBeUndefined();
+      }
+    });
+  }
+
   it('reads a file that mixes its line breaks whole', () => {
     const body = `${filler(400, '\n')}\r\n\r\nThe <!--ins k3x9-->new<!--/k3x9--> lamp.\n\nAfter.`;
     const text = file(body, { k3x9: 'bo' });
