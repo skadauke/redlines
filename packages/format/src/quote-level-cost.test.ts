@@ -201,7 +201,14 @@ describe.skipIf(!process.env['REDLINES_COST'])('a quote one level deeper, its co
     const key = tab(quote(2000, false));
     const { ratio } = ratioOf(
       () => {
-        for (let n = 0; n < 4; n++) key();
+        // Each press asks (throws): caught one by one, so that all four are timed.
+        for (let n = 0; n < 4; n++) {
+          try {
+            key();
+          } catch {
+            // Asked, as the row above.
+          }
+        }
       },
       tab(quote(2000, false, false)),
     );
