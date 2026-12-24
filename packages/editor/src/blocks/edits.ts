@@ -26,7 +26,15 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { acceptChoices, calloutHead, setTrackingEffect, trackingField } from '../tracked/typing.ts';
+import { heldEditEffect } from '../tracked/ask.ts';
+import {
+  acceptChoices,
+  calloutHead,
+  probeAnnotation,
+  refusedEditEffect,
+  setTrackingEffect,
+  trackingField,
+} from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -2396,12 +2404,115 @@ function breakAgain(
     state.field(trackingField, false) &&
     (othersIn(state, block.lines.from, block.lines.to) || foldsTheirs(state, edit))
   ) {
+    // The break and the next line's first letter replaced, the new break in the replacement's new
+    // text: their mark stays outside it, as it is (#2478).
+    const narrow = breakAgainNarrow(state, there, lead);
+    if (narrow) return narrow;
+    // Beside a run of breaks (a third Shift-Return), the whole run, from its first break (m1 of
+    // #2510's review).
+    const run = hardBreakRunAt(state, block, there.to);
+    if (run && (run.from !== there.from || run.to !== there.to)) {
+      // The new break where the plain edit puts it, at the caret's break, and the caret after it
+      // (I3 of #2510's second review).
+      const longer = breakAgainNarrow(state, run, lead, there.to);
+      if (longer) return longer;
+    }
     return {
       ...nothing(state),
       refusal: breakTakesTheirs(state, block.lines.from, block.lines.to),
     };
   }
   return edit;
+}
+
+/**
+ * Shift-Return again beside another person's mark, with Track Changes on (#2478): the old hard
+ * break and the next line's first letter, written again with one more break between them, which
+ * the tracked layer writes as a replacement of just those (format §3.4). Null where the next line
+ * starts with a marker or an emphasis delimiter, where the letter is in another person's mark, or
+ * where that write would take their mark in, refuse, or ask.
+ */
+function breakAgainNarrow(
+  state: EditorState,
+  there: { from: number; to: number },
+  lead: string,
+  /** Where in `there` the new break goes: at its end, or inside a run of breaks. */
+  breakAt = there.to,
+): KeyEdit | null {
+  const line = state.doc.lineAt(there.to);
+  const at = there.to;
+  // In the new text of the author's own replacement: the new line after the old break's backslash,
+  // which the replacement takes in as its text.
+  const syntax = state.sliceDoc(there.from, there.from + 1) === '\\' ? there.from + 1 : -1;
+  if (syntax !== -1 && inOwnSub(state, there.from, at)) {
+    const own: KeyEdit = {
+      changes: [{ from: syntax, insert: `\n${lead}\\` }],
+      selection: EditorSelection.single(at + lead.length + 2),
+      userEvent: 'input.break.line',
+    };
+    if (madeAsIs(state, own)) return own;
+  }
+  if (at >= line.to || state.sliceDoc(at, at + 4) === '<!--') return null;
+  if (/[*_~`\\[<!]/.test(state.sliceDoc(at, at + 1))) return null;
+  // Not where the letter is in another person's mark, its markers or its text: rejecting their
+  // insertion would take the author's break with it (#2432's guard; m3 of #2510's review).
+  if (othersIn(state, at, at + 1) || inTheirText(state, at)) return null;
+  const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
+  const end = at + (code > 0xffff ? 2 : 1);
+  const insert = `${state.sliceDoc(there.from, breakAt)}\\\n${lead}`;
+  const after = state.sliceDoc(breakAt, end);
+  const edit: KeyEdit = {
+    changes: [{ from: there.from, to: end, insert: insert + after }],
+    selection: EditorSelection.single(there.from + insert.length),
+    userEvent: 'input.break.line',
+    caretAfterText: { from: there.from, text: insert },
+  };
+  return madeAsIs(state, edit) ? edit : null;
+}
+
+/** Whether the character at `at` is in the text of a mark of someone other than the author. */
+function inTheirText(state: EditorState, at: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  return !!parsed?.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(({ open, close }) => !!close && open.to <= at && close.from > at),
+  );
+}
+
+/** Whether `[from, to)` is in the new text of a replacement of the author's own. */
+function inOwnSub(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  return !!parsed?.marks.some(
+    (mark) =>
+      mark.kind === 'sub' &&
+      mark.entry.by === me &&
+      mark.segments.some(({ open, close }) => !!close && open.to <= from && close.from >= to),
+  );
+}
+
+/** Whether the tracked layer writes `edit` as it is, no refusal, no question, and every pending
+ * mark of another person's is still in the file: one probe, not dispatched. */
+function madeAsIs(state: EditorState, edit: KeyEdit): boolean {
+  const tr = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+    annotations: probeAnnotation.of(true),
+  });
+  if (tr.effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect))) {
+    return false;
+  }
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = (
+    parsed: { marks: readonly { id: string; entry: { by: string } }[] } | undefined,
+  ) => parsed?.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id) ?? [];
+  const before = theirs(state.field(parsedField, false));
+  if (before.length === 0) return true;
+  const after = new Set(theirs(tr.state.field(parsedField, false)));
+  return before.every((id) => after.has(id));
 }
 
 /**
