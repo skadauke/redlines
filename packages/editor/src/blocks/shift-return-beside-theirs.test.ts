@@ -282,7 +282,14 @@ describe('Return in a setext heading, or Shift-Return before a table row: as at 
     for (const crlf of [false, true]) {
       it(`${doc}, ${JSON.stringify(keys)}${crlf ? ' (CRLF)' : ''}`, () => {
         const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
-        const on = runScript({ name: start, doc: start, keys, tc: true, others: 'bo', expect: {} });
+        const on = runScript({
+          name: start,
+          doc: start,
+          keys: [...keys],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
         expect(on.refusals.length).toBe(0);
         const written = on.file.slice(0, on.file.indexOf('<!-- redlines'));
         expect(written.includes('\r\n')).toBe(crlf);
