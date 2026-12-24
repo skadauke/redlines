@@ -7,3 +7,9 @@
  * without tracking, which keeps them as they are. */
 export const TAKES_IN =
   "This change can't be tracked without taking in the pending changes and comments next to it.";
+
+/** Why an inline format change is refused where its replacement would take in another person's
+ * pending change and the change made without tracking can't keep theirs either (#2488): it is theirs
+ * to decide first. The editor asks whether to accept it (`pendingInTheWay`). */
+export const THEIRS_FIRST =
+  "This change would take in another person's pending change. Accept or reject it first.";
