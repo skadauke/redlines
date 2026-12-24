@@ -194,9 +194,8 @@ export function widen(
   if (lazy === 'read') {
     // Read so before #2445 too: the write the units before it make, without their mark.
     const done = asBeforeLazyItemLines(() => widenAsRead(text, edits, ctx, beside, blocks));
-    if (!folds(done)) return done;
-    heard.length = told;
-    throw theirsTakenIn(changesHeld);
+    if (folds(done)) theirsTakenIn(changesHeld);
+    return done;
   }
   const view = newestView(text);
   const lo = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
@@ -228,22 +227,21 @@ export function widen(
     () => widenAsRead(text, edits, replay(), beside, blocks),
     () => asBeforeLazyItemLines(() => widenAsRead(text, edits, replay(), beside, blocks)),
   ];
-  let folded = false;
-  let first: Untrackable | EditError | undefined;
-  for (const attempt of tries) {
+  for (const attempt of tries.slice(0, 2)) {
     try {
       const done = attempt();
       if (!folds(done)) return done;
-      folded = true;
-      heard.length = told;
     } catch (error) {
       if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
-      // (The first try's own limit is no answer.)
-      if (attempt !== tries[0]) first ??= error;
     }
+    heard.length = told;
   }
-  if (folded || !first) throw theirsTakenIn(changesHeld);
-  throw first;
+  // Else what the units before #2445 make: their refusal, or their write, which holds the mark. That
+  // write is told of (`theirsTakenInSoFar`): where the file's write is one that folds their mark,
+  // their change is in the edit's way, and the editor asks (`trackedEdits`).
+  const done = tries[2]!();
+  if (folds(done)) theirsTakenIn(changesHeld);
+  return done;
 }
 
 /** How many times `widen` found another person's mark in the way of a lazy line's edit (#2445): a
@@ -256,12 +254,9 @@ let theirsTakenInWhy = THEIRS_TAKEN_IN;
 /** Why the last edit that `theirsTakenInSoFar` counts was refused. */
 export const theirsTakenInMessage = (): string => theirsTakenInWhy;
 
-function theirsTakenIn(changes: boolean): EditError {
+function theirsTakenIn(changes: boolean): void {
   theirsTakenInCount++;
   theirsTakenInWhy = changes ? THEIRS_TAKEN_IN : TAKES_IN;
-  return changes
-    ? new EditError(THEIRS_TAKEN_IN, 'no-legal-placement')
-    : new EditError(TAKES_IN, 'no-legal-placement');
 }
 
 /** The lines a write of the units before #2445 must stay in (`widen`): the ladder ends past them. */

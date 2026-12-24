@@ -43,11 +43,11 @@ function load(doc: string, answers: UntrackedAnswer[]) {
   return { editor, asked };
 }
 
-// Each line `1. cd` is a lazy line of the paragraph above it, which only the paragraph's
+// Each line `2. cd` is a lazy line of the paragraph above it, which only the paragraph's
 // replacement holds, and every replacement of it would take Bo's change into Ada's (#2445).
 const ROWS = [
-  ['1.   pa ra\n    ‸1. cd <!--ins k3x9-->bo<!--/k3x9--> ef\n', { k3x9: 'bo' }],
-  ['1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    ‸1. cd ef\n', { q7mt: 'bo' }],
+  ['1.   pa ra\n    ‸2. cd <!--ins k3x9-->bo<!--/k3x9--> ef\n', { k3x9: 'bo' }],
+  ['1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    ‸2. cd ef\n', { q7mt: 'bo' }],
   ['pa <!--sub q7mt old-->new<!--/q7mt--> ra\n‸2. cd ef\n', { q7mt: 'bo' }],
 ] as const;
 

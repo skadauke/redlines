@@ -100,8 +100,8 @@ describe('#2445: a write on such a line takes no other person’s mark in', () =
 
   it('where only the paragraph’s replacement would do, and it holds Bo’s mark: his to accept', () => {
     for (const [body, marks] of [
-      ['1.   pa ra\n    ‸1. cd <!--ins k3x9-->bo<!--/k3x9--> ef\n', { k3x9: 'bo' }],
-      ['1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    ‸1. cd ef\n', { q7mt: 'bo' }],
+      ['1.   pa ra\n    ‸2. cd <!--ins k3x9-->bo<!--/k3x9--> ef\n', { k3x9: 'bo' }],
+      ['1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    ‸2. cd ef\n', { q7mt: 'bo' }],
       // At the top level too, where the line was read as the paragraph's before.
       ['pa <!--sub q7mt old-->new<!--/q7mt--> ra\n‸2. cd ef\n', { q7mt: 'bo' }],
     ] as const) {

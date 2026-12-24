@@ -992,6 +992,31 @@ const THEIR_BREAK_CHANGED =
  */
 const theirsInTheWay = new WeakSet<EditError>();
 
+/** Whether `changes` take a pending mark of anyone but `ctx`'s author out of the file's marks: into
+ * a replacement's old text, where it is no longer read (#2445). */
+function foldsTheirs(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  ctx: EditContext,
+): boolean {
+  // (A mark the edit itself runs into is the edit's to hold, as a replacement of a selection holds
+  // one in its old text.)
+  const touched = (mark: MarkRange) =>
+    edits.some((edit) =>
+      mark.segments.some(
+        (segment) =>
+          edit.from <= (segment.close ?? segment.open).to && segment.open.from <= edit.to,
+      ),
+    );
+  const theirs = parse(text).marks.filter(
+    (mark) => mark.entry.by !== ctx.author.handle && !touched(mark),
+  );
+  if (theirs.length === 0) return false;
+  const kept = new Set(parse(applyChanges(text, changes)).marks.map((mark) => mark.id));
+  return theirs.some((mark) => !kept.has(mark.id));
+}
+
 /**
  * Whether `error` refused an edit on a definition's lines because another person's pending change is
  * in every unit that holds it (#1997). The editor asks to make the edit untracked first; where that
@@ -6246,8 +6271,11 @@ export function trackedEdits(
   // Another person's mark was in the way of a write on a lazy line: another writer's write, or its
   // refusal, is not the answer: their change is theirs to accept, or their comment kept by an edit
   // without tracking, as where no writer makes one (#2445).
-  const theirsInTheWay = () => {
+  // Only where the file's write folds another person's mark: another writer's write that keeps it
+  // stands.
+  const theirsInTheWay = (made: TrackedEdits) => {
     if (theirsTakenInSoFar() === taken) return;
+    if (!foldsTheirs(text, edits, made.changes, ctx)) return;
     throw theirsTakenInMessage() === TAKES_IN
       ? new EditError(TAKES_IN, 'no-legal-placement')
       : new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
@@ -6258,7 +6286,6 @@ export function trackedEdits(
       written = write();
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
-      theirsInTheWay();
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
       if (bare) return bare;
       throw error;
@@ -6271,7 +6298,7 @@ export function trackedEdits(
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
-    theirsInTheWay();
+    theirsInTheWay(made);
     return made;
   });
 }
