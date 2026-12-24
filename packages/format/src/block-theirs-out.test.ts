@@ -9,6 +9,7 @@ import { applyChanges } from './changes.ts';
 import { withoutTheirsKeptOut } from './edits-widen.ts';
 import { trackedFormat, type FormatOp } from './formatting.ts';
 import { expectSound } from './oracle.ts';
+import { readHtml } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { bodyOf, file } from './test-helpers.ts';
 import { newestView, originalView } from './views.ts';
@@ -109,8 +110,9 @@ describe('a block command leaves another person’s marks out of its replacement
     });
     const at = text.indexOf('a1 one');
     const op: FormatOp = { kind: 'quote', on: true };
-    expect(withoutTheirsKeptOut(() => classOf(text, at, op)).cls, 'before: Bo’s marks held').toBe(
-      'fold',
+    // (A quote put on never holds their marks, #2289: without #2411's write it is written apart.)
+    expect(withoutTheirsKeptOut(() => classOf(text, at, op)).cls, 'before: Bo’s marks out').toBe(
+      'sound',
     );
     const { cls, after } = classOf(text, at, op);
     expect(cls).toBe('sound');
@@ -138,13 +140,17 @@ describe('a block command leaves another person’s marks out of its replacement
               const key = `${before.cls}->${now.cls}`;
               counts[key] = (counts[key] ?? 0) + 1;
               const written = (c: Class) => c !== 'refused' && c !== 'none';
+              // (Read alike: a quote put on is written apart from their marks without #2411's write
+              // too, #2289, and its blocks may stand apart, a blank line between them.)
               const asked =
                 !written(before.cls) ||
                 !written(now.cls) ||
-                newestView(before.after).text === newestView(now.after).text;
+                readHtml(newestView(before.after).text) === readHtml(newestView(now.after).text);
+              const better =
+                (before.cls === 'fold' || before.cls === 'refused') && now.cls === 'sound';
               if (
                 (before.cls === 'sound' && now.cls !== 'sound') ||
-                (before.cls !== now.cls && !(before.cls === 'fold' && now.cls === 'sound')) ||
+                (before.cls !== now.cls && !better) ||
                 !asked
               ) {
                 worse.push(`${key} ${JSON.stringify(op)} at ${at}: ${JSON.stringify(body)}`);
@@ -156,7 +162,10 @@ describe('a block command leaves another person’s marks out of its replacement
       }
     }
     expect(worse).toEqual([]);
-    // Only folds change, to the write that leaves Bo's marks out.
-    expect(counts['fold->sound'] ?? 0).toBeGreaterThanOrEqual(18);
+    // Only folds and asks change, to the write that leaves Bo's marks out. (Without #2411's write,
+    // a quote put on is written apart from them already, #2289: 6 folds and 3 asks are left for it.)
+    expect((counts['fold->sound'] ?? 0) + (counts['refused->sound'] ?? 0)).toBeGreaterThanOrEqual(
+      9,
+    );
   }, 120_000);
 });
