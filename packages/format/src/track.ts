@@ -160,6 +160,9 @@ import {
   ordersReadOtherwiseNear,
   readsOtherExactly,
   readsOtherMicromark,
+  itemsFromListAbove,
+  itemsJoinListAbove,
+  markerAfterItems,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -1207,7 +1210,9 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
  * blank line apart from the text above and below them or none, or one each side where no list is
  * above, which the typed list would go on; and not in front of an item's later lines. Elsewhere
  * the break is the line's, as before, which is refused: the insertion's opener alone on its line
- * between a list and the typed items, or a blank line of the run left stray (#2215).
+ * between a list and the typed items, or a blank line of the run left stray. Items a blank line
+ * below a list, which that opener would part from it, are written as the list's replacement
+ * (`itemsBelowList`, #2215).
  */
 function itemTypedAlone(where: TypedAt | undefined): boolean {
   if (!where || where.rest.trim() !== '') return false;
@@ -6629,6 +6634,24 @@ function editsWideningAll(
   return stands(fine) ? fine : whole();
 }
 
+/**
+ * Whether `changes` replace text that holds another person's pending change or comment: a write
+ * that would fold it into the author's replacement (#2319).
+ */
+function takesOthers(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = parse(text).marks.filter((mark) => mark.entry.by !== author);
+  return changes.some(
+    (change) =>
+      change.from < change.to &&
+      theirs.some((mark) =>
+        mark.segments.some(
+          (segment) =>
+            segment.open.from < change.to && (segment.close ?? segment.content).to > change.from,
+        ),
+      ),
+  );
+}
+
 /** The id of the author's own pending insertion or replacement whose new text holds all of `edits`,
  * when no other person's holds them inside it. */
 function ownAround(
@@ -6686,6 +6709,18 @@ function editsWideningIn(
   const asked = edits;
   const taking = edits.length === 1 ? takingEmptiedItem(text, edits[0]!) : undefined;
   if (taking) edits = [taking];
+  // Items written a blank line below a list (#2215): the list's last item, with the blank lines,
+  // holds them. Tried first, as one unit, before the fine forms, which read the whole file again.
+  const below = widening ? itemsFromListAbove(text, edits) : undefined;
+  // Only items that join the list: other lines are an insertion as typed, which reads alike.
+  if (below && itemsJoinListAbove(text, edits)) {
+    try {
+      const done = widenedAtOnce(text, below, ctx, false, true);
+      if (done && !takesOthers(text, done.changes, ctx.author.handle)) return done;
+    } catch {
+      // no unit holds it: the fine forms are tried
+    }
+  }
   // A block's start typed into an empty item is a block of its own in the newest view, and the file
   // reads it as text of the item (#583): the whole item is written as a replacement.
   if (edits.some((edit) => startsBlockInEmptyItem(text, edit))) {
@@ -6803,7 +6838,20 @@ function editsWideningIn(
           try {
             // A deletion out of a moved copy past its end is no fine write at all, as for a
             // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
-            whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
+            // Items written below a list, past its blank lines: the same edit made from the list's
+            // end, which the list's last item holds with the blank lines, first; the list's own
+            // ladder would take the block after it in too (#2215).
+            const below = itemsFromListAbove(text, list);
+            if (below) whole = widenedAtOnce(text, below, again(), false, true);
+            // Where that fails, the list's own ladder, unless it would take in a change's marker in
+            // the block after the items, which is never folded into the replacement.
+            if (!whole && !(below && markerAfterItems(text, list))) {
+              whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
+            }
+            // Items below a list never fold another person's change into a replacement (#2319).
+            if (below && whole && takesOthers(text, whole.changes, ctx.author.handle)) {
+              whole = undefined;
+            }
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.
@@ -6954,6 +7002,15 @@ function editsWideningIn(
   if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
+    // Items below a list never fold another person's change into a replacement (#2319): where the
+    // replacement around them would, the edit is refused, as at the Epic.
+    if (
+      below &&
+      error instanceof EditError &&
+      takesOthers(text, whole.changes, ctx.author.handle)
+    ) {
+      throw error;
+    }
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
     if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {
