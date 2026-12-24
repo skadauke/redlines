@@ -672,9 +672,12 @@ The window, on the desktop:
   their mark, at the end of the block's line where their mark is further on, or starts after it,
   which keeps it live and theirs (#2413); where no such write reads alike, it asks to make the
   edit without tracking (#2405), and Make Edit makes the key's edit as Track Changes off would. In
-  front of a heading's `#` on the file's first line no such write reads alike (the format replaces
-  the heading's text alone, which leaves the quote mark, or the whole quote or list), so the key
-  asks there.
+  front of a heading's `#` on the first line of a quote or an item (on the file's first line too),
+  or at the start of a paragraph in a quote (two quotes deep, or an item in a quote), with their
+  change after it to the end of its top-level block (the rest of the quote or list, a tight next
+  item, a list right under the quote, a separate quote after a blank line; not past a loose next
+  item or a lazy line, where it asks), it writes the line's own replacement, from the line's start with the quote marks or the
+  bullet in it, which ends before their change (#2496): nothing is asked.
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
@@ -2762,7 +2765,10 @@ syntax Markdown needs, and never shows them.
   typed after them go when the caret leaves, since breaks at a paragraph's end read as none. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
+  does. In an open empty paragraph (the one Return or ⌘↩ opened, or Shift-Return itself beside a
+  heading), where a line break has nothing to break and Markdown can't write one, it does what
+  Return does there too (#2552); but in the paragraph ⌘↩ opened in a list item and in the one under
+  a callout's head, where Return itself writes wrong (#2584, #2585), it does nothing yet. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
   after it) or a Quarto div's opening fence, it opens an empty paragraph between the two, the caret
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
   (#2018). At the end of the head's own line, with text under it, it does the same (#2189). Above a
