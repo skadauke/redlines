@@ -1830,6 +1830,19 @@ function coverBreaks(
         to = found.end;
         continue;
       }
+      // Inside the prefix after the author's own split, an item's marker that Enter typed: it is
+      // her own new text, so the split is cancelled with its break, and the break is typed again
+      // with what replaces the marker, its line breaks as new splits (#2367). Moved past the
+      // prefix, the change would leave the marker it replaces in place.
+      // Not white space alone, which turns the item into code or a blank line, refused as before.
+      if (insidePrefix && to <= found.end && from > found.start && from < to && /\S/.test(typed)) {
+        lead = visibleText(plan.text, plan.markers, found.start, from);
+        tail = visibleText(plan.text, plan.markers, to, found.end);
+        retype = true;
+        from = found.start;
+        to = found.end;
+        continue;
+      }
       // A range that starts inside the underline of a setext heading that the break holds, or
       // behind it, and does not take all of it, starts behind it: the underline is the heading's
       // own, and a deletion that took it would leave a paragraph (#372). No marker may stand
