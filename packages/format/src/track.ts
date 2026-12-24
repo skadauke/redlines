@@ -145,7 +145,7 @@ import {
   NOT_CODE,
   theirChange,
 } from './code-edit.ts';
-import { widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { theirsKeptOut, widenedAtOnce, widenedEdits } from './edits-widen.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -6886,7 +6886,8 @@ function editsWideningIn(
               takesInAsked.add(question);
               throw question;
             }
-            return whole;
+            // An ordinary key never folds another person's change into the replacement (#2462).
+            return keyKeepsTheirsOut(text, list, whole, again) ?? whole;
           }
           // The escaped pipe is never written wrong: the base refused it.
           if (escapedOther) throw new ReadsOtherwise();
@@ -7011,6 +7012,8 @@ function editsWideningIn(
     ) {
       throw error;
     }
+    const apart = keyKeepsTheirsOut(text, edits, whole, again);
+    if (apart) return apart;
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
     if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {
@@ -7615,6 +7618,53 @@ function definitionReadsOtherwise(
 
 /** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
  * deciding the author's change would decide theirs. */
+/**
+ * An ordinary key (text typed at the caret, a line break with it where the editor writes the item
+ * that Return opened as the key is typed) whose unit's replacement would hold another person's
+ * pending change in its old text (#2462: a list marker typed in that item, `- *`, widened to the
+ * list with their insertion in it): their change is never
+ * folded into the author's. The write that leaves their marks out of its old text
+ * (`theirsKeptOut`), where one reads right; otherwise the key is asked about, in words that name
+ * whose change it would take in, and the editor offers to make it without tracking, which keeps
+ * their change as it is. Undefined where the key is no ordinary one or the replacement holds none
+ * of theirs: the replacement stands.
+ */
+function keyKeepsTheirsOut(
+  text: string,
+  edits: readonly TextChange[],
+  whole: TrackedEdits,
+  again: () => EditContext,
+): TrackedEdits | undefined {
+  if (edits.length !== 1) return undefined;
+  const [edit] = edits;
+  if (!edit || edit.from !== edit.to || edit.insert === '') return undefined;
+  // (a table's cells keep their own rule: the table's replacement holds marks in its cells, and
+  // every order of deciding them reads alike, format §3.12)
+  if (scopeOf(text, edit.from, edit.to) === 'cell') return undefined;
+  const { author } = again();
+  const parsed = parse(text);
+  const theirs = parsed.marks.filter((mark) => mark.entry.by !== author.handle);
+  if (theirs.length === 0) return undefined;
+  const ids = new Set(theirs.map((mark) => mark.id));
+  const held = payloadMarksOf(parse(applyChanges(text, whole.changes)))
+    .map(({ mark }) => mark.id)
+    .filter((id) => ids.has(id));
+  if (held.length === 0) return undefined;
+  const kept = theirsKeptOut(text, edits, again(), { held });
+  if (kept) return kept;
+  const named = [
+    ...new Set(
+      theirs.filter((mark) => held.includes(mark.id)).map((mark) => nameOf(parsed, mark, author)),
+    ),
+  ];
+  const list =
+    named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : (named[0] ?? '');
+  throw new EditError(
+    `This change can't be tracked without taking in ${list} next to it.`,
+    'no-legal-placement',
+  );
+}
+
 function holdsTheirs(text: string, changes: readonly TextChange[], author: string): boolean {
   const theirs = new Set(
     parse(text)

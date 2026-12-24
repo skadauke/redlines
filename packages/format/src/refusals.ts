@@ -718,6 +718,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced",
   ],
   [
+    'packages/format/src/track.ts',
+    "This change can't be tracked without taking in $",
+    'alert',
+    "#2462: an ordinary key (a list marker typed in the item that Return opened, `- *`) whose fine write reads otherwise and whose unit's replacement would fold another person's change into its old text, where no write leaves their marks out (`theirsKeptOut`): the words name whose change, and the editor asks to make the key without tracking, which keeps every mark; it wrote the fold before",
+  ],
+  [
     'packages/editor/src/blocks/joins.ts',
     'TAKES_IN',
     'alert',

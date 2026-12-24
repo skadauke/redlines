@@ -4838,7 +4838,14 @@ item's) is read the same way: its split stands alone on that line, a block of th
 text after the break, which the white space stays behind, can leave the list. The list then reads
 otherwise than its newest view (a tight list made loose by that block), and the unit is replaced.
 Where that replacement would take another person's pending change into its old text, the edit is
-asked about instead, and is made without tracking only if the person agrees (#2291).
+asked about instead, and is made without tracking only if the person agrees (#2291). A key typed at the caret
+is held to the same: a list marker typed in the item that Return opened (`- pw bo⏎- ‸` and `*`, an
+item that holds an empty item, which a marker beside the `*` would make a paragraph) has no fine
+write, and the list's replacement would take another person's change above it into its old text.
+It is written so that their marks stay out of the replacement's old text where that reads right,
+and where nothing does the key is asked about, in words that name their change ("This change can't
+be tracked without taking in Bo Chen's insertion next to it."), and is made without tracking only if
+the person agrees; never folded (#2462). A table's cells keep their own rule (§3.12).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
