@@ -7,6 +7,7 @@ import {
   type Editor,
   type MarkupView,
   type MetPerson,
+  type UntrackedAsker,
 } from '@redlines/editor';
 import { accept, acceptMarks, EditError, reject, rejectMarks } from '@redlines/format';
 import type { HostDocumentData } from '@redlines/plugin-api';
@@ -87,9 +88,12 @@ export function mount(
     review: options = {},
     people,
     markupView,
+    ask,
   }: {
     refuse?: boolean;
     real?: boolean;
+    /** The host's sheet, which asks before an Accept that settles others' changes (#2325). */
+    ask?: UntrackedAsker;
     review?: Partial<ReviewOptions>;
     people?: readonly MetPerson[];
     markupView?: MarkupView;
@@ -103,6 +107,7 @@ export function mount(
     author: me,
     ...(people ? { people } : {}),
     ...(markupView ? { markupView } : {}),
+    ...(ask ? { askUntracked: ask } : {}),
     onNotice: (message) => notices.push(message),
   });
   // happy-dom fires `selectionchange` while CodeMirror is still writing a focused editor's
@@ -111,20 +116,22 @@ export function mount(
   editor.view.focus = () => {};
   editor.view.contentDOM.focus = () => {};
   const decided: Mounted['decided'] = [];
-  const decide = (how: 'accept' | 'reject') => (id: string | readonly string[]) => {
-    if (refuse) throw new EditError(REFUSAL, 'unreadable-ledger');
-    const text = editor.view.state.doc.toString();
-    const changes =
-      typeof id !== 'string'
-        ? how === 'accept'
-          ? acceptMarks(text, id)
-          : rejectMarks(text, id)
-        : how === 'accept'
-          ? accept(text, id)
-          : reject(text, id);
-    for (const each of typeof id === 'string' ? [id] : id) decided.push({ id: each, how });
-    editor.view.dispatch({ changes });
-  };
+  const decide =
+    (how: 'accept' | 'reject') => (id: string | readonly string[], done?: () => void) => {
+      if (refuse) throw new EditError(REFUSAL, 'unreadable-ledger');
+      const text = editor.view.state.doc.toString();
+      const changes =
+        typeof id !== 'string'
+          ? how === 'accept'
+            ? acceptMarks(text, id)
+            : rejectMarks(text, id)
+          : how === 'accept'
+            ? accept(text, id)
+            : reject(text, id);
+      for (const each of typeof id === 'string' ? [id] : id) decided.push({ id: each, how });
+      editor.view.dispatch({ changes });
+      done?.();
+    };
   if (!real) {
     editor.accept = decide('accept');
     editor.reject = decide('reject');
