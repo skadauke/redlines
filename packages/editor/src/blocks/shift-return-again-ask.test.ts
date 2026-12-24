@@ -16,8 +16,12 @@ afterEach(() => {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-const LEDGER = (id: string) =>
-  `\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada}\n  bo: {name: Bo Chen}\nmarks:\n  ${id}: {by: bo, at: 2026-11-01T10:00Z}\n-->\n`;
+// A change of Bo's is listed under `marks:`; a comment of his is a thread under `comments:`, with
+// its text, or it is no comment at all.
+const LEDGER = (id: string, comment = false) =>
+  comment
+    ? `\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada}\n  bo: {name: Bo Chen}\ncomments:\n  ${id}:\n    by: bo\n    at: 2026-11-01T10:00Z\n    text: |-\n      Is this right?\n-->\n`
+    : `\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada}\n  bo: {name: Bo Chen}\nmarks:\n  ${id}: {by: bo, at: 2026-11-01T10:00Z}\n-->\n`;
 
 function load(doc: string, answer: UntrackedAnswer, tracking = true) {
   const asked: string[] = [];
@@ -63,9 +67,11 @@ describe('#2338: another line break beside another person’s change', () => {
     ['a deletion', 'two<!--del m3b4  gone-->.', 'm3b4'],
     ['a comment', 'two <!--cmt m5b4-->words<!--/m5b4-->.', 'm5b4'],
   ] as const) {
-    const doc = `- One\\\n  ‸${item}\n- Next\n${LEDGER(id)}`;
+    const doc = `- One\\\n  ‸${item}\n- Next\n${LEDGER(id, name === 'a comment')}`;
 
     it(`${name}: asked, and the answer never folds theirs`, async () => {
+      // The input holds Bo's mark or thread: a row without one would prove nothing.
+      expect(bos(doc.replace('‸', ''))).toHaveLength(1);
       const { editor, asked } = load(doc, 'make');
       await tick();
       expect(asked.length, 'asked once').toBe(1);
