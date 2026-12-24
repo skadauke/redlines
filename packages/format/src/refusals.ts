@@ -132,6 +132,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
+  [
+    'packages/editor/src/blocks/edits.ts',
+    'TAKES_IN',
+    'alert',
+    "Return at the start of a list's first task item whose text holds another person's mark, with no line of text above it, where the tracked layer writes the new line as a replacement that takes the mark in (a `*` list's typed bullet read as a delimiter, #2393): the key asks to make the edit without tracking, which keeps every mark (#2368)",
+  ],
   ['packages/editor/src/blocks/joins.ts', 'ABSORBED', 'widen', 'inventory #8'],
   ['packages/editor/src/blocks/joins.ts', 'BELOW_CHANGES', 'widen', 'inventory #7'],
   ['packages/editor/src/blocks/joins.ts', 'SETEXT_JOIN', 'widen', 'inventory #11'],
@@ -629,6 +635,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/formatting.ts',
+    'TAKES_IN',
+    'alert',
+    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
+    'packages/format/src/formatting.ts',
     'IN_PARAGRAPH',
     'widen',
     "inventory #146: with Track Changes off the syntax is written beside the other person's change, the untracked write's walk trying every order; tracked, where no unit holds it, the editor asks to make it without tracking (`untrackedWhat`, #1601)",
@@ -712,10 +724,10 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "#2202: Backspace at an item's start under a code fence, whose fine write SYNTAX_ONLY refused (its marker on the closing fence's line), with a mark in what the item's replacement would take in, which it would fold into its old text: the same ask as before, in words that say why, and the editor asks to make it without tracking, which keeps every mark; with no mark there the item is replaced",
   ],
   [
-    'packages/format/src/formatting.ts',
+    'packages/format/src/track.ts',
     'TAKES_IN',
     'alert',
-    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+    "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced",
   ],
   [
     'packages/format/src/table-widen.ts',

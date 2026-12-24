@@ -25,6 +25,7 @@ import {
 import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item';
+import { asJudged, readHtml } from './micromark-read.ts';
 import { applyChanges, eolOf } from './changes.ts';
 import { accept, isDecidable, reject, rejectMarks } from './decide.ts';
 import { addPerson, changesBetween, paragraphBreaks, workingLedger } from './edit-support.ts';
@@ -1387,7 +1388,15 @@ function sameFrame(
     top.every(
       (unit, i) =>
         unit.kind === 'list' ||
-        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')),
+        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')) ||
+        // (indented code between them, which text that left the list can read as, #2291: not
+        // last, where the replacement's closer would follow it, and only where no other person's
+        // change is in the list's lines, which the replacement would fold into its old text)
+        (unit.kind === 'code' &&
+          paragraphFirst &&
+          i > 0 &&
+          i < top.length - 1 &&
+          top[0]?.kind === 'list'),
     )
   ) {
     return true;
@@ -2075,6 +2084,25 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
 }
 
 /**
+ * Whether an edit types a line break (an insertion that starts with one) right after the white
+ * space that starts a line of a container (an item's later paragraph, a nested item's text): the
+ * split that stands for the break is then alone on that line, an HTML block of the item, and the
+ * text after the break leaves the indentation behind, which can end the list. The list then reads
+ * otherwise than its newest view (a tight list made loose by the block, #2291). Only these are read
+ * for it (`readsOtherAtBoundary`).
+ */
+export function breakAfterLineIndent(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    // Only a typed break: a replacement whose new text holds a break (a picture sized as one edit,
+    // with its parting) is written as it was, whose fine write reads as its newest view.
+    if (edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    // (a quote's `>` and the one space that goes with it are its marker, not indentation)
+    return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
+  });
+}
+
+/**
  * How many columns of white space a quote line's content starts after its last `>`, as CommonMark
  * counts them: a tab goes to the next stop of four columns from the line's start, and one column
  * after the `>` is the quote's own (`>⇥r` has two, `>     r` four). -1 where `line` has no `>`.
@@ -2274,7 +2302,7 @@ function stretchOf(
  * lines of text between them: white space kept, as in code. */
 function readTokens(source: string): string[] {
   return (
-    micromark(source, {
+    micromark(asJudged(source), {
       allowDangerousHtml: true,
       extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
       htmlExtensions: [
@@ -2295,24 +2323,6 @@ function readTokens(source: string): string[] {
 function bodyOf(file: string): string {
   const range = parse(file).ledgerRange;
   return range ? file.slice(0, range.from) : file;
-}
-
-/** The HTML that micromark, with GFM, reads `source` as, with comments and white space folded. */
-function readHtml(source: string): string {
-  return micromark(source, {
-    allowDangerousHtml: true,
-    extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
-    htmlExtensions: [
-      gfmAutolinkLiteralHtml(),
-      gfmStrikethroughHtml(),
-      gfmTableHtml(),
-      gfmTaskListItemHtml(),
-    ],
-  })
-    .replace(/<!--[^]*?-->/g, '')
-    .replace(/\s+/g, ' ')
-    .replace(/ ?(<[^>]*>) ?/g, '$1')
-    .trim();
 }
 
 /** The most marks in a paragraph that are decided in every order, and the most states read; over
@@ -2563,7 +2573,7 @@ function sameReading(a: string, b: string): boolean {
 }
 
 function exactText(source: string): string {
-  return micromark(source, {
+  return micromark(asJudged(source), {
     allowDangerousHtml: true,
     extensions: [gfmStrikethrough(), gfmTable()],
     htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
@@ -2576,7 +2586,7 @@ function exactText(source: string): string {
 }
 
 function micromarkText(source: string): string {
-  return micromark(source, {
+  return micromark(asJudged(source), {
     allowDangerousHtml: true,
     extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
     htmlExtensions: [

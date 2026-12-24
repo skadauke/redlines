@@ -2220,7 +2220,7 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
     const listed = container.querySelector<HTMLElement>('[data-agent="connection:moby-ada"]')!;
     expect(listed.textContent).toContain('@moby');
     expect(listed.textContent).toContain('OpenClaw on another computer');
-    expect(listed.textContent).toContain('Set by OpenClaw');
+    expect(listed.textContent).toContain('Model: Default');
     expect(askBox(container, 'Moby').disabled).toBe(false);
   });
 
@@ -2424,9 +2424,10 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
         (cell) => (cell instanceof HTMLElement && !cell.hidden ? cell.textContent : null),
       );
     expect(right(rows[0])).toEqual(['Sonnet', 'Default agent']);
-    expect(right(rows[1])).toEqual(['Set by Codex', null]);
+    expect(right(rows[1])).toEqual(['Default', null]);
+    expect(rows[1]?.querySelector('.rl-agent-model-line')?.textContent).toBe('Model: Default');
     expect(rows[0]?.getAttribute('aria-label')).toBe(
-      'Claude, @claude · Version 2.1.400, Ready, Sonnet, Default agent',
+      'Claude, @claude · Version 2.1.400, Ready, Model: Sonnet, Default agent',
     );
     expect(container.querySelector('.rl-pref-section')?.textContent).toBe('Your agents');
   });
@@ -2539,7 +2540,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
   });
 
   describe('Add Agent…', () => {
-    it('adds an OpenClaw agent, on this Mac or another computer, by opening its setup (#1887)', async () => {
+    it('opens a menu of the kinds of agent, today OpenClaw alone, whose entry opens its setup (#2348)', async () => {
       const made = setup({ claude: ready, codex: signedOut });
       const openSetup = vi.fn();
       made.deps.openclaw = guidedOpenClaw(openSetup);
@@ -2548,14 +2549,17 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       const add = [...made.container.querySelectorAll<HTMLButtonElement>('button')].find(
         (b) => b.textContent === 'Add Agent…',
       )!;
-      // The agents Redlines runs are listed already: Add Agent… adds the one kind there is to
-      // add, with no menu of one.
+      // The agents Redlines runs are listed already: the menu holds the one kind there is to add,
+      // and another kind will be one more entry.
       expect(made.container.textContent).toContain(
         'An OpenClaw agent, on this Mac or another computer.',
       );
-      expect(add.hasAttribute('aria-haspopup')).toBe(false);
+      expect(add.getAttribute('aria-haspopup')).toBe('menu');
       add.click();
-      expect(made.container.querySelector('[role="menuitem"]')).toBeNull();
+      expect(openSetup).not.toHaveBeenCalled();
+      const items = [...made.container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+      expect(items.map((item) => item.textContent)).toEqual(['OpenClaw…']);
+      items[0]!.click();
       expect(openSetup).toHaveBeenCalledTimes(1);
     });
 
@@ -2598,7 +2602,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       const listed = container.querySelector('[data-agent="command:aria"]')!;
       expect(listed.textContent).toContain('Aria');
       expect(listed.textContent).toContain('@aria · OpenClaw on another computer');
-      expect(listed.textContent).toContain('Set by OpenClaw');
+      expect(listed.textContent).toContain('Model: Default');
       const sheet = open(container, 'Aria');
       const text = sheet.textContent ?? '';
       expect(text).toContain('OpenClaw on another computer · gateway.example.org');
@@ -2840,14 +2844,17 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
   });
 
   describe('what the palette asks of the pane in opening it', () => {
-    it('does what Add Agent… does: opens the OpenClaw setup', async () => {
+    it('does what Add Agent… does: opens its menu of the kinds of agent (#2348)', async () => {
       const { deps, container } = setup({ claude: ready, codex: signedOut });
       const openSetup = vi.fn();
       deps.openclaw = guidedOpenClaw(openSetup);
       deps.takeAction = () => 'add';
       renderAgentsPane(container, deps);
       await settle();
-      expect(openSetup).toHaveBeenCalledTimes(1);
+      expect(openSetup).not.toHaveBeenCalled();
+      const menu = container.querySelector<HTMLElement>('[role="menu"]');
+      expect(menu?.hidden).toBe(false);
+      expect(menu?.textContent).toBe('OpenClaw…');
     });
 
     it('looks at every agent again, asking fresh', async () => {

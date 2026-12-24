@@ -209,7 +209,10 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       row.append(skipAll, ...buttons);
       sheet.replaceChildren(content, row);
       sheet.dataset['step'] = String(step);
-      const field = sheet.querySelector<HTMLElement>('input, select');
+      // A field that is still hidden (the agents' list, until they are found) can't take the keys.
+      const field = [...sheet.querySelectorAll<HTMLElement>('input, select')].find(
+        (f) => !f.hidden,
+      );
       if (field) field.focus();
       else buttons.at(-1)?.focus();
       backdrop.onkeydown = (event) => {
@@ -219,22 +222,49 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         } else if (event.key === 'Tab') {
           // The sheet is modal: the keyboard stays in it and reaches its buttons, and never the
           // Preferences under it, where a focused field would show no outline at all (#1868).
+          // A stop is drawn: hidden by an attribute or by a style, its own or a box's around it
+          // (#2193), it is no stop.
+          const shown = (node: HTMLElement) => {
+            for (let at: HTMLElement | null = node; at && at !== sheet; at = at.parentElement) {
+              if (at.hidden) return false;
+              const style = getComputedStyle(at);
+              if (style.display === 'none' || style.visibility === 'hidden') return false;
+            }
+            return true;
+          };
           const stops = [
             ...sheet.querySelectorAll<HTMLElement>('input, select, button, [tabindex]'),
           ].filter(
             (node) =>
               node.getAttribute('tabindex') !== '-1' &&
-              !node.hidden &&
-              !(node as HTMLButtonElement).disabled,
+              !(node as HTMLButtonElement).disabled &&
+              shown(node),
           );
           if (!stops.length) return;
           event.preventDefault();
-          const at = stops.indexOf(document.activeElement as HTMLElement);
-          const to = event.shiftKey
-            ? at <= 0
-              ? stops.length - 1
-              : at - 1
-            : (at + 1) % stops.length;
+          // From a stop, the next; from what isn't one (a swatch of the group that isn't the chosen
+          // one, #2193), the stop after it in the sheet, or before it, never the first or the last.
+          const active = document.activeElement as HTMLElement | null;
+          const at = active ? stops.indexOf(active) : -1;
+          const after =
+            at >= 0 || !active || !sheet.contains(active)
+              ? -1
+              : stops.findIndex(
+                  (stop) =>
+                    (active.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+                );
+          const to =
+            at < 0 && after >= 0
+              ? event.shiftKey
+                ? after - 1 < 0
+                  ? stops.length - 1
+                  : after - 1
+                : after
+              : event.shiftKey
+                ? at <= 0
+                  ? stops.length - 1
+                  : at - 1
+                : (at + 1) % stops.length;
           stops[to]?.focus();
         }
       };
@@ -361,6 +391,8 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       };
       next.addEventListener('click', () => go(true));
       skip.addEventListener('click', () => go(false));
+      // Hidden until the agents are found: the screen opens with Continue focused.
+      select.hidden = true;
       frame(
         2,
         'Your agent',
@@ -369,7 +401,6 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         [skip, next],
         () => go(false),
       );
-      select.hidden = true;
       void deps.agents().then(
         (list) => {
           if (ended || sheet.dataset['step'] !== '2') return;
@@ -392,6 +423,10 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
             ? (deps.defaultAgent as string)
             : (list[0]?.id ?? '');
           select.hidden = false;
+          // The list takes the keys as it shows, unless the person has moved them on.
+          if (document.activeElement === next || !sheet.contains(document.activeElement)) {
+            select.focus();
+          }
           note.textContent =
             list.length > 1
               ? 'Change it any time in Preferences › Agents.'
