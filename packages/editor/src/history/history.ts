@@ -1198,7 +1198,7 @@ function joinedAfter(event: HistEvent, state: EditorState, changes: ChangeSet): 
   if (!before || !before.marks.some((mark) => mark.kind === 'ins')) return changes;
   const notes: Record<string, LedgerNote> = {};
   let after = changes.apply(state.doc).toString();
-  let joined = changes;
+  let joined: ChangeSet;
   try {
     // (the pieces the step wrote: its way back deletes their openers)
     const ids = new Set<string>();

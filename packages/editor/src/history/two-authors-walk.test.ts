@@ -311,7 +311,7 @@ describe('the walk’s check of another person’s marks', () => {
       `  k3x9:\n    by: cy\n    at: 2026-11-01T10:00Z\n    ${note}\n  m2q4:\n    by: bo\n    at: 2026-11-01T10:00Z\n    ${note}\n`,
     ).replace('bo: {name: Bo Chen}', 'bo: {name: Bo Chen}\n  cy: {name: Cy}');
     const from = `a <!--ins k3x9-->n<!--/k3x9-->X<!--ins m2q4-->ew<!--/m2q4--> b${mixed}`;
-    const to = `a <!--ins k3x9-->new<!--/k3x9--> b${mixed.replace(/  m2q4:[^]*?Why\?\n/, '')}`;
+    const to = `a <!--ins k3x9-->new<!--/k3x9--> b${mixed.replace(/ {2}m2q4:[^]*?Why\?\n/, '')}`;
     expect(tookOthers(from, to, 'ada')).toMatch(/m2q4, with its note, gone/);
   });
 });
