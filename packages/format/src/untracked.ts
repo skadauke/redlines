@@ -892,6 +892,22 @@ function assertNoSplitKey(text: string, changes: readonly TextChange[], typed: s
   }
 }
 
+/** Whether `marker` opens a deletion of a whole block: no closer, a carrier that takes in the blank
+ * line after the opener (format §3.3). */
+function wholeBlockDeletion(text: string, marker: MarkerRange): boolean {
+  const { mark, segment } = marker;
+  if (mark?.kind !== 'del' || !segment?.carrier || segment.close) return false;
+  if (!/\n[ \t>]*\r?\n/.test(text.slice(segment.carrier.from, segment.carrier.to))) return false;
+  // Only where a paragraph's text follows: in front of a list's marker, a heading's, a fence or any
+  // other block's syntax, the text typed would change that block.
+  const next = text.slice(segment.carrier.to, text.indexOf('\n', segment.carrier.to) >>> 0);
+  return !BLOCK_SYNTAX.test(next);
+}
+
+/** The start of a line that is a block's syntax, not a paragraph's text. */
+const BLOCK_SYNTAX =
+  /^(?:[ \t]|[-+*](?:[ \t]|\r?$)|\d{1,9}[.)](?:[ \t]|\r?$)|#{1,6}(?:[ \t]|\r?$)|`{3}|~{3}|\||>|<|=|_{3}|\*{3}|-{3}|\r?$)/;
+
 function editedIn(
   text: string,
   edit: TextChange,
@@ -938,8 +954,17 @@ function editedIn(
   const markers = markerRanges(parsed);
   let from: number;
   let to: number;
-  if (edit.from === edit.to) from = to = snapOut(markers, edit.from, false);
-  else {
+  if (edit.from === edit.to) {
+    from = to = snapOut(markers, edit.from, false);
+    // Text typed at the opener of a deletion that is all of a block, whose carrier takes the blank
+    // line after it, goes behind the opener and its carrier, at the start of the next block's text
+    // (format §3.3): in front of the opener it would end the carrier's reach, joining the block to
+    // the next one, and rejecting the deletion would bring its text back in that block (#2547).
+    const block = markers.find(
+      (m) => m.role === 'open' && m.from === from && wholeBlockDeletion(text, m),
+    );
+    if (block && !/[\r\n]/.test(typed)) from = to = block.to;
+  } else {
     from = snapOut(markers, edit.from, true);
     to = Math.max(from, snapOut(markers, edit.to, false));
   }
