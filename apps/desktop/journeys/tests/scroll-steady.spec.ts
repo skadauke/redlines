@@ -602,7 +602,10 @@ test.describe('a fling up at the places #2324’s review measured @views', () =>
       // The fling went up: the frames were read, and the text moved most of the wheel's way.
       expect(up.length, `line ${line}: frames were read`).toBeGreaterThan(30);
       const travelled = up[0]!.scrollTop - up.at(-1)!.scrollTop;
-      expect(travelled, `line ${line}: the page scrolled up`).toBeGreaterThan(10_000);
+      // (From line 109 the top of the page is nearer than the wheel's whole way.)
+      expect(travelled, `line ${line}: the page scrolled up`).toBeGreaterThan(
+        Math.min(10_000, up[0]!.scrollTop * 0.9),
+      );
       const over = overshoots(up, -1);
       const largest = Math.max(0, ...over);
       const sum = over.reduce((a, b) => a + b, 0);
