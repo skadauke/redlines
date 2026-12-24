@@ -2819,7 +2819,7 @@ async function runWelcomeTour(): Promise<void> {
       editor
         .getParsed()
         .marks.filter((mark) => mark.entry.by === author.handle && mark.kind !== 'cmt').length,
-    view: () => ui.view,
+    view: () => editor.getUiState().view,
     undecided: () => editor.getParsed().marks.some((mark) => mark.id === TRY_CHANGE),
     name: () => author.name,
     restoreFocus: () => editor.focus(),
