@@ -19,6 +19,7 @@ import { tablesField } from '../table/model.ts';
 import { ChipWidget, headingAttributes } from './quarto-heading-attrs.ts';
 import { targetsOf } from './quarto-refs.ts';
 import { revealsSource } from './reveal.ts';
+import { drawnRanges } from './drawn-ranges.ts';
 
 /** A caption line: a colon and a space, then the text. */
 const CAPTION = /^:[ \t]+\S/;
@@ -67,7 +68,7 @@ function draw(view: EditorView): { all: DecorationSet; atoms: DecorationSet } {
   const atoms: Range<Decoration>[] = [];
   const targets = targetsOf(state.doc);
   const seen = new Set<number>();
-  for (const { from, to } of view.visibleRanges) {
+  for (const { from, to } of drawnRanges(view)) {
     syntaxTree(state).iterate({
       from,
       to,

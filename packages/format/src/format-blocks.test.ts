@@ -244,10 +244,14 @@ describe('block types (format §2.6)', () => {
     expect(accepted(changed(nested, rangeOf(nested, 'b'), block('ol')), 'm2bd')).toBe(
       '- a\n  1. b\n',
     );
-    // An item with lines under it keeps them when its bullet gets no wider.
+    // An item with lines under it moves them back with its text when its bullet gets narrower, as a
+    // wider one moves them in (#2477), and rejecting moves them in again.
     const parent = '1. a\n   - child\n';
     const bulleted = changed(parent, rangeOf(parent, 'a'), block('ul'));
-    expect(accepted(bulleted, 'm2bd')).toBe('- a\n   - child\n');
+    expect(body(bulleted)).toBe(
+      '- <!--fmt m2bd was=ol was=column=3-->\n  a\n  - child<!--/m2bd-->\n',
+    );
+    expect(accepted(bulleted, 'm2bd')).toBe('- a\n  - child\n');
     expect(rejected(bulleted, 'm2bd')).toBe(parent);
   });
 
@@ -479,10 +483,11 @@ describe('block types (format §2.6)', () => {
         text,
       ).not.toMatch(/narrower|wider/);
     }
-    // Lines at or past its text stay its own, and a bullet that is no wider changes as before.
+    // Lines at or past its text stay its own, and move back with its text as the bullet narrows
+    // (#2477).
     const inside = '1. a\n   - child\n';
     expect(accepted(changed(inside, rangeOf(inside, 'a'), block('task')), 'm2bd')).toBe(
-      '- [ ] a\n   - child\n',
+      '- [ ] a\n  - child\n',
     );
     const same = '- a\n  - child\n';
     expect(accepted(changed(same, rangeOf(same, 'a'), block('task')), 'm2bd')).toBe(

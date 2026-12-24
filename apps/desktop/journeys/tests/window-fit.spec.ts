@@ -171,6 +171,10 @@ async function throughTheCards(sheet: Locator, check: (card: string) => Promise<
   await check('a long name');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
+  await expect(
+    sheet.getByRole('button', { name: 'Continue' }),
+    'Continue waits until the agents are found (#2351)',
+  ).toBeEnabled();
   await check('Your agents');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
