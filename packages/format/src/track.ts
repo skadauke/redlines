@@ -636,6 +636,31 @@ function beforeTheirsAtItemStart(plan: Plan, position: number, trail: string): n
   // Back over their openers that end at the caret (with the carrier, where they have one), then
   // forward over those that start there.
   let start = position;
+  // In a task, whose box starts the item's text, a line joined again behind markers there with
+  // white space between them and the text reads otherwise (#2586): where the break was moved past
+  // that white space (`pastItemPrefixSpace`), it goes back over it too, and the white space and the
+  // text after it go down with their change, as typed.
+  const box = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+$/;
+  const space = /[ \t]+$/.exec(plan.text.slice(lineStart(plan.text, position), position))?.[0];
+  if (
+    spaceMoved &&
+    space &&
+    box.test(withoutMarkers(plan.text.slice(lineStart(plan.text, position), position)))
+  ) {
+    // Back over the white space, and the closer of their empty change (`<!--ins cq29--><!--/cq29-->`)
+    // that stands right behind its opener: to the opener's end, where the steps below start.
+    let back = position - space.length;
+    const empty = plan.markers.find(
+      (m) =>
+        m.to === back &&
+        m.role === 'close' &&
+        plan.markers.some(
+          (o) => o.mark === m.mark && o.to === m.from && segmentOf(o) !== undefined,
+        ),
+    );
+    if (empty) back = empty.from;
+    if (plan.markers.some((m) => m.to === back && segmentOf(m) !== undefined)) start = back;
+  }
   for (let step = 0; step < plan.markers.length; step++) {
     const marker = plan.markers.find((m) => m.to === start && segmentOf(m) !== undefined);
     if (!marker) break;
@@ -6886,6 +6911,23 @@ export function fineEdit(text: string, edit: TextChange, ctx: EditContext): Text
  * paragraph of its own, below the deleted blocks, where the editor draws them (#470); before it the
  * text shares the marker's line and the deleted table is drawn as source. Otherwise `at`.
  */
+/** Whether the break being written was moved past white space at an item's text start (#2586). */
+let spaceMoved = false;
+
+/** A line break typed among markers alone at an item's text start, white space after them
+ * (`- <!--del cq29 pw-->‸ more`, `- ‸<!--del cq29 pw-->  `), moved past the markers after it and
+ * the white space; undefined for any other edit. */
+function pastItemPrefixSpace(text: string, edits: readonly TextChange[]): TextChange[] | undefined {
+  const edit = edits.length === 1 ? edits[0]! : undefined;
+  if (!edit || edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return undefined;
+  const before = text.slice(lineStart(text, edit.from), edit.from);
+  if (!ITEM_PREFIX_ALONE.test(before.replace(/<!--[^]*?-->/g, ''))) return undefined;
+  const run = /^((?:<!--[^]*?-->)*)([ \t]+)/.exec(text.slice(edit.from));
+  if (!run || (run[1] === '' && !before.includes('<!--'))) return undefined;
+  const at = edit.from + run[0].length;
+  return [{ ...edit, from: at, to: at }];
+}
+
 function pastLoneDeletion(text: string, at: number): number {
   const parsed = parse(text);
   const [only] = parsed.marks;
@@ -7650,6 +7692,25 @@ function editsWideningIn(
     }
   }
   if (written) return written;
+  // Return right behind another person's markers at an item's text start, with white space after
+  // the caret (#2586): the newest view reads that white space as the item's prefix, where no marker
+  // stands, and the unit's replacement would take their marks into its old text. The break goes past
+  // the white space instead, which reads alike (an item's text starts at its first character that
+  // isn't white space), and their marks stay where they are.
+  const past =
+    widening && error instanceof EditError ? pastItemPrefixSpace(text, edits) : undefined;
+  if (past) {
+    const was = spaceMoved;
+    spaceMoved = true;
+    try {
+      const done = editsWideningIn(text, past, again(), widening);
+      if (!takesOthers(text, done.changes, ctx.author.handle)) return done;
+    } catch (thrown) {
+      if (!(thrown instanceof EditError)) throw thrown;
+    } finally {
+      spaceMoved = was;
+    }
+  }
   // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12),
   // but where that replacement was already found to take in another person's change (#2291).
   if (!widening || takesInAsked.has(error as Error)) throw error;
