@@ -14,6 +14,7 @@ import {
   openerRange,
   splitEnd,
 } from './blocks.ts';
+import { bodyStart } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import {
   commitEdit,
@@ -1111,6 +1112,7 @@ function decideNow(
     if (round > markers) throw new EditError(UNFINISHED, 'no-legal-placement');
     changes = [...changes, ...extra].sort((a, b) => a.from - b.from || a.to - b.to);
   }
+  changes = withoutLeadingBlank(text, changes);
   if (reader) {
     const segments = formats.flatMap((mark) => mark.segments);
     changes = [...changes, ...underscoreRewrites(reader, segments, changes)];
@@ -1234,6 +1236,30 @@ function decideById(text: string, parsed: Parsed, id: string, action: Action): T
  * @throws EditError when there is no such change, when it is a comment, when its kind is not decided
  *   yet (`not supported in v0.1`), or when the ledger can't be read.
  */
+/**
+ * `changes`, and the blank lines they leave at the very start of the body where it had none: the
+ * line of an insertion emptied at the body's start goes with it, as the blank line after a deleted
+ * first block does, so that every order of deciding gives the same text (#2487). Markdown reads
+ * blank lines there as nothing (`paragraphBreaks`).
+ */
+function withoutLeadingBlank(text: string, changes: readonly TextChange[]): TextChange[] {
+  const start = bodyStart(text);
+  const out = [...changes];
+  if (/^[ \t]*\r?\n/.test(text.slice(start))) return out;
+  let end = start;
+  for (const change of out) {
+    if (change.from > end) break;
+    if (change.insert !== '') return out;
+    end = Math.max(end, change.to);
+  }
+  if (end === start) return out;
+  const blank = /^(?:[ \t]*\r?\n)+/.exec(text.slice(end))?.[0];
+  if (!blank) return out;
+  if (out.some((change) => change.from < end + blank.length && change.to > end)) return out;
+  out.push({ from: end, to: end + blank.length, insert: '' });
+  return out.sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
 export function accept(text: string, id: string, dialect?: MarkdownDialect): TextChange[] {
   return withDialect(dialect, () => decideById(text, parse(text), id, 'accept'));
 }

@@ -70,10 +70,10 @@ describe('typing over text that holds another person’s insertion (#2401)', () 
     ['Before.\n\nThe <!--ins k3x9-->new lamp<!--/k3x9--> burns.\n\nAfter.', 'he', 'burns.'],
   ];
   // A deletion that leaves the markers of the old text at the start of a line with no text in front
-  // to stand on (the first block, or words with text after them) has no form on the line: it is
-  // widened to a replacement that holds Bo's change (format §3.12), as before.
+  // to stand on (words with text after them) has no form on the line: it is widened to a
+  // replacement that holds Bo's change (format §3.12), as before. The body's first block is written
+  // in pieces on its line (#2487).
   const widened = new Set([
-    'The <!--ins k3x9-->new lamp<!--/k3x9--> burns.\n\nAfter.|burns.',
     'Before.\n\nThe <!--ins k3x9-->new lamp<!--/k3x9--> burns.\n\nAfter.|lamp',
   ]);
   for (const [body, a, b] of bodies) {

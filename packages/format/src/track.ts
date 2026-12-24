@@ -148,6 +148,7 @@ import {
   theirChange,
 } from './code-edit.ts';
 import { recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { firstBlockKept } from './first-block.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -6394,10 +6395,11 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
+    const done = leadWrittenAsNothing(text, edits, ctx, written) ?? written;
     return besideGrid(
       text,
       ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      firstBlockKept(text, edits, done, ctx.author.handle) ?? done,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,

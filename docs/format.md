@@ -3014,9 +3014,12 @@ A new paragraph.<!--split v2pc-->
   so only behind a line that ends in text a marker may follow (a paragraph, a heading or an item
   with text, a table row: not a fence, a rule, a link reference definition, or an item or heading
   with no text), and not where the break after holds a setext heading's underline; a write in that
-  form that reads otherwise is written without it. Elsewhere, and with no block in front, it is
-  widened (§3.12) at the top level, unless it takes all the text of the body, and in a container
-  the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
+  form that reads otherwise is written without it. The body's first paragraph, one line all
+  deleted with text after it, is deleted in pieces on its line around the other person's markers,
+  the line break after it in the last piece (`<!--del ab12 The --><!--ins k3x9--><!--del ab12
+  new-->…<!--del ab12  burns.\n\n-->⏎⏎After.`), where every order reads alike (#2487). Elsewhere,
+  and with no block in front, it is widened (§3.12) at the top level, unless it takes all the text
+  of the body, and in a container the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
   #2471).
 - Text typed over a range that starts a line's text and holds another person's insertion or
   replacement takes the place of the range's first piece, as its replacement, and the other pieces
@@ -5556,6 +5559,10 @@ A comment thread is anchored in the body and stored in the ledger under the same
   comment's becomes a point comment there, and a highlight goes. Its closer would otherwise stay
   behind its opener where the removal leaves them, which can be the start of a block, where each
   would need a line of its own.
+  A decision that removes the text at the very start of the body, where the body started with no
+  blank line, also removes the blank lines it would leave there: the line of an insertion emptied
+  at the body's start goes with the blank line after it, as a deleted first block's does, so that
+  every order of deciding gives the same text (#2487).
 
   ```markdown
   <!--cmt c8d2--><!--del b4rt Uptime target is 99.9%.--><!--/c8d2-->
