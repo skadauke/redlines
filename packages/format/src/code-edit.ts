@@ -123,6 +123,26 @@ export function codeBlockOf(
     const item = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]/.test(
       text.slice(found.from, lineEnd(text, found.from)),
     );
+    // A fence in a quote that starts an item (`- > ````): a deletion in the fence's own run of
+    // backticks or tildes is no edit in the code. It is written as the text around the block is:
+    // where the line is text after it (three become two), a deletion where it is, as before the scan
+    // read that fence, which reads as its newest view in every order; else the block's replacement
+    // (#2385).
+    const opening = text.slice(found.from, lineEnd(text, found.from));
+    const run = /^([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+>[ \t>]*)(`{3,}|~{3,})/.exec(opening);
+    if (
+      !block &&
+      found.kind === 'fence' &&
+      run &&
+      edits.every(
+        (edit) =>
+          edit.insert === '' &&
+          edit.from >= found.from + run[1]!.length &&
+          edit.to <= found.from + run[0].length,
+      )
+    ) {
+      return null;
+    }
     if (!block && found.kind === 'fence' && item && lo > found.from && hi < found.to) {
       // A fence that starts a list item: the mark would go after the bullet.
       throw new EditError(NOT_BUILT.item, 'inside-code');

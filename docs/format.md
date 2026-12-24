@@ -3186,7 +3186,11 @@ Next paragraph.
   the container's prefix on each line, or, where the text the edit leaves no longer stands in the
   item, of the item or the list that holds it (§3.12). A key on the opening fence line of code in
   a quote that starts a list item (`- > ````: its prefix, the run or the info string), where no such
-  replacement is written, is asked about, as on `- ```` (§3.13). With Track Changes off every key
+  replacement is written, is asked about, as on `- ```` (§3.13), but for a deletion in the fence's
+  own run of backticks or tildes, which is written as the text around the block is: where it makes
+  the line text (three become two), as a deletion where it is (`- > ``<!--del k3x9 \x60-->`), which
+  reads as its newest view in every order, else as the block's replacement (#2385). With Track
+  Changes off every key
   works in them as in any code. `pre` and `title` (and the
   other raw-text elements) inside a quote or a list item are not read as raw text yet (#284): the
   scan finds raw text only where it starts at the left edge, so a change there is written as in

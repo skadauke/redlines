@@ -213,3 +213,33 @@ describe('#2385: a fence in a quote in a list item ends where CommonMark ends it
     }
   });
 });
+
+describe('#2385: a deletion in the run of a fence in a quote that starts an item', () => {
+  for (const [open, run] of [
+    ['- > ```', '```'],
+    ['1. > ~~~', '~~~'],
+    ['- - > ````', '````'],
+  ] as const) {
+    for (const eol of ['\n', '\r\n']) {
+      for (const after of ['', '\n\nAfter that.']) {
+        const name = `${open}, ${JSON.stringify(eol)}${after ? ', a paragraph after' : ''}`;
+        it(`${name}: written, never asked`, () => {
+          const pad = ' '.repeat(open.indexOf('>'));
+          const body = `Intro that.\n\n${open}\n${pad}> let a = 1;\n${pad}> let b = 2;${after}\n`;
+          const text = file(body).replace(/\r?\n/g, eol);
+          const end = text.indexOf(run) + run.length;
+          const changes = trackedEdits(
+            text,
+            [{ from: end - 1, to: end, insert: '' }],
+            context(ada, ['m2bd', 'n8fx']),
+          ).changes;
+          const written = expectWidened(name, text, changes);
+          // Three backticks or tildes become two, and the line text: a deletion where it is. Four
+          // become three, still a fence, and the block is replaced (§3.12).
+          if (run.length === 3) expect(written).toContain(`${open.slice(0, -1)}<!--del m2bd `);
+          else expect(written).toMatch(/<!--sub m2bd /);
+        });
+      }
+    }
+  }
+});
