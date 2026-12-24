@@ -6259,6 +6259,8 @@ export function trackedEdits(
       ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
       : editsWidening(text, edits, ctx, true);
   return withDialect(ctx.dialect, () => {
+    const narrow = breakAfterHardBreak(text, edits, ctx);
+    if (narrow) return narrow;
     let written: TrackedEdits;
     try {
       written = write();
@@ -6270,6 +6272,54 @@ export function trackedEdits(
     }
     return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
   });
+}
+
+/**
+ * A line break typed right after a hard break's backslash, where the next line's text has a mark
+ * after its first letter (#2478): the backslash, the break and that letter are replaced, with the
+ * typed text after the backslash, so that the change stops in front of the mark, which stays as
+ * it is. The fine write of the edit as typed can't place the opener after the backslash, which
+ * would escape it, and the widening would take the whole next line, the mark with it. Undefined
+ * where that write is refused, or the edit is any other.
+ */
+function breakAfterHardBreak(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (edits.length !== 1 || !edit || edit.from !== edit.to || !/[\r\n]/.test(edit.insert)) {
+    return undefined;
+  }
+  const at = edit.from;
+  if (text[at - 1] !== '\\' || !/^\r?\n/.test(text.slice(at, at + 2))) return undefined;
+  // A backslash escaped by another is no hard break.
+  if (/(?<!\\)(?:\\\\)*\\$/.test(text.slice(Math.max(0, at - 64), at - 1))) return undefined;
+  const next = at + (text[at] === '\r' ? 2 : 1);
+  const start = next + (/^[ \t>]*/.exec(text.slice(next, lineEnd(text, next)))?.[0].length ?? 0);
+  const letter = text.codePointAt(start);
+  if (letter === undefined || /[\s*_~`\\[!<&]/.test(String.fromCodePoint(letter))) return undefined;
+  const end = start + (letter > 0xffff ? 2 : 1);
+  // Only where a mark starts right after the letter, and none covers any of it.
+  if (!text.startsWith('<!--', end)) return undefined;
+  const parsed = parse(text);
+  const covered = parsed.marks.some((mark) =>
+    mark.segments.some(
+      (segment) => segment.open.from < end && (segment.close?.to ?? segment.open.to) > at - 1,
+    ),
+  );
+  if (covered) return undefined;
+  try {
+    return editsWidening(
+      text,
+      [{ from: at - 1, to: end, insert: `\\${edit.insert}${text.slice(at, end)}` }],
+      ctx,
+      false,
+    );
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return undefined;
+  }
 }
 
 /**
