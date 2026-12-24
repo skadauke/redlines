@@ -80,6 +80,17 @@ describe('a line break beside a hard break and Bo’s insertion (#2408)', () => 
       },
     },
     {
+      // His comment over the break holds Ada's replacement as it holds any text: written narrow,
+      // not asked (#2432's third round).
+      name: 'Bo’s comment over the break',
+      doc: `Prev.⏎⏎O<!--cmt m5b4-->ne‸\\⏎tw<!--/m5b4-->o.⏎⏎Next.${COMMENT}`,
+      keys: ['Enter', { type: 'x' }],
+      tc: true,
+      expect: {
+        caret: 'Prev.⏎⏎O<!--cmt m5b4-->ne<sub \\⏎t><split>⏎⏎x‸t</sub>w<!--/m5b4-->o.⏎⏎Next.',
+      },
+    },
+    {
       name: 'Bo’s highlight inside the next line',
       doc: `Prev.⏎⏎One‸\\⏎t<!--hl m6b4-->w<!--/m6b4-->o.⏎⏎Next.${HIGHLIGHT}`,
       keys: ['Enter', { type: 'x' }],

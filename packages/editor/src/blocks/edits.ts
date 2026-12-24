@@ -2471,14 +2471,17 @@ function toNextLetter(state: EditorState, edit: KeyEdit): KeyEdit | null {
   }
   const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
   const end = at + (code > 0xffff ? 2 : 1);
-  // Never inside another person's mark: a replacement there would put the break in their change
-  // and take their text into its old text (#2432's second review).
+  // Never inside another person's pending change: a replacement there would put the break in
+  // their change and take their text into its old text (#2432's second review). A comment or a
+  // highlight over the break holds Ada's replacement as it holds any text.
   const parsed = state.field(parsedField, false);
   const me = state.facet(authorFacet)?.handle;
   if (
     parsed?.marks.some(
       (mark) =>
         mark.entry.by !== me &&
+        mark.kind !== 'cmt' &&
+        mark.kind !== 'hl' &&
         mark.segments.some(({ open, close }) => open.from < end && (close?.to ?? open.to) > from),
     )
   ) {
