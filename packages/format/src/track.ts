@@ -163,6 +163,7 @@ import {
   readsOtherMicromark,
   itemsBelowMarkedList,
   itemsFromListAbove,
+  itemsJoinListAbove,
   markerAfterItems,
   readAlike,
   readsOtherAsIs,
@@ -6841,7 +6842,8 @@ function editsWideningIn(
   // Items written a blank line below a list (#2215): the list's last item, with the blank lines,
   // holds them. Tried first, as one unit, before the fine forms, which read the whole file again.
   const below = widening ? itemsFromListAbove(text, edits) : undefined;
-  if (below) {
+  // Only items that join the list: other lines are an insertion as typed, which reads alike.
+  if (below && itemsJoinListAbove(text, edits)) {
     try {
       const done = widenedAtOnce(text, below, ctx, false, true);
       if (done && !takesOthers(text, done.changes, ctx.author.handle)) return done;

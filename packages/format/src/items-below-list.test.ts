@@ -7,7 +7,7 @@ import { EditError } from './errors.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { trackedEdits } from './track.ts';
 import { newestView } from './views.ts';
-import { readsOtherAsIs } from './widen.ts';
+import { drainWidenings, readsOtherAsIs } from './widen.ts';
 
 const ctx = { author: { handle: 'ada', name: 'Ada' }, time: '2026-10-31T09:00Z' };
 const cases: [string, string][] = [
@@ -151,4 +151,17 @@ describe('blocks pasted below a list that holds another person’s change (#2320
       );
     });
   }
+});
+
+describe('the unit told for items below a list (#2319 review, round 2)', () => {
+  it('is the list item, not a paragraph', () => {
+    const text = '- one\n- two\n\n\n\npara after\n';
+    const at = text.indexOf('\n\n\n') + 2;
+    drainWidenings();
+    trackedEdits(text, [{ from: at, to: at, insert: '- pqa\n- pqb' }], {
+      author: { handle: 'ada', name: 'Ada' },
+      time: '2026-10-31T09:00Z',
+    });
+    expect(drainWidenings().map((unit) => unit.kind)).toEqual(['item']);
+  });
 });

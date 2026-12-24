@@ -111,6 +111,12 @@ const indented = ['    pqc⏎    pqd', '    pqc⏎⏎    pqd'];
  * its own to fix, #2191's review). Held to that, so that a fix shows here.
  */
 const known = ['\tpqc⏎\tpqd', '\tpqc⏎⏎\tpqd', ' pqc⏎ pqd', '  pqc⏎  pqd', '   pqc⏎⏎   pqd'];
+/**
+ * Of those, the ones now written (#2320): an insertion of Ada's at the end of the item's line, after
+ * Bo's insertion and outside it, kept because every order of deciding his and hers reads alike. The
+ * empty paragraph the caret stood in stays under the lines.
+ */
+const fixed = new Set(['- one <ins>bo</ins>⏎⏎‸⏎⏎end⏎ ←   pqc⏎  pqd']);
 
 describe('indented lines pasted beside another person’s change, Track Changes on (#2191)', () => {
   for (const doc of besideDocs) {
@@ -125,11 +131,21 @@ describe('indented lines pasted beside another person’s change, Track Changes 
             tc: true,
             others: 'bo',
             expect: {},
+            ...(fixed.has(`${doc} ← ${paste}`)
+              ? { skip: { 'empty-paragraph': 'the line the caret stood in, kept under the lines' } }
+              : {}),
           });
           const theirs = (file: string) =>
             parse(file)
               .marks.filter((m) => m.entry.by === 'bo')
               .map((m) => `${m.id} ${m.kind}`);
+          if (fixed.has(`${doc} ← ${paste}`)) {
+            expect(on.refusals, 'written').toEqual([]);
+            expect(theirs(on.file), 'his change, never folded').toEqual(theirs(on.start));
+            expect(on.file).not.toContain('<!--sub ');
+            checkInvariants(on);
+            return;
+          }
           if (known.includes(paste)) {
             const kept =
               on.refusals.length === 0 && theirs(on.file).join() === theirs(on.start).join();
