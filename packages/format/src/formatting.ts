@@ -2546,6 +2546,11 @@ function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditCont
   }
 }
 
+/** Whether `op` is a format of text, not of blocks: #2488's writes are for these alone. */
+function inlineFormat(op: FormatOp): boolean {
+  return op.kind === 'inline' || op.kind === 'link' || op.kind === 'clear';
+}
+
 /** Whether the fine form writes beside another person's pending change in the paragraph (or the
  * cell), for `besideTheirs`'s write, which then checks it. */
 let theirsLetBe = false;
@@ -2575,8 +2580,7 @@ function besideTheirs(
   cause: unknown,
   ctx: EditContext,
 ): TrackedEdits | undefined {
-  const inline = op.kind === 'inline' || op.kind === 'link' || op.kind === 'clear';
-  if (!inline || !refusedBesideTheirs(cause)) return undefined;
+  if (!inlineFormat(op) || !refusedBesideTheirs(cause)) return undefined;
   const heard = widenedSoFar();
   const was = theirsLetBe;
   theirsLetBe = true;
@@ -2681,9 +2685,15 @@ function keptOutOfFormat(
   replay: (again?: boolean) => EditContext,
   done: TrackedEdits,
 ): TrackedEdits | undefined {
+  // The edits as Track Changes off makes them on the newest view, in its offsets, as `widen` takes.
   let edits: TextChange[];
   try {
-    edits = formatOnView(text, range, op);
+    const view = newestView(text);
+    edits = untrackedFormat(
+      view.text,
+      { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) },
+      op,
+    );
   } catch (error) {
     if (error instanceof EditError) return undefined;
     throw error;
@@ -2731,7 +2741,11 @@ function keepingOthers(
   const done = widenedCellFormat(text, [range], op, replay(), cause);
   // Where the replacement takes in another person's change, the write of the unit that leaves
   // theirs out, if one reads right (#2488, as the block commands' #2411).
-  if (done.markIds.length > 0 && takesInOthers(text, done.changes, ctx.author.handle)) {
+  if (
+    inlineFormat(op) &&
+    done.markIds.length > 0 &&
+    takesInOthers(text, done.changes, ctx.author.handle)
+  ) {
     const heardFirst = widenedSoFar();
     const kept = keptOutOfFormat(text, range, op, replay, done);
     if (kept && !foldsOwn(parse(text), kept.changes, ctx)) {

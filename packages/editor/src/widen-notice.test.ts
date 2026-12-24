@@ -129,10 +129,12 @@ describe('the notice of a widened edit (#1188)', () => {
     expect(widened()).toEqual([]);
   });
   it('names a run of blocks as these blocks, not as a paragraph (#2052)', () => {
-    const lists = `Bo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.\n\n- an item\n- two`;
+    // Bo's insertion in emphasis that Bold over the run would nest: only a replacement holds it
+    // (beside a plain mark of his, Bold is written as its fine form, #2488).
+    const lists = `Bo made *this <!--ins k3x9-->one<!--/k3x9-->* bold.\n\n- an item\n- two`;
     for (const body of [
-      `Bo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.\n\nSecond paragraph here.`,
-      `First paragraph here.\n\nBo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.`,
+      `Bo made *this <!--ins k3x9-->one<!--/k3x9-->* bold.\n\nSecond paragraph here.`,
+      `First paragraph here.\n\nBo made *this <!--ins k3x9-->one<!--/k3x9-->* bold.`,
       lists,
     ]) {
       const doc = `${body}${LEDGER(BO('k3x9'))}`;

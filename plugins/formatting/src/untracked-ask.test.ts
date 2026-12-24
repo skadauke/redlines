@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// Formatting beside another person's pending change, which Track Changes can't hold: asked about,
-// and made without tracking on Make Edit (#1601, format §2.6 "Track Changes off").
+// Formatting beside another person's pending change: an inline format is tracked with theirs left
+// outside (#2488); a block's change that Track Changes can't hold is asked about, and made without
+// tracking on Make Edit (#1601, format §2.6 "Track Changes off").
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '@redlines/editor';
 import { createFormatting } from './index.ts';
@@ -8,7 +9,7 @@ import { createFormatting } from './index.ts';
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 const LEDGER =
   '\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  k3x9: {by: bo, at: 2026-11-30T09:00Z}\n-->\n';
-/** A quote holding Bo's pending insertion, beside which no unit holds Ada's tracked bold. */
+/** A quote holding Bo's pending insertion, and words beside it. */
 const DOC = `> ~~lemon~~ *delt<!--ins k3x9-->qq<!--/k3x9-->a* _charm_${LEDGER}`;
 const TITLE = "Formatting beside pending changes can't be tracked. Make the edit without tracking?";
 const OWN_TITLE =
@@ -71,31 +72,17 @@ describe("formatting beside another person's change", () => {
     );
   });
 
-  it('asks with Track Changes on, and makes it without tracking on Make Edit', async () => {
+  // With Track Changes on, Bold is tracked as its fine form, Bo's insertion left outside (#2488):
+  // nothing is asked. (Before, it was asked about, and made without tracking.)
+  it('bolds tracked with Track Changes on, his insertion outside, and asks nothing', async () => {
     const { editor, asked, refused } = mount(DOC, true, ['make']);
     expect(editor.commands.run('format.bold')).toBe(true);
     await settle();
-    expect(asked).toEqual([TITLE]);
+    expect(asked).toEqual([]);
     expect(refused).toEqual([]);
-    expect(editor.getDoc()).toContain(
-      '> ~~lemon~~ *delt<!--ins k3x9-->qq<!--/k3x9-->a* **_charm_**',
+    expect(editor.getDoc()).toMatch(
+      /^> ~~lemon~~ \*delt<!--ins k3x9-->qq<!--\/k3x9-->a\* <!--fmt [a-z0-9]{4} \+bold-->\*\*_charm_\*\*<!--\//,
     );
-    expect(editor.getDoc()).not.toContain('<!--fmt');
-  });
-
-  it('leaves the text as it was on Cancel', async () => {
-    const { editor, asked } = mount(DOC, true, ['cancel']);
-    expect(editor.commands.run('format.bold')).toBe(true);
-    await settle();
-    expect(asked).toEqual([TITLE]);
-    expect(editor.getDoc()).toBe(DOC);
-  });
-
-  it('says the refusal where there is no host to ask', () => {
-    const { editor, refused } = mount(DOC, true, [], false);
-    expect(editor.commands.run('format.bold')).toBe(false);
-    expect(refused).toEqual(['Accept or reject the changes in this paragraph first.']);
-    expect(editor.getDoc()).toBe(DOC);
   });
 });
 
