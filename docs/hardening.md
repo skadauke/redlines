@@ -691,6 +691,18 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   on to the end of the paragraph under the table too) is written inside it, and one beside their change in the next block replaces the table alone (#2278), at the
   first column. In a quote or an item inside their mark, the edit is refused (`GRID_TRACK`, the
   editor asks): no replacement there leaves their mark out of its old text.
+- Beside a table (#2289), a tracked edit or format change whose replacement would take another
+  person's pending change in is written around it (`grid-beside.ts`); `grid-beside.test.ts` holds
+  it on six shapes at every offset around the table, and no random suite draws it yet. Not held:
+  a write two blocks or more from the table, which takes their change in as §3.12 lets it in any
+  file; the quote command, a block move and a format of several ranges beside the table; an
+  untracked deletion across their markers (the question names what it does to their highlight,
+  comment or pending text, and never offers a write that parts their change in two, #2467); an edit into the table's own text, whose ask
+  (`GRID_TRACK`) is older and whose untracked answer may lose their change; a table the reader
+  misses (an opener right above it, or their insertion of a table written with a split marker on
+  every line), where nothing is checked; and a refusal where the edit made without tracking is
+  refused too, so that nothing is asked (a letter at the end of their closer's line, a format in
+  their insertion). An agent, which can't be asked, is refused there in the same words.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
