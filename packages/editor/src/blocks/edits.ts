@@ -2403,6 +2403,17 @@ function breakAgainNarrow(
 ): KeyEdit | null {
   const line = state.doc.lineAt(there.to);
   const at = there.to;
+  // In the new text of the author's own replacement: the new line after the old break's backslash,
+  // which the replacement takes in as its text.
+  const syntax = state.sliceDoc(there.from, there.from + 1) === '\\' ? there.from + 1 : -1;
+  if (syntax !== -1 && inOwnSub(state, there.from, at)) {
+    const own: KeyEdit = {
+      changes: [{ from: syntax, insert: `\n${lead}\\` }],
+      selection: EditorSelection.single(at + lead.length + 2),
+      userEvent: 'input.break.line',
+    };
+    if (madeAsIs(state, own)) return own;
+  }
   if (at >= line.to || state.sliceDoc(at, at + 4) === '<!--') return null;
   if (/[*_~`\\[<!]/.test(state.sliceDoc(at, at + 1))) return null;
   if (othersIn(state, at, at + 1)) return null;
@@ -2421,6 +2432,18 @@ function breakAgainNarrow(
   };
   if (foldsTheirs(state, edit) || !madeAsIs(state, edit)) return null;
   return edit;
+}
+
+/** Whether `[from, to)` is in the new text of a replacement of the author's own. */
+function inOwnSub(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  return !!parsed?.marks.some(
+    (mark) =>
+      mark.kind === 'sub' &&
+      mark.entry.by === me &&
+      mark.segments.some(({ open, close }) => !!close && open.to <= from && close.from >= to),
+  );
 }
 
 /** Whether the tracked layer writes `edit` as it is: no refusal, no question. */
