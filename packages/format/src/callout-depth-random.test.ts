@@ -71,6 +71,9 @@ function readsAlike(text: string): boolean {
   return stuck.length === 0 && [...outcomes.values()].every((results) => results.size === 1);
 }
 
+/** The file the last `verdict` judged, or the words its edit was refused with. */
+let lastBytes = '';
+
 function verdict(doc: string, at: number, insert: string, del: number): Verdict {
   let after: string;
   try {
@@ -87,8 +90,10 @@ function verdict(doc: string, at: number, insert: string, del: number): Verdict 
       }),
     );
     after = applyChanges(doc, changes);
+    lastBytes = after;
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
+    lastBytes = `refused: ${error.message}`;
     return /Bo Chen/.test(error.message) ? 'asked' : 'refused';
   }
   if (!parse(after).marks.some((mark) => mark.id === 'b2cd')) return 'wrong';
@@ -158,15 +163,24 @@ describe('a callout two items deep writes as one item deep, beside Bo’s marks 
           counts.one[v1] = (counts.one[v1] ?? 0) + 1;
           counts.two[v2] = (counts.two[v2] ?? 0) + 1;
           const where = `${shape.name}, ${JSON.stringify(insert1)}${del ? ' (delete)' : ''} at ${JSON.stringify(one.slice(at - 6, at))}‸${JSON.stringify(one.slice(at, at + 6))}`;
-          // A write wrong one deep is the older fold of a blank line typed in a tight item
-          // (#2383), listed here: two deep is held to one deep.
-          if (v1 === 'wrong') older.push(where);
-          // Two deep worse than one deep where the writer before #2371's prefixed break was as bad is
-          // older (the wider callout fold, #2448): listed, not failed.
+          // A write is older where the writer before #2371's prefixed break wrote the same bytes: a
+          // write wrong one deep is the older fold of a blank line typed in a tight item (#2383), and
+          // two deep worse than one deep where the writer before was as bad is the wider callout fold
+          // (#2448). Listed, not failed; any other is this change's (#2386's review).
+          const older1 = () => {
+            const now = (verdict(one, at, insert1, del), lastBytes);
+            const before = (withoutBreakPrefix(() => verdict(one, at, insert1, del)), lastBytes);
+            return now === before;
+          };
+          if (v1 === 'wrong') {
+            if (older1()) older.push(where);
+            else failures.push(`one deep wrong, not as before #2371: ${where}`);
+          }
           const worse = (v2 === 'wrong' && v1 !== 'wrong') || (v1 === 'sound' && v2 !== 'sound');
           if (worse) {
+            const now = (verdict(two, atTwo, insert2, del), lastBytes);
             const before = withoutBreakPrefix(() => verdict(two, atTwo, insert2, del));
-            if (before === v2) older.push(`two deep, older (#2448): ${where}`);
+            if (lastBytes === now) older.push(`two deep, older (#2448): ${where}`);
             else failures.push(`two deep ${v2} (${before} before #2371): ${where}`);
           }
         }
