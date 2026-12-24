@@ -1804,12 +1804,14 @@ function coverBreaks(
       // line (a comment, a fence, a definition, a rule, front matter).
       const underEnd = from <= found.start ? underlineOfBreak(plan.text, found.start) : undefined;
       // (A replacement from the line above, clamped at the end of the body in front of the spaces
-      // that end the underline, is the same range: the spaces are the text's end, #2427. Not when
-      // the typed text retypes a `=` underline and goes on to a line of text right after it: its
-      // breaks would be splits, and the one after the underline would end the heading.)
+      // that end the underline, is the same range: the spaces are the text's end, #2427. Only where
+      // the typed text ends on the retyped underline's line: past it, its breaks would be splits
+      // inside the replacement, and the one after the underline would end the heading. Where the
+      // write then reads otherwise, it is written wide, as before: `trackedEdits`.)
       if (
+        !underlineClampOff &&
         typed !== '' &&
-        !/(?:^|\n)[ \t>]*=+[ \t]*\r?\n(?![ \t>]*(?:\r?\n|$))/.test(typed) &&
+        !/(?:^|\n)[ \t>]*(?:=+|-+)[ \t]*\r?\n/.test(typed) &&
         underEnd !== undefined &&
         to < underEnd &&
         to === bodyEnd(plan) &&
@@ -1818,6 +1820,7 @@ function coverBreaks(
         textLike(plan.text.slice(lineStart(plan.text, found.start), found.start))
       ) {
         to = underEnd;
+        underlineClampUsed = true;
       }
       if (
         underEnd !== undefined &&
@@ -6391,10 +6394,46 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const writeWith = (made: EditContext) =>
+  const writeOnce = (made: EditContext) =>
     edits.some((edit) => offFenceColumn(text, edit))
       ? withoutFenceStarts(() => editsWidening(text, edits, made, true))
       : editsWidening(text, edits, made, true);
+  // A replacement that `coverBreaks` took to the end of a setext underline at the body's end
+  // (#2427) is checked: where the file then reads otherwise, it is written as before, wide, with
+  // the same ids.
+  const writeWith = (made: EditContext) => {
+    const drawn: Uint8Array[] = [];
+    const original = made.random;
+    const first: EditContext = original
+      ? {
+          ...made,
+          random: (n) => {
+            const bytes = original(n);
+            drawn.push(Uint8Array.from(bytes));
+            return bytes;
+          },
+        }
+      : made;
+    underlineClampUsed = false;
+    const written = writeOnce(first);
+    if (!underlineClampUsed || !readsOtherOnce(text, written.changes)) return written;
+    let next = 0;
+    const again: EditContext = original
+      ? {
+          ...made,
+          random: (n) => {
+            const bytes = drawn[next++];
+            return bytes?.length === n ? bytes : original(n);
+          },
+        }
+      : made;
+    underlineClampOff = true;
+    try {
+      return writeOnce(again);
+    } finally {
+      underlineClampOff = false;
+    }
+  };
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
@@ -8388,6 +8427,12 @@ function splitsIndent(after: string): number {
 
 /** A change next to another mark, written as typed, reads otherwise in some order of decisions. */
 class ReadsOtherwise extends Error {}
+
+/** Whether `coverBreaks` took a replacement to the end of a setext underline at the body's end
+ * (#2427) in the write being made, and whether it may: `trackedEdits` writes again without it where
+ * that write reads otherwise. */
+let underlineClampUsed = false;
+let underlineClampOff = false;
 
 function editsOnce(
   text: string,

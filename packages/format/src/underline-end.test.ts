@@ -84,3 +84,53 @@ describe('a replacement that retypes an underline and goes on past it', () => {
         expect(newestView(out).text).toBe(newestView(typed).text);
       });
 });
+
+// The same past a blank line, or with only blank lines after the retyped underline (#2495's
+// review, round 2): written wide, as on the Epic, since the typed text doesn't end on the
+// underline's line.
+describe('a replacement that retypes an underline and goes on past a blank line', () => {
+  const ROWS: [string, string, string, string][] = [
+    [
+      'in an item, `=` then a blank line and text',
+      '- two new\n  = ',
+      'new\n  = \n\n\n  x',
+      '- <!--sub bbbb two new\\n  = -->\n  two new\n  = \n\n\n  x<!--/bbbb-->',
+    ],
+    [
+      'in a quote in an item',
+      '> - two new\n>   = ',
+      'new\n>   = \n\n>\n>   x',
+      '> - <!--sub bbbb two new\\n>   = -->\n>   two new\n>   = \n\n>\n>   x<!--/bbbb-->',
+    ],
+    [
+      'blank lines only',
+      'two new\n- ',
+      'new\n- \n\n',
+      '<!--sub bbbb two new\\n- -->\n\ntwo new\n- \n\n<!--/bbbb-->',
+    ],
+    [
+      'in an item, `==  `',
+      '- two new\n  ==  ',
+      'new\n  ==  \n\n\n  x',
+      '- <!--sub bbbb two new\\n  ==  -->\n  two new\n  ==  \n\n\n  x<!--/bbbb-->',
+    ],
+  ];
+  for (const [name, lf, insert, want] of ROWS)
+    for (const nl of ['\n', '\r\n'])
+      it(`${name}${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+        const text = file(lf.replaceAll('\n', nl));
+        const from = text.indexOf('new');
+        const to = bodyOf(text).length;
+        const typed = insert.replaceAll('\n', nl);
+        const written = trackedEdits(
+          text,
+          [{ from, to, insert: typed }],
+          context(ada, ['bbbb', 'cccc', 'dddd', 'ffff']),
+        );
+        const out = applyChanges(text, written.changes);
+        expect(bodyOf(out)).toBe(want.replaceAll('\n', nl));
+        expect(newestView(out).text).toBe(
+          newestView(applyChanges(text, [{ from, to, insert: typed }])).text,
+        );
+      });
+});
