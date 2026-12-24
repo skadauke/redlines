@@ -62,7 +62,7 @@ const ROWS: Row[] = [
     '- [ ] one\\⏎  xy‸ two',
     '- [ ] one<ins><split>\\⏎  xy‸</ins> two',
   ],
-  ['- [ ] one two', 'mid', ' ', '- [ ] one\\⏎   ‸ two', '- <sub>⏎  [ ] one\\⏎   ‸ two</sub>'],
+  ['- [ ] one two', 'mid', ' ', '- [ ] one\\⏎   ‸ two', '- [ ] <sub>⏎  one\\⏎   ‸ two</sub>'],
   ['- [ ] one two', 'end', 'x', '- [ ] one two\\⏎  x‸', '- [ ] one two<ins><split>\\⏎  x‸</ins>'],
   [
     '- [ ] one two',
