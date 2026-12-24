@@ -596,6 +596,31 @@ describe('under an empty item, the bytes written', () => {
     true,
     `> - a\n>   - b\n>   -<!--sub d4nj \\n>-->\n>x<!--/d4nj-->\n>   two ${BDF}`,
   ]);
+  // A paragraph above with Bo's change at its end, a paragraph indented past the quote's column
+  // below: the paragraph is written after Bo's change, as on the Epic (#2526's review, round 2).
+  for (const mark of [
+    '<!--ins bdf2-->new<!--/bdf2-->',
+    '<!--del bdf2 old-->',
+    '<!--cmt bdf2-->new<!--/bdf2-->',
+  ])
+    ROWS.push([
+      `\`> one ${mark}\` above \`>   two\``,
+      `> one ${mark}\n>\n>   two`,
+      1,
+      false,
+      true,
+      `> one ${mark}<!--ins d4nj--><!--split thgm-->\n>\n> x<!--/d4nj-->\n>\n>   two`,
+    ]);
+  // On the second of two blank lines under an empty item: the paragraph takes its place.
+  for (const end of [false, true])
+    ROWS.push([
+      '`> -` above two blank lines, the caret on the second',
+      `> -\n>\n>\n> two ${BDF}`,
+      2,
+      end,
+      true,
+      `> -\n>${INS}<!--split thgm-->\n> x<!--/d4nj-->\n>\n> two ${BDF}`,
+    ]);
   // Two blank lines: the paragraph takes the second's place, one blank line on each side.
   ROWS.push([
     '`> -` above two blank lines',
@@ -609,7 +634,11 @@ describe('under an empty item, the bytes written', () => {
     for (const nl of ['\n', '\r\n'])
       it(`${name}, caret at the ${end ? 'end' : 'start'}, Track Changes ${tc ? 'on' : 'off'}${nl === '\r\n' ? ', CRLF' : ''}`, () => {
         seed = 11;
-        const ledger = `\n\n<!-- redlines\nversion: 1\nmarks:\n  ${doc.includes('bdf2') ? 'bdf2' : 'wq3m'}: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
+        const id = doc.includes('bdf2') ? 'bdf2' : 'wq3m';
+        const entry = doc.includes('<!--cmt ')
+          ? `comments:\n  ${id}:\n    by: bo\n    at: 2026-10-31T09:30Z\n    text: |-\n      Why?\n`
+          : `marks:\n  ${id}: {by: bo, at: 2026-10-31T09:30Z}\n`;
+        const ledger = `\n\n<!-- redlines\nversion: 1\n${entry}-->\n`;
         const editor = load((doc + ledger).replaceAll('\n', nl), tc);
         const line = editor.view.state.doc.line(at + 1);
         typeAt(editor, end ? line.to : line.from, 'x');

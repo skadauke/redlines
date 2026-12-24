@@ -602,7 +602,7 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     // line of an item's content below would lose its syntax or its item to the letter (#2429's and
     // #2526's reviews), and the key is written as typed there.
     const rest = below.text.slice(bare.length);
-    if (!/^ ?\S/.test(rest)) return tr;
+    if (emptyText && !/^ ?\S/.test(rest)) return tr;
     if (
       /^[ \t]*(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3}|~{3}|\||#{1,6}(?:[ \t]|$)|<|(?:[-*_][ \t]*){3,}$)/.test(
         rest,
@@ -610,6 +610,17 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
       /^ ?(?:\t| {4})/.test(rest)
     ) {
       return tr;
+    }
+    // Under an empty item, on the second of two blank lines of the quote, the paragraph takes this
+    // line's place, so that one blank line stays on each side of it (#2526's review, round 2).
+    if (emptyText && !blankBelow && n < line.number - 1) {
+      return {
+        changes: { from: line.from + bare.length, to: line.to, insert: ` ${typed}\n${bare}` },
+        selection: EditorSelection.cursor(line.from + bare.length + 1 + typed.length),
+        annotations: [...annotationsOf(tr), caretAfterText(line.from, `${bare} ${typed}`)],
+        effects: tr.effects,
+        scrollIntoView: tr.scrollIntoView,
+      };
     }
     const point = next.from + bare.length;
     return {
