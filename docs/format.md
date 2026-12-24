@@ -3200,15 +3200,15 @@ Next paragraph.
   the container's prefix on each line, or, where the text the edit leaves no longer stands in the
   item, of the item or the list that holds it (§3.12). In code in a quote that starts a list item
   (`- > ````), which the scan reads since #2385, a key that was written soundly before, when no
-  fence was read there, is written as it was then: a deletion in the opening fence's run, a key in
-  its prefix, a Return after the `>`, are no edit in the code, and are written,
-  or refused, as any edit of the text around the block (§3.1–§3.4); none of them puts a marker in
-  the code. Where that write would put a marker in the code, the key is written as one in code,
-  as above; a key on the opening fence line that was refused before is refused still. A key in a
-  fence's info string replaces the block, at any depth: a marker there would be part of the
-  language's name. For example,
-  a deletion of the third backtick of `- > ```` is written where it is,
-  `- > ``<!--del k3x9 \x60-->`. With Track Changes off every key works in them as in any code.
+  fence was read there, is written as it was then: every key on the opening fence line (a deletion
+  in its run, a key in its prefix or its info string, a Return after the `>`), at any depth and
+  with items between the quote and the run (`- > - ````), is written, or refused, as any edit of
+  the text around the block (§3.1–§3.4), where the markers it writes read alike with the fence
+  read. Where that write would put a marker in the code or in the info string, where it would be
+  part of the language's name, the key is written as one in code, as above; a key on the opening
+  fence line that was refused before is refused still. For example, a deletion of the third
+  backtick of `- > ```` is written where it is, `- > ``<!--del k3x9 \x60-->`. With Track Changes
+  off every key works in them as in any code.
   `pre` and `title` (and the other raw-text elements) inside a quote or a list item are not read as
   raw text yet (#284): the scan finds raw text only where it starts at the left edge, so a change
   there is written as in any HTML block, and the promise that no marker goes inside them holds at

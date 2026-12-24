@@ -283,6 +283,20 @@ describe('#2385 round 3: a key on the opening line is written as before the scan
     );
   });
 
+  it('a letter in the info string: as before, and no marker in the language’s name', () => {
+    const from = text.indexOf('```js') + 4;
+    const { changes } = trackedEdits(
+      text,
+      [{ from, to: from, insert: 'x' }],
+      context(ada, ['m2bd']),
+    );
+    const applied = expectWidened('info string', text, changes);
+    const written = bodyOf(applied);
+    const opener = written.split('\n').find((line) => /```/.test(line)) ?? '';
+    expect(opener.slice(opener.indexOf('```')), written).not.toContain('<!--');
+    expect(newestView(applied).text, written).toContain('```jxs');
+  });
+
   it('Return right after the run, with nothing after it: refused, as before', () => {
     const bare = file('Before it.\n\n- > ```\n\nAfter that.\n');
     const end = bare.indexOf('```') + 3;
