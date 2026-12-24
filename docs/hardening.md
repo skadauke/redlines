@@ -466,6 +466,13 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
    it. A shape that no random document draws is a shape nothing has tested.
 3. **Hold it to micromark.** The judge is micromark 4.0.2 with GFM, on the file and on every decision
    of it (`newestView`, `originalView`, `accept`, `reject`), and not your reading of the spec.
+   Where the judge reads part of the file for its cost (`stretchOf` for a key, `ordersReadNear`
+   for the orders near a write), the part must read alone as it does in the file: it is cut at
+   blank lines and starts at a container's own line, never on an indented line past a blank one
+   (an item's later paragraph or a nested item), however far up that line is. A false
+   "otherwise" there widens a write that needed none, and can fold another person's pending
+   change into it (property 2); a false "alike" lets a wrong write through (property 1). The rows
+   that hold it are in `indented-stretch.test.ts` and `loose-items-random.test.ts` (#2182, #2204).
 4. **Widen where no form reads alike.** The edit is a replacement of the unit that holds it
    (`widen.ts`), not a refusal, and a form that reads alike in most orders only is not a form. Don't
    add a refusal: `refusals.node.test.ts` fails on one with no tier.
@@ -610,14 +617,20 @@ mark is decided with the block next to it, and a heading typed after another per
 insertion of its own, would read `## xbeta` in one order and `xbeta` in another (#107). Before that
 refusal applies, the block beside the unit is tried, which holds the split in the old text of one
 substitution (across a quote's blank `>` line too, and as the whole quote in an item), and that is
-what typing and a block change after a split write. A block command (a type, a list, Quote) whose
-replacement would hold another person's marks in its old text first tries the unit alone, never the
-block beside it, which leaves them out (`theirsKeptOut` in `edits-widen.ts`, #2411): kept only where
-every mark stands outside a payload after it, micromark reads it as its newest view, and the stretch
-from the block before it gives one text in every order (`ordersReadNear`, `ordersDifferNear`).
-`block-theirs-out.test.ts` holds it against the writes before it. What is left is a cost, not a hole: the edit is
-not written, so nothing is silently wrong. The tests that pin it say `(#107)` in
-their comments (`issues.test.ts`, `code-substitution.test.ts`). Also not held:
+what typing and a block change after a split write. What is left is a cost, not a hole: the edit
+is not written, so nothing is silently wrong. The tests that pin it say `(#107)` in their comments
+(`issues.test.ts`, `code-substitution.test.ts`).
+
+A block command (a type, a list, Quote) whose replacement would hold another person's marks in its
+old text first tries the unit alone, never the block beside it, which leaves them out
+(`theirsKeptOut` in `edits-widen.ts`, #2411): kept only where every mark stands outside a payload
+after it, micromark reads it as its newest view, and the stretch from the block before it gives one
+text in every order (`ordersReadNear`, `ordersDifferNear`). The callers (`formatting.ts`,
+`table-widen.ts`) keep that write only where it folds no pending change or comment of the person's
+own into its old text either (`foldsOwn`, #2186): rejecting the change alone would lose it.
+`block-theirs-out.test.ts` holds it against the writes before it.
+
+Also not held:
 
 - A unit of more than eight top-level blocks (`WIDEN_MOST_BLOCKS`) is not written; the edit is asked
   about and made untracked, and in an embed with no asker a table operation that no tracked write
@@ -678,6 +691,18 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   on to the end of the paragraph under the table too) is written inside it, and one beside their change in the next block replaces the table alone (#2278), at the
   first column. In a quote or an item inside their mark, the edit is refused (`GRID_TRACK`, the
   editor asks): no replacement there leaves their mark out of its old text.
+- Beside a table (#2289), a tracked edit or format change whose replacement would take another
+  person's pending change in is written around it (`grid-beside.ts`); `grid-beside.test.ts` holds
+  it on six shapes at every offset around the table, and no random suite draws it yet. Not held:
+  a write two blocks or more from the table, which takes their change in as §3.12 lets it in any
+  file; the quote command, a block move and a format of several ranges beside the table; an
+  untracked deletion across their markers (the question names what it does to their highlight,
+  comment or pending text, and never offers a write that parts their change in two, #2467); an edit into the table's own text, whose ask
+  (`GRID_TRACK`) is older and whose untracked answer may lose their change; a table the reader
+  misses (an opener right above it, or their insertion of a table written with a split marker on
+  every line), where nothing is checked; and a refusal where the edit made without tracking is
+  refused too, so that nothing is asked (a letter at the end of their closer's line, a format in
+  their insertion). An agent, which can't be asked, is refused there in the same words.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is

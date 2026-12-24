@@ -85,6 +85,8 @@ import { wholeCharacters } from './characters.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
+import { GRID_THEIRS, besideGrid } from './grid-beside.ts';
+import { untrackedEdit } from './untracked.ts';
 import {
   addPerson,
   assertNoMarkup,
@@ -167,6 +169,7 @@ import {
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
+import { readHtmlPlain } from './micromark-read.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -999,14 +1002,16 @@ export function theirsInTheWayOf(error: EditError): boolean {
 /**
  * Whether a tracked edit's refusal is another person's pending change in its way, which the person is
  * asked to accept (#1601, the audit's accept question), never asked to make without tracking: their
- * line break taken in or changed with other text, or changes of theirs that the edit would hide in
- * code.
+ * line break taken in or changed with other text, changes of theirs that the edit would hide in
+ * code, or, beside a grid table, a change of theirs that only a replacement could take in and the
+ * edit made without tracking would lose (#2289).
  */
 export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
-    error.message === THEIR_BREAK_CHANGED
+    error.message === THEIR_BREAK_CHANGED ||
+    error.message === GRID_THEIRS
   );
 }
 
@@ -6244,7 +6249,14 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
-    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    return besideGrid(
+      text,
+      ctx,
+      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      () => edits,
+      () =>
+        edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
+    );
   });
 }
 
@@ -6562,7 +6574,45 @@ function editsWideningOnce(
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
   }
-  return whole && !readsOtherMicromark(text, whole.changes) ? whole : written;
+  return whole && !readsOtherOnce(text, whole.changes) ? whole : written;
+}
+
+/**
+ * Changes that make the same file as `changes`: the body's as one change, from the first character
+ * it changes to the last, and the ledger's as another. Reading them reads the paragraphs the edit
+ * is in, where a replacement that `widen` wrote in a file with no ledger yet runs from the unit to
+ * the end of the file, which would be read whole.
+ */
+function narrowed(text: string, changes: readonly TextChange[]): readonly TextChange[] {
+  if (changes.length === 0) return changes;
+  const file = applyChanges(text, changes);
+  const oldEnd = parse(text).ledgerRange?.from ?? text.length;
+  const newEnd = parse(file).ledgerRange?.from ?? file.length;
+  // (white space at the end of the body goes with the ledger)
+  const oldBody = text.slice(0, oldEnd).trimEnd();
+  const newBody = file.slice(0, newEnd).trimEnd();
+  let head = 0;
+  while (head < oldBody.length && head < newBody.length && oldBody[head] === newBody[head]) head++;
+  let tail = 0;
+  while (
+    tail < oldBody.length - head &&
+    tail < newBody.length - head &&
+    oldBody[oldBody.length - 1 - tail] === newBody[newBody.length - 1 - tail]
+  ) {
+    tail++;
+  }
+  const out: TextChange[] = [];
+  if (head < oldBody.length - tail || head < newBody.length - tail) {
+    out.push({
+      from: head,
+      to: oldBody.length - tail,
+      insert: newBody.slice(head, newBody.length - tail),
+    });
+  }
+  if (text.slice(oldBody.length) !== file.slice(newBody.length)) {
+    out.push({ from: oldBody.length, to: text.length, insert: file.slice(newBody.length) });
+  }
+  return out;
 }
 
 /** What `readsOtherMicromark` answered for a list of changes to a text, so that a write it was asked
@@ -6570,11 +6620,12 @@ function editsWideningOnce(
  * read is seconds. */
 const readOther = new WeakMap<readonly TextChange[], { text: string; other: boolean }>();
 
-/** `readsOtherMicromark` of `changes`, read once for each list and text. */
-function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
+/** `readsOtherMicromark` of `changes`, read once for each list and text, over the paragraphs they
+ * change (`narrowed`). */
+export function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
   const known = readOther.get(changes);
   if (known?.text === text) return known.other;
-  const other = readsOtherMicromark(text, changes);
+  const other = readsOtherMicromark(text, narrowed(text, changes));
   readOther.set(changes, { text, other });
   return other;
 }
@@ -6609,7 +6660,7 @@ function editsWideningAll(
   // (format §9.7): an edit in one is fitted to its grid and written as a replacement of the table,
   // and one beside it keeps the blank line between them, and its markers off the table's lines.
   const grid = gridEdits(text, edits);
-  if (!grid) return editsWideningIn(text, edits, ctx, widening);
+  if (!grid) return breakWithPrefix(text, edits, ctx, widening);
   if (changesNothing(text, grid.edits)) {
     return { changes: grid.edits, markIds: [], extendedIds: [] };
   }
@@ -6632,6 +6683,117 @@ function editsWideningAll(
   }
   const fine = editsWideningIn(text, grid.edits, ctx, widening);
   return stands(fine) ? fine : whole();
+}
+
+/** Whether a bare break may be written again with its line's prefix (#2371); off only in a test that
+ * compares with the writes before it. */
+let breakPrefix = true;
+
+/** `run` as the writer wrote before #2371's prefixed break. */
+export function withoutBreakPrefix<T>(run: () => T): T {
+  const was = breakPrefix;
+  breakPrefix = false;
+  try {
+    return run();
+  } finally {
+    breakPrefix = was;
+  }
+}
+
+/** Whether the break `edit` with the line's continuation `prefix` after it reads, in the newest
+ * view and in plain CommonMark, as the bare break does (#2386's review). */
+function meansBare(text: string, edit: TextChange, prefix: string): boolean {
+  const view = newestView(text);
+  const at = view.map.fromSource(edit.from);
+  const read = (insert: string) =>
+    readHtmlPlain(applyChanges(view.text, [{ from: at, to: at, insert }]));
+  return read(edit.insert) === read(edit.insert + prefix);
+}
+
+/**
+ * A bare line break typed in a block that has a container prefix (an item's indent, a quote's
+ * markers) leaves its new line at the left edge, a lazy line of the paragraph. Where that write
+ * would replace a unit whose old text takes in another person's pending change (a callout two items
+ * deep, #2371), or where it is refused, the break is written with the line's continuation prefix
+ * instead: the same paragraph to every reader, and the split stands beside their mark, as it does
+ * one level up.
+ * Elsewhere the break is written as it was typed.
+ */
+function breakWithPrefix(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
+  const edit = edits.length === 1 ? edits[0]! : undefined;
+  const bare = edit && edit.from === edit.to && /^\r?\n$/.test(edit.insert);
+  const prefix = bare ? continuationPrefix(linePrefixAt(text, edit.from)) : '';
+  if (!breakPrefix || !edit || !widening || prefix === '' || /\S/.test(prefix.replace(/>/g, ''))) {
+    return editsWideningIn(text, edits, ctx, widening);
+  }
+  // The ids the first write drew are drawn again by the second, so that it writes the same marks.
+  const drawn: Uint8Array[] = [];
+  const original = ctx.random;
+  const first: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  let written: TrackedEdits | undefined;
+  let firstError: EditError | undefined;
+  try {
+    written = editsWideningIn(text, edits, first, widening);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    firstError = error;
+  }
+  if (written && !foldsOthers(text, written.changes, ctx.author.handle)) return written;
+  let next = 0;
+  const again: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : original(n);
+        },
+      }
+    : ctx;
+  let prefixed: TrackedEdits;
+  try {
+    prefixed = editsWideningIn(text, [{ ...edit, insert: edit.insert + prefix }], again, widening);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    if (written) return written;
+    throw firstError ?? error;
+  }
+  // The prefixed write is kept only where the prefixed edit means the bare one (a lazy line of the
+  // same paragraph: on a heading's, a code block's or a table row's line, or before text that
+  // starts a block, the bare line leaves the item or quote, and the prefixed one would not), where
+  // it folds nothing, and where the file as written reads as its newest view. Its orders of
+  // decisions are held by the fine write itself (`editsWideningIn`). Elsewhere the first write, or
+  // its refusal, stands.
+  if (
+    meansBare(text, edit, prefix) &&
+    !foldsOthers(text, prefixed.changes, ctx.author.handle) &&
+    !readsOtherMicromark(text, prefixed.changes)
+  )
+    return prefixed;
+  if (written) return written;
+  throw firstError!;
+}
+
+/** Whether `changes` take a mark of another person's out of the file's marks: into the old text of
+ * a replacement, where it is decided with it. */
+function foldsOthers(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = parse(text).marks.filter((mark) => mark.entry.by !== author);
+  if (theirs.length === 0) return false;
+  const after = new Set(parse(applyChanges(text, changes)).marks.map((mark) => mark.id));
+  return theirs.some((mark) => !after.has(mark.id));
 }
 
 /**
@@ -7338,8 +7500,25 @@ function delimiterOrdersDiffer(
     const to = text.indexOf('\n\n', edit.to);
     return /<!--fmt [a-z0-9]{4} \+italic/.test(text.slice(from, to < 0 ? text.length : to));
   });
-  const first = Math.min(...changes.map((change) => change.from));
-  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  // The changes of the body: the ledger's is no paragraph, and reading to the body's end would take
+  // in every mark below it (#2204: a `*` typed beside Bo's italic in a long loose list read
+  // 'unread', and the write was widened over his italic).
+  const bodyEnd = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter(
+    (change) => change.from < bodyEnd || !change.insert.includes('<!-- redlines'),
+  );
+  const near = new Set(body.length > 0 ? body : changes);
+  // Where they are in the file they make (`after`): each is moved by the changes before it.
+  let first = Infinity;
+  let last = -Infinity;
+  let delta = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    if (near.has(change)) {
+      first = Math.min(first, change.from + delta);
+      last = Math.max(last, change.from + delta + change.insert.length);
+    }
+    delta += change.insert.length - (change.to - change.from);
+  }
   if (
     italic &&
     (readsOtherMicromark(text, changes) || ordersReadOtherwiseNear(after, first, last))
