@@ -1410,7 +1410,16 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
     if (!goesOn.startsWith(taken) || !/^ *$/.test(goesOn.slice(taken.length))) return false;
     return leadColumns(taken + token.text) >= goesOn.length;
   };
-  const codeAt = (i: number): boolean => !inItem(i) && isCodeLine(tokens[i], containerOf(i));
+  // In a list item or a quote, a line whose lead has a tab is left to the narrower write, as before
+  // #2415: the code block written whole there, with its closer on the line after it, reads
+  // otherwise in a quoted item (the review of #2444; spaces are written whole as before).
+  const tabInContainer = (i: number): boolean => {
+    const token = tokens[i];
+    if (!token || !('text' in token) || !/^[ ]*\t/.test(token.text)) return false;
+    return containerOf(i) !== '' || goesOn !== '';
+  };
+  const codeAt = (i: number): boolean =>
+    !inItem(i) && !tabInContainer(i) && isCodeLine(tokens[i], containerOf(i));
   for (let last = tokens.length - 1; last >= 0; last--) {
     if (!codeAt(last)) continue;
     // The first line of the block, and the container of its lines: what the break before its last

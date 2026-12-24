@@ -26,10 +26,14 @@ describe('a tab pasted at a line start in an item or a quote reads as the reader
     // At the top level: code.
     { doc: 'pa <ins>bo</ins> ra⏎⏎‸⏎⏎en d⏎' },
   ];
-  // The same at the Epic, older than #2444 (#2191): a numbered item's space and tab, and code in an
-  // item whose text starts at column four, beside Bo's insertion.
+  // The same at the Epic, older than #2444 (#2191): a numbered item's space and tab, code in an
+  // item whose text starts at column four, and a quote's tab lines beside Bo's insertion, which the
+  // writer leaves to the narrower write in a container, as before.
   const known = (doc: string, paste: string) =>
-    doc.startsWith('-   ') || (doc.startsWith('1.') && paste.startsWith(' '));
+    doc.startsWith('-   ') ||
+    (doc.startsWith('1.') && paste.startsWith(' ')) ||
+    doc.startsWith('> -') ||
+    (doc.startsWith('> pa') && paste.includes('\n\n'));
   for (const { doc } of docs) {
     for (const paste of ['\tpqc\n\tpqd', ' \tpqc\n \tpqd', '\tpqc\n\n\tpqd']) {
       (known(doc, paste) ? it.fails : it)(`${doc} ← ${JSON.stringify(paste)}`, () => {
