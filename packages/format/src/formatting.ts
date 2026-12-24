@@ -2550,7 +2550,7 @@ function keepingOthers(
     (mark) => mark.kind === 'sub' && done.markIds.includes(mark.id),
   );
   if (!replaced) return done;
-  throw new EditError(TAKES_IN);
+  throw new EditError(TAKES_IN, 'no-legal-placement');
 }
 
 /**

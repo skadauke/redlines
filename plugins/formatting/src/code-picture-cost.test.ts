@@ -32,7 +32,13 @@ function documentOf(bytes: number): string {
   return parts.join('\n\n') + '\n';
 }
 
-describe.skipIf(!process.env['REDLINES_COST'])("Code's gray on a large file (#2322)", () => {
+/** Whether the timing tests run: REDLINES_COST, read through `globalThis` since the plugin's
+ * types have no Node. */
+const COST = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env[
+  'REDLINES_COST'
+];
+
+describe.skipIf(!COST)("Code's gray on a large file (#2322)", () => {
   for (const tracking of [false, true])
     it(`Select All, and a picture alone, on 1 MB, Track Changes ${tracking ? 'on' : 'off'}`, () => {
       const doc = documentOf(1_000_000);
