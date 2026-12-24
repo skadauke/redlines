@@ -259,7 +259,7 @@ export {
   type DocumentViewKind,
 } from './clipboard/document-html.ts';
 export { indentItems } from './blocks/keys.ts';
-export { indentReason, QUOTE_DEEPEST, quoteTabAt } from './blocks/tab.ts';
+export { indentReason, QUOTE_ALERT_TYPE, QUOTE_DEEPEST, quoteTabAt } from './blocks/tab.ts';
 export { askingAhead, commandsSettled, disabledReasonOf, isAskingAhead } from './commands.ts';
 export { READ_ONLY_DOCUMENT } from './read-only.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';

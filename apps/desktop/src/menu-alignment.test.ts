@@ -9,7 +9,7 @@ import { createEditor, type Author, type Editor } from '@redlines/editor';
 import { createFormatting } from '@redlines/formatting';
 import { createReview } from '@redlines/review';
 import { createTables } from '@redlines/tables';
-import { entriesOf, LEADS, MENU_ORDER, MENUS, paletteName } from '@redlines/toolbar';
+import { entriesOf, LEADS, MENU_ORDER, MENUS, paletteName, shownBar } from '@redlines/toolbar';
 import { afterEach, expect, it } from 'vitest';
 import { appMenuModel, type MenuCommands, type MenuModel, type MenuRow } from './menu-model.ts';
 import { HAND_WRITTEN, placedRows } from './menu-palette.ts';
@@ -243,4 +243,34 @@ it('holds only command rows in the shared menus, but for the app’s rows listed
   const keys = new Set(placedRows(model, null).map(({ key }) => key));
   for (const key of Object.keys(APP_ROWS)) expect(keys.has(key), key).toBe(true);
   expect(Object.keys(APP_ROWS).length).toBeLessThanOrEqual(10);
+});
+
+it('enables Indent and Outdent alike in the menu bar and the palette, in a quote (#2423)', () => {
+  const { editor } = mount();
+  const ids = ['block.indent', 'block.outdent'];
+  /** Where the menu bar and the palette have each of the two: enabled, or not. */
+  const both = () => {
+    const bar = editor.getUiState().enabledCommands;
+    const palette = shownBar(editor.commands.list(), editor.view.state)
+      .menus.flatMap((menu) => menu.rows.flat())
+      .filter((item) => item.enabled)
+      .map((item) => item.id);
+    return ids.map((id) => [id, bar.includes(id), palette.includes(id)]);
+  };
+  const at = (doc: string, word: string) => {
+    editor.setDoc(doc);
+    const pos = doc.indexOf(word);
+    editor.view.dispatch({ selection: { anchor: pos } });
+  };
+  at('> One.\n>\n> Two.\n', 'Two');
+  expect(both()).toEqual([
+    ['block.indent', true, true],
+    ['block.outdent', true, true],
+  ]);
+  // Six levels: Indent is off in both, and says why in the menu bar.
+  at('> > > > > > Six.\n', 'Six');
+  expect(both()).toEqual([
+    ['block.indent', false, false],
+    ['block.outdent', true, true],
+  ]);
 });

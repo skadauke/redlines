@@ -14,6 +14,8 @@ import { QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
+import { readHtml } from './micromark-read.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
 import { scan } from './scan.ts';
 import { fuzzCount, fuzzTimeout, listDocument, randomDocument, seeded } from './random-docs.ts';
@@ -21,7 +23,7 @@ import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
-const IDS = ['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc'];
+const IDS = ['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc', 'q4wn', 'z8tk', 'f3hm', 'j6ry', 'b9dx'];
 const ON: FormatOp = { kind: 'quote', on: true };
 const OFF: FormatOp = { kind: 'quote', on: false };
 
@@ -873,6 +875,28 @@ const DEEPENED: Shape[] = [
     '> a\n>\n> > ```\n> > \tcode\n> > ```\n',
   ],
   [
+    'an alert: its text deeper under its type line, which stays (#2423)',
+    '> [!NOTE]\n> Cotton wicks\n',
+    'Cotton',
+    undefined,
+    '> [!NOTE]\n>\n> > Cotton wicks\n',
+  ],
+  [
+    // The tab's first column is the quote's optional space (#2423's review, C1): two spaces of code.
+    'indented code after `>` and two tabs',
+    '>\t\tcode wicks\n',
+    'code',
+    undefined,
+    '> >       code wicks\n',
+  ],
+  [
+    'a paragraph after `>` and a tab',
+    '>\tCotton wicks\n',
+    'Cotton',
+    undefined,
+    '> >   Cotton wicks\n',
+  ],
+  [
     'a paragraph with a line under it of the quote',
     '> One.\n> > Two.\n>\n> Three.\n',
     'Three',
@@ -886,6 +910,17 @@ describe('a quote one level deeper (#2388)', () => {
     expect(
       applyChanges(doc, untrackedFormat(doc, at(doc, from, to), DEEPER, { author: ada })),
     ).toBe(wanted);
+  });
+
+  it('reads a tab after `>` as it did, one level deeper', () => {
+    for (const doc of ['>\t\tcode wicks\n', '>\tCotton wicks\n', '> \t\tcode\n', '>\t- item\n']) {
+      const i = doc.search(/[a-z]/);
+      const after = applyChanges(
+        doc,
+        untrackedFormat(doc, at(doc, doc.slice(i, i + 3), undefined), DEEPER, { author: ada }),
+      );
+      expect(readHtml(after), doc).toBe(`<blockquote>${readHtml(doc)}</blockquote>`);
+    }
   });
 
   it('does nothing where no quote holds the range, or six quotes hold it', () => {
@@ -910,10 +945,95 @@ describe('a quote one level deeper (#2388)', () => {
       expectSound(name, written);
       const read = parse(written);
       const [mark] = read.marks;
-      expect(mark && quoteLevelChange(read, mark), name).toBe('on');
+      // (Where a tab after `>` is written as spaces, the change is more than a level: its card
+      // shows the replacement.)
+      if (!/>\t/.test(doc)) expect(mark && quoteLevelChange(read, mark), name).toBe('on');
     },
     60_000,
   );
+
+  describe('never folds a pending mark into its replacement (#2423)', () => {
+    const SHALLOWER: FormatOp = { kind: 'quote', on: false };
+    /** The ids of `doc`'s marks that are in a payload of `after`. */
+    const folded = (doc: string, after: string) => {
+      const ids = new Set(parse(doc).marks.map((mark) => mark.id));
+      return payloadMarksOf(parse(after))
+        .map((found) => found.mark.id)
+        .filter((id) => ids.has(id));
+    };
+    it.each([
+      [
+        "Bo's insertion in the block",
+        file(
+          '> Cotton wicks\n> burn <!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.\n',
+          {
+            m2bd: 'bo',
+          },
+        ),
+        '> > Cotton wicks\n> > burn slow today.\n>\n> Oil lamps glow.',
+      ],
+      [
+        "the person's own insertion in the block",
+        file('> Cotton wicks\n> burn <!--ins n5pd-->slow<!--/n5pd--> today.\n', { n5pd: 'ada' }),
+        '> > Cotton wicks\n> > burn slow today.',
+      ],
+    ])(
+      'Tab, %s: written apart from it, which stays live and its author’s',
+      (_name, doc, wanted) => {
+        const changes = trackedFormat(doc, at(doc, 'today'), DEEPER, context(ada, IDS)).changes;
+        const written = applyChanges(doc, changes);
+        expect(newestView(written).text.trimEnd()).toBe(wanted);
+        expect(folded(doc, written)).toEqual([]);
+        expect(parse(written).marks.map((mark) => mark.id)).toEqual(
+          expect.arrayContaining(parse(doc).marks.map((mark) => mark.id)),
+        );
+        expectSound('apart', written);
+        // Rejecting the new marks gives the file back.
+        const known = new Set(parse(doc).marks.map((mark) => mark.id));
+        let back = written;
+        for (const mark of parse(written).marks) {
+          if (known.has(mark.id) || !parse(back).marks.some((m) => m.id === mark.id)) continue;
+          back = applyChanges(back, reject(back, mark.id));
+        }
+        expect(bodyOf(back).trimEnd()).toBe(bodyOf(doc).trimEnd());
+      },
+    );
+
+    it.each([
+      [
+        "Tab, Bo's change in a list above the block",
+        file('> - a <!--ins m2bd-->b<!--/m2bd-->\n>\n> Closing words.\n', { m2bd: 'bo' }),
+        'Closing',
+        DEEPER,
+      ],
+      [
+        "Shift-Tab, Bo's change in another paragraph of the quote",
+        file(
+          '> Cotton wicks\n> burn slow today.\n>\n> Oil <!--ins m2bd-->lamps<!--/m2bd--> glow.\n',
+          {
+            m2bd: 'bo',
+          },
+        ),
+        'today',
+        SHALLOWER,
+      ],
+      [
+        "Tab, Bo's insertion across two lines of the block",
+        file('> Cotton <!--ins m2bd-->wicks\n> burn<!--/m2bd--> slow today.\n', { m2bd: 'bo' }),
+        'today',
+        DEEPER,
+      ],
+    ])('%s: no write keeps it apart, and it is asked about', (_name, doc, word, op) => {
+      let error: unknown;
+      try {
+        trackedFormat(doc, at(doc, word), op, context(ada, IDS));
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(EditError);
+      expect(untrackedWhat((error as EditError).message)).toBeDefined();
+    });
+  });
 
   it("another person's change outside the quote stays outside, and theirs", () => {
     const doc = file('Intro <!--ins m2bd-->new <!--/m2bd-->word.\n\n> One.\n>\n> Two.\n', {

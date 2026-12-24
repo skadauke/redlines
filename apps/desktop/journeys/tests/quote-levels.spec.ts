@@ -113,4 +113,41 @@ test.describe('Quote levels @blocks', () => {
     await expect(card(j)).not.toContainText('Bo Chen');
     await j.shot('ada-quote-card');
   });
+
+  test('a list in a quote: Tab is the list’s; Indent with the whole list selected is the quote’s (#2423)', async ({
+    start,
+  }) => {
+    const LIST = [
+      '> The lantern keeper needs:',
+      '>',
+      '> - Cotton wicks',
+      '> - Lamp oil',
+      '',
+      'After the quote.',
+      '',
+    ].join('\n');
+    const j = await start({ doc: LIST, tracking: false, view: 'clean' });
+
+    // The caret in an item: the list's Tab, one list level deeper; the quote stays.
+    await j.caretAfter('Lamp');
+    await j.press('Tab');
+    expect(await j.text()).toContain('> - Cotton wicks\n>   - Lamp oil');
+    await j.press('Shift+Tab');
+    expect(await j.text()).toBe(LIST);
+
+    // The caret in the quote's paragraph: that paragraph one quote level deeper.
+    await j.caretAfter('lantern');
+    await j.press('Tab');
+    expect(await j.text()).toContain('> > The lantern keeper needs:\n>\n> - Cotton');
+    await j.press('Shift+Tab');
+    expect(await j.text()).toBe(LIST);
+
+    // The whole list selected, Paragraph › Indent: the list one quote level deeper.
+    const from = await j.offsetAfter('>\n> ');
+    await j.place(from, await j.offsetAfter('Lamp oil'));
+    expect(await j.menu('Indent')).toBe(true);
+    expect(await j.text()).toContain('>\n> > - Cotton wicks\n> > - Lamp oil');
+    await j.settle();
+    await j.shot('list-in-quote-indented');
+  });
 });

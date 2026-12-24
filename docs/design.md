@@ -643,10 +643,14 @@ The window, on the desktop:
   which it then takes off them: one level, in a quote in a quote. **Quote levels** (#2388): in a
   quote's own block, Tab (and Paragraph › Indent, ⌘]) puts the blocks one level deeper, inside the
   innermost quote, and Shift-Tab (Outdent, ⌘[) takes the innermost level off, at the first level
-  the quote, as Quote does; six levels at most, where Tab does nothing and Indent says why. In a
-  list item Tab is the list's, inside a quote too, but for a selection from the first item of a
-  list that a quote holds, which no Tab moves under another item: the list goes one level deeper as
-  a whole. In a quote inside a list item, Tab is the quote's, never the item's. From the second
+  the quote, as Quote does; six levels at most, where Tab does nothing and says why, and Indent is
+  grayed with the same words. In a list item Tab and Shift-Tab are the list's, inside a quote too:
+  the item moves a list level, and the quote's level stays. With the whole of a list in a quote
+  selected, Paragraph › Indent and Outdent change the quote's level of the list (Tab stays the
+  list's). A selection from a quote into what follows it is no quote's: Tab does there what it did.
+  On an alert's type line Tab says why it does nothing; in the alert's text it puts the text one
+  level deeper under the type line. Code, math, HTML and a table in a quote keep their own Tab. In a
+  quote inside a list item, Tab is the quote's, never the item's. From the second
   level on, Quote names the level ("Quote (Level 2)"). The blocks stay what they are
   (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
   grayed for what holds a block, nor in a table's cell, where it takes the table. On an empty
@@ -656,8 +660,10 @@ The window, on the desktop:
   change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
   Quote" or "Formatted: Removed quote" on its card; where
   no tracked change can hold it (more than eight blocks at once), it asks to make it without
-  tracking ([format §2.6](format.md#26-format-changes), "Quote levels"). Backspace at the start of
-  the text of a quote in a quote, with Track Changes on, makes the same change as Quote on that
+  tracking ([format §2.6](format.md#26-format-changes), "Quote levels"). A level deeper or taken
+  off never puts a pending change into its old text: it is written around the change, or, where
+  nothing can be, asks, naming whose change (#2423); with Track Changes off nothing asks. Backspace
+  at the start of the text of a quote in a quote, with Track Changes on, makes the same change as Quote on that
   block: one level off, a format change with nothing struck (#2359), and each further press the
   next level, in a replacement of the author's around the change before it. Over another person's
   change or comment in what that change replaces (the whole inner quote, and the block above where

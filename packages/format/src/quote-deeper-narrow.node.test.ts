@@ -5,7 +5,9 @@ import { reject } from './decide.ts';
 import { recordIds, theirsKeptOut } from './edits-widen.ts';
 import { foldsOwn } from './table-widen.ts';
 import { EditError } from './errors.ts';
-import { trackedFormat } from './formatting.ts';
+import { trackedFormat, untrackedWhat } from './formatting.ts';
+import { TAKES_IN } from './format-blocks.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { expectEveryOrderRead, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { quoteLevel } from './quote-level.ts';
@@ -13,7 +15,7 @@ import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
 import type { TextChange } from './types.ts';
 import { newestView } from './views.ts';
-import { Untrackable, widen } from './widen.ts';
+import { widen } from './widen.ts';
 
 /**
  * A quote one level deeper is written as the replacement of its own blocks where that holds nobody
@@ -23,7 +25,8 @@ import { Untrackable, widen } from './widen.ts';
  * draw that the quote's write keeps sound is made unsound by the blocks' own write.
  */
 
-const IDS = ['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc'];
+/** Ids enough for a write that tries several forms, each drawing its own. */
+const IDS = Array.from({ length: 60 }, (_, i) => `q${(i + 10).toString(36)}x`.slice(0, 4));
 const LEDGER = { m2bd: 'bo', w5tq: 'bo', h8rc: 'ada' };
 
 const WORDS = ['wick', 'lamp', 'harbor', 'oil', 'glass', 'tide', 'keeper', 'light'];
@@ -104,73 +107,67 @@ function sound(before: string, changes: TextChange[]): boolean {
   }
 }
 
-describe('a quote one level deeper, its blocks alone or the quote (#2388)', () => {
+type Class = 'sound' | 'wrong' | 'fold' | 'refused' | 'asked' | 'nothing';
+
+/** What a write of a quote's level is: `fold` where another person's mark goes into a payload. */
+function classOf(doc: string, write: () => TextChange[]): Class {
+  let changes: TextChange[];
+  try {
+    changes = write();
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return untrackedWhat(error.message) === undefined ? 'refused' : 'asked';
+  }
+  if (changes.length === 0) return 'nothing';
+  const after = applyChanges(doc, changes);
+  const theirs = new Set(
+    parse(doc)
+      .marks.filter((mark) => mark.entry.by !== ada.handle)
+      .map((mark) => mark.id),
+  );
+  if (payloadMarksOf(parse(after)).some((found) => theirs.has(found.mark.id))) return 'fold';
+  return sound(doc, changes) ? 'sound' : 'wrong';
+}
+
+describe('a quote one level deeper, or its level taken off, by Tab and Shift-Tab (#2388, #2423)', () => {
   it(
-    'the blocks’ own write is sound wherever the quote’s write is',
+    'never folds another person’s mark, and is sound wherever the Epic’s quote write is',
     () => {
-      const tally = {
-        draws: 0,
-        narrow: 0,
-        wideSound: 0,
-        worse: 0,
-        better: 0,
-        noWide: 0,
-        noNarrow: 0,
-        unsoundBefore: 0,
-        warned: 0,
-        noLevel: 0,
-      };
+      const tally: Record<string, number> = {};
       const worse: string[] = [];
+      const folds: string[] = [];
       for (let seed = 1; seed <= fuzzCount(60); seed++) {
         const random = seeded(seed * 41 + 7);
         const doc = quoteDocument(random);
-        const read = parse(doc);
-        if (read.warnings.length > 0) {
-          tally.warned++;
-          continue;
-        }
-        try {
-          expectEveryOrderRead('doc', doc);
-        } catch {
-          tally.unsoundBefore++;
-        }
+        if (parse(doc).warnings.length > 0) continue;
         const view = newestView(doc);
         // The start of each line's text in the quote: the places a caret is put.
         const places = [...view.text.matchAll(/^(?:> ?)+(?:- |## )?/gm)].map(
           (m) => (m.index ?? 0) + m[0].length,
         );
         for (const seen of places) {
-          const level = quoteLevel(
-            view.text,
-            parse(view.text),
-            { from: seen, to: seen },
-            true,
-            true,
-          );
-          if (!level) {
-            tally.noLevel++;
-            continue;
-          }
           const range = { from: view.map.toSource(seen, 1), to: view.map.toSource(seen, 1) };
-          let narrow: TextChange[] | undefined;
-          try {
-            narrow = trackedFormat(
-              doc,
-              range,
-              { kind: 'quote', on: true, deeper: true },
-              context(ada, IDS),
-            ).changes;
-          } catch (error) {
-            if (!(error instanceof EditError)) throw error;
-          }
-          let wide: TextChange[] | undefined;
-          try {
-            // As the Epic writes the quote: refused where another person's change touches it at
-            // its edge, or where it folds the author's own; and where it holds another person's
-            // change, the write that leaves theirs out, where one reads right (#2411, #2425).
-            const drawing = recordIds(context(ada, IDS));
-            const done = widen(doc, level.changes, drawing.ctx, true, level.lines);
-            if (done.touchingOthers.length === 0 && done.folded.length === 0) {
+          for (const key of ['Tab', 'Shift-Tab'] as const) {
+            const level = quoteLevel(
+              view.text,
+              parse(view.text),
+              { from: seen, to: seen },
+              key === 'Tab',
+              key === 'Tab',
+            );
+            if (!level) continue;
+            // The base: the Epic's quote write of the same level (§3.12, and the write that
+            // leaves another person's change out, #2411, #2425), which Quote makes.
+            const base = classOf(doc, () => {
+              if (key === 'Shift-Tab') {
+                return trackedFormat(doc, range, { kind: 'quote', on: false }, context(ada, IDS))
+                  .changes;
+              }
+              const drawing = recordIds(context(ada, IDS));
+              const done = widen(doc, level.changes, drawing.ctx, true, level.lines);
+              if (done.touchingOthers.length > 0 || done.folded.length > 0) {
+                throw new EditError(TAKES_IN, 'no-legal-placement');
+              }
               const kept = theirsKeptOut(
                 doc,
                 level.changes,
@@ -179,32 +176,26 @@ describe('a quote one level deeper, its blocks alone or the quote (#2388)', () =
                 level.lines,
               );
               const keep = kept && !foldsOwn(parse(doc), kept.changes, context(ada, IDS));
-              wide = keep ? kept.changes : done.changes;
-            }
-          } catch (error) {
-            if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
+              return keep ? kept.changes : done.changes;
+            });
+            const op =
+              key === 'Tab'
+                ? ({ kind: 'quote', on: true, deeper: true } as const)
+                : ({ kind: 'quote', on: false } as const);
+            const head = classOf(
+              doc,
+              () => trackedFormat(doc, range, op, context(ada, IDS)).changes,
+            );
+            const pair = `${key} ${base}→${head}`;
+            tally[pair] = (tally[pair] ?? 0) + 1;
+            const label = `seed ${seed} at ${seen} ${key}: ${JSON.stringify(bodyOf(doc))}`;
+            if (base === 'sound' && head !== 'sound') worse.push(`${pair} ${label}`);
+            if (head === 'fold') folds.push(label);
           }
-          tally.draws++;
-          const label = `seed ${seed} at ${seen}`;
-          if (wide === undefined) tally.noWide++;
-          if (narrow === undefined) tally.noNarrow++;
-          const narrowed =
-            narrow !== undefined &&
-            (wide === undefined || applyChanges(doc, narrow) !== applyChanges(doc, wide));
-          if (narrowed) tally.narrow++;
-          const wideOk = wide !== undefined && sound(doc, wide);
-          const narrowOk = narrow !== undefined && sound(doc, narrow);
-          if (wideOk) tally.wideSound++;
-          // (A draw the quote's write takes and the blocks' own refuses would be a new refusal.)
-          if (wideOk && !narrowOk) {
-            tally.worse++;
-            worse.push(`${label}: ${JSON.stringify(bodyOf(doc))}`);
-          }
-          if (!wideOk && narrowOk) tally.better++;
         }
       }
+      expect(folds, 'another person’s mark folded into a payload').toEqual([]);
       expect(worse, 'sound → anything else').toEqual([]);
-      expect(tally.narrow, 'the blocks’ own write taken').toBeGreaterThan(0);
       const out = process.env['REDLINES_TALLY'];
       if (out) appendFileSync(out, `${JSON.stringify(tally)}\n`);
     },

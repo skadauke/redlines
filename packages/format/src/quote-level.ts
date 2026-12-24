@@ -228,15 +228,23 @@ function nested(
   const child = quote.children[0];
   const blocks = blocksTouched(quote.children, range);
   if (!child || !blocks) return undefined;
-  const lines = linesIn(text, blocks.from, Math.min(blocks.to, quote.to));
-  const first = lines[0];
-  const last = lines.at(-1);
-  if (!first || !last) return undefined;
+  const all = linesIn(text, blocks.from, Math.min(blocks.to, quote.to));
   /** What the quote and its containers take of a line: undefined on a lazy line. */
   const prefix = (line: Line) => {
     const at = heldBy(text, child, line);
     return at === undefined ? undefined : line.text.slice(0, at);
   };
+  // An alert's type line stays at its level, and its text goes deeper under it: a nested alert
+  // would be no alert, its `[!NOTE]` text (#2423).
+  const head = all[0];
+  const alert =
+    head !== undefined &&
+    head.from === quote.lineFrom &&
+    /^\[![A-Za-z]+\][ \t]*$/.test(head.text.slice(prefix(head)?.length ?? 0));
+  const lines = alert ? all.slice(1) : all;
+  const first = lines[0];
+  const last = lines.at(-1);
+  if (!first || !last) return undefined;
   // The lines under the fence of a fenced block of the quote are code, tabs and all.
   const fenced = quote.children.filter(
     (unit) => unit.kind === 'code' && FENCE.test(text.slice(unit.from, lineEnd(text, unit.from))),
@@ -252,14 +260,20 @@ function nested(
       pushAll(changes, lineChange(line, `${before.trimEnd()} >`));
       continue;
     }
-    // A tab that indents the line would reach another column behind one more `> `.
+    // A tab that indents the line would reach another column behind one more `> `. Where the
+    // marker took no space (`>⇥`), the tab's first column is the quote's optional space: it is
+    // written as that space, and the rest as the spaces it stands for, behind the new `> `.
     const indent = /^[ \t]*/.exec(rest)?.[0] ?? '';
-    const spaces =
-      indent.includes('\t') && !code(line)
-        ? ' '.repeat(columnsOf(indent, columnsOf(before, 0)))
-        : indent;
+    const tabbed = indent.includes('\t') && !code(line);
+    const spaceless = tabbed && indent.startsWith('\t') && before.endsWith('>');
+    const columns = columnsOf(indent, columnsOf(before, 0));
+    const spaces = tabbed ? ' '.repeat(spaceless ? columns - 1 : columns) : indent;
     const at = line.from + before.length;
-    changes.push({ from: at, to: at + indent.length, insert: `> ${spaces}` });
+    changes.push({
+      from: at,
+      to: at + indent.length,
+      insert: `${spaceless ? ' ' : ''}> ${spaces}`,
+    });
   }
   if (changes.length === 0) return undefined;
   const inQuote = (line: Line | undefined): line is Line =>
