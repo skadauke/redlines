@@ -148,10 +148,10 @@ const menuName = (menu: EditorCommand['menu']): string | null =>
   menu ? menu.charAt(0).toUpperCase() + menu.slice(1) : null;
 
 /**
- * A line's name: the menu bar's name for it, less a final "…" (#2358). The bar's "…" says a
+ * A line's name: the menu bar's name for it, less a final "…" or "..." (#2358). The bar's "…" says a
  * window or a question comes next; a line of the palette runs at once from its name, as a button.
  */
-export const paletteName = (title: string): string => title.replace(/…$/, '');
+export const paletteName = (title: string): string => title.replace(/(?:…|\.\.\.)$/, '');
 
 const titleOf = (command: EditorCommand, state: EditorState): string =>
   typeof command.title === 'function' ? command.title(state) : command.title;
