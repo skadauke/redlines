@@ -24,6 +24,8 @@ const body = (text: string) => text.split('\n<!-- redlines')[0]!;
 
 /** The room the handle needs left of the text: its size, which follows the text within the other
  * handles' limits (#2357), the gap, and the change bars' place. */
+type Room = { x: number; margin: number; needs: number; size: number };
+
 const NEEDS = `(() => {
   const scroller = document.querySelector('.rl-block-handle').closest('.cm-scroller');
   const content = scroller.querySelector('.cm-content').getBoundingClientRect();
@@ -47,12 +49,7 @@ test.describe('the handle beside every block @blocks', () => {
     const item = await j.pointOf('Kept dry');
     await page.mouse.move(item.x, item.y);
     // The text's left edge in the handle's own editor, and the margin left of it.
-    const text = (await page.evaluate(NEEDS)) as {
-      x: number;
-      margin: number;
-      needs: number;
-      size: number;
-    };
+    const text = await page.evaluate<Room>(NEEDS);
     if (text.margin < text.needs) {
       // No margin for it (large text in this window): no handle, as there are no change bars.
       await expect(handle).toBeHidden();
@@ -87,7 +84,7 @@ test.describe('the handle beside every block @blocks', () => {
       const j = await start({ doc: DOC, tracking, view: 'redlines' });
       const { page } = j;
       const handle = page.locator('.rl-block-handle');
-      const room = (await page.evaluate(NEEDS)) as { margin: number; needs: number };
+      const room = await page.evaluate<Room>(NEEDS);
       test.skip(room.margin < room.needs, 'no margin for the handle at this text size');
       const item = await j.pointOf('Cotton wicks');
       await page.mouse.move(item.x, item.y);
@@ -147,7 +144,7 @@ test.describe('the handle beside every block @blocks', () => {
     const handle = page.locator('.rl-block-handle');
     const line = await j.pointOf('opens at dusk');
     await page.mouse.move(line.x, line.y);
-    const room = (await page.evaluate(NEEDS)) as { margin: number; needs: number };
+    const room = await page.evaluate<Room>(NEEDS);
     test.skip(room.margin < room.needs, 'no margin for the handle at this text size');
     await expect(handle).toBeVisible();
     await expect(handle).toHaveAttribute('title', 'Drag to move the quote · click to select it');
@@ -178,7 +175,7 @@ test.describe('the handle beside every block @blocks', () => {
     const handle = page.locator('.rl-block-handle');
     const item = await j.pointOf('Trimmed short');
     await page.mouse.move(item.x, item.y);
-    const room = (await page.evaluate(NEEDS)) as { margin: number; needs: number };
+    const room = await page.evaluate<Room>(NEEDS);
     if (room.margin >= room.needs) await expect(handle).toBeVisible();
     else await expect(handle).toBeHidden();
     await j.shot('handle-simple');
@@ -189,7 +186,7 @@ test.describe('the handle beside every block @blocks', () => {
     await page.mouse.move(narrow.x + 4, narrow.y);
     await page.mouse.move(narrow.x, narrow.y);
     await j.settle();
-    const small = (await page.evaluate(NEEDS)) as { margin: number; needs: number };
+    const small = await page.evaluate<Room>(NEEDS);
     if (small.margin >= small.needs) await expect(handle).toBeVisible();
     else await expect(handle).toBeHidden();
     await j.shot('handle-narrow');
