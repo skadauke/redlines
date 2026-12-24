@@ -2556,14 +2556,20 @@ export function visibleSelection(
     // The empty paragraph that is open is a place for the caret, wherever it is.
     if (open && pos >= open.empty.from && pos <= open.empty.to) return Math.min(pos, end);
     let moved = pos;
+    let start = pos;
     atoms.between(pos, pos, (from, to) => {
       if (side === 0 && pos === 0 && from === 0) moved = to;
       else if (side === 0 && pos === length && lastHidden && to === length) moved = from;
       else if (from < pos && pos < to) {
         const onward = forward && inHiddenLines(pos);
         moved = side < 0 || (side === 0 && !onward && pos - from <= to - pos) ? from : to;
+        start = from;
       }
     });
+    // Past the body's end, onto the ledger, nothing is drawn to rest on: a selection's end that the
+    // hidden text at the end of the body would carry there stays before that text, which the
+    // body's end would leave inside it (the closers before the ledger, #2464's walk seed 131).
+    if (moved > end && start < pos) return Math.min(start, end);
     return Math.min(moved, end);
   };
   const next = EditorSelection.create(
