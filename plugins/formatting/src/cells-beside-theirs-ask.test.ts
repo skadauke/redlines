@@ -3,7 +3,9 @@
 // another person's change can't be read in every order and the replacement of the table would hold
 // their change (#2527): never written so. The editor asks whether to accept theirs first, in words
 // that name whose change it is; Make Edit accepts them and writes each cell's format; Cancel leaves
-// the bytes. (Without tracking their change can't be kept either: it is in the cells formatted.)
+// the bytes. (Without tracking there is no write either: a cell that holds another person's
+// pending change is formatted only once it is decided, §3.7, so Make Edit without tracking is
+// never offered here.)
 import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '@redlines/editor';
@@ -64,6 +66,14 @@ const SHAPES: [string, string, string[], string, string, string][] = [
     ['k3x9', 'm2bd', 'p7qd'],
     '1<!--ins',
     '33',
+    "Making this edit accepts Bo Chen's 3 pending changes in this table. Make the text bold?",
+  ],
+  [
+    'his deletion at the end of three cells',
+    '| a | b | c |\n| - | - | - |\n| 11 | 12<!--del k3x9  x--> | 13 |\n| 21 | 22<!--del m2bd  y--> | 23 |\n| 31 | 32 | 33<!--del p7qd  z--> |',
+    ['k3x9', 'm2bd', 'p7qd'],
+    '12',
+    '33<!--del p7qd  z-->',
     "Making this edit accepts Bo Chen's 3 pending changes in this table. Make the text bold?",
   ],
   [
