@@ -156,4 +156,119 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
     typeAt(editor, editor.view.state.doc.line(2).from + 1, 'x');
     expect(editor.view.state.doc.toString()).toBe('> ```\n>x\n> ```');
   });
+
+  // The review of #2429.
+  const bodyOf = (t: string) => t.split('\n\n<!-- redlines')[0];
+  const others = (text: string) => parse(text).marks.filter((m) => m.entry.by !== 'ada');
+
+  it('a `>` or a space typed in front of a text line’s hidden `>` is written as typed: no fold', () => {
+    const doc = '> one <!--ins wq3m-->new<!--/wq3m-->\n>\n> two' + LEDGER;
+    for (const typed of ['>', ' '])
+      for (const at of [0, 1]) {
+        const editor = load(doc, true);
+        typeAt(editor, at, typed);
+        const text = editor.view.state.doc.toString();
+        expect(
+          others(text).map((m) => m.id),
+          text,
+        ).toEqual(['wq3m']);
+        for (const mark of parse(text).marks.filter((m) => m.entry.by === 'ada'))
+          expect(mark.payload ?? '', text).not.toContain('wq3m');
+      }
+  });
+
+  for (const [doc, col] of [
+    ['> one\n>\n> two', 1],
+    ['> one\n> \n> two', 2],
+    ['> > one\n> >\n> > two', 3],
+  ] as const)
+    it(`at the end of a blank line (${JSON.stringify(doc)}, column ${col}) too`, () => {
+      for (const tracking of [false, true]) {
+        const editor = load(doc, tracking);
+        typeAt(editor, editor.view.state.doc.line(2).from + col, 'x');
+        const text = editor.view.state.doc.toString();
+        const bare = doc.startsWith('> >') ? '> >' : '>';
+        const first = doc.indexOf('\n');
+        if (!tracking)
+          expect(text).toBe(`${doc.slice(0, first)}\n${bare}\n${bare} x${doc.slice(first)}`);
+        else {
+          const ids = parse(text).marks.map((m) => m.id);
+          const back = applyChanges(
+            text,
+            rejectAll(text, (m) => ids.includes(m.id)),
+          );
+          expect(bodyOf(back)).toBe(doc);
+        }
+      }
+    });
+
+  it('a blank line inside Bo’s insertion: never two marks of his, and Reject gives the file back', () => {
+    const doc = '> one <!--ins wq3m-->new\n>\n> more<!--/wq3m--> two' + LEDGER;
+    for (const tracking of [false, true]) {
+      const editor = load(doc, tracking);
+      typeAt(editor, editor.view.state.doc.line(2).from, 'x');
+      const text = editor.view.state.doc.toString();
+      // No mark of his that he never made. Track Changes off, the file as it was (the letter is
+      // refused, as before); on, as before (his insertion in Ada's old text, which #2189 holds).
+      expect(
+        others(text)
+          .map((m) => m.id)
+          .filter((id) => id !== 'wq3m'),
+        text,
+      ).toEqual([]);
+      if (!tracking) expect(text).toBe(doc);
+      const ids = parse(text)
+        .marks.filter((m) => m.entry.by === 'ada')
+        .map((m) => m.id);
+      const back = applyChanges(
+        text,
+        rejectAll(text, (m) => ids.includes(m.id)),
+      );
+      expect(bodyOf(back)).toBe(bodyOf(doc));
+    }
+  });
+
+  it('a blank line inside Bo’s insertion that ends its paragraph: written after his closer', () => {
+    const doc = '> one <!--ins wq3m-->new\n>\n> more<!--/wq3m-->\n>\n> two' + LEDGER;
+    for (const tracking of [false, true]) {
+      const editor = load(doc, tracking);
+      typeAt(editor, editor.view.state.doc.line(2).from, 'x');
+      const text = editor.view.state.doc.toString();
+      expect(text).toContain('<!--ins wq3m-->new\n>\n> more<!--/wq3m-->');
+      expect(others(text).map((m) => m.id)).toEqual(['wq3m']);
+      if (!tracking)
+        expect(bodyOf(text)).toBe(
+          '> one <!--ins wq3m-->new\n>\n> more<!--/wq3m-->\n>\n> x\n>\n> two',
+        );
+      else {
+        const ids = parse(text)
+          .marks.filter((m) => m.entry.by === 'ada')
+          .map((m) => m.id);
+        const back = applyChanges(
+          text,
+          rejectAll(text, (m) => ids.includes(m.id)),
+        );
+        expect(bodyOf(back)).toBe(bodyOf(doc));
+      }
+    }
+  });
+
+  it('after an item whose paragraphs go on below, at the item’s content column', () => {
+    const doc = '> - a\n>\n>   more';
+    const off = load(doc, false);
+    typeAt(off, off.view.state.doc.line(2).from, 'x');
+    expect(off.view.state.doc.toString()).toBe('> - a\n>\n>   x\n>\n>   more');
+    const on = load(doc, true);
+    typeAt(on, on.view.state.doc.line(2).from, 'x');
+    const text = on.view.state.doc.toString();
+    const ids = parse(text).marks.map((m) => m.id);
+    expect(
+      bodyOf(
+        applyChanges(
+          text,
+          rejectAll(text, (m) => ids.includes(m.id)),
+        ),
+      ),
+    ).toBe(doc);
+  });
 });

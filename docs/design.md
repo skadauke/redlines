@@ -2557,10 +2557,17 @@ syntax Markdown needs, and never shows them.
 - **Text typed in front of a quote's hidden `>` goes into the quote** (#2419). Where the caret rests
   at the start of a quote's line, in front of the `>` the view hides, a letter goes right after the
   `>`, or, on an item's line, where the item's text starts, past its marker; so does a letter typed
-  between the `>` and an item's marker. On a blank `>` line between the quote's blocks it is a
-  paragraph of its own there, with blank `>` lines around it, written after the nearest block above;
-  typed on the blank line itself it would join the blocks around it. The quote's first blank lines,
-  and blank lines right after an empty item, are left as they are.
+  between the `>` and an item's marker. Anywhere on a blank `>` line between the quote's blocks
+  (the caret steps over the line whole, so a click lands at either end of it) it is a paragraph of
+  its own there, with blank `>` lines around it, written after the nearest block above; after an
+  item whose paragraphs go on below the blank line, at the item's content column, so that the list
+  goes on around it. Typed on the blank line itself it would join the blocks around it. Inside
+  another person's pending change that spans the blocks around the blank line, the paragraph is
+  written after the change's closer where that ends its paragraph, and otherwise the key writes as
+  before, never parting their change in two. A `>` or a space typed there is the line's syntax and
+  is written where it is typed. Blank lines of a quote at the very start of the file, and blank
+  lines right after an empty item, are left as they are; so is a letter composed with a dead key
+  (⌥E E).
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or
