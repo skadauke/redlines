@@ -165,7 +165,7 @@ import { openWord } from './word-import.ts';
 import { addRecent, dropRecent, reportRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
 import { publishShortcutEntries } from './shortcuts-published.ts';
-import { displayKey } from './shortcuts.ts';
+import { commandEntryId, displayKey } from './shortcuts.ts';
 import { placeAt, placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
 import {
   authorFrom,
@@ -2860,7 +2860,7 @@ async function runWelcomeTour(): Promise<void> {
     },
     keys: {
       nextChange: (() => {
-        const key = shortcutBook.keyOf('Review/Next Change');
+        const key = shortcutBook.keyOf(commandEntryId('review.next'));
         return key ? displayKey(key) : null;
       })(),
     },
