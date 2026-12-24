@@ -167,37 +167,42 @@ describe("a list marker typed in the item Return opened, beside another person's
 
   // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the same
   // key beside his insertion (the held write, which the Epic also takes there), at 0.5 MB, LF and
-  // CRLF. (Each key takes about 5 s in CRLF, where every reading is the whole file's: #2553.)
+  // CRLF, the two in turn. (Each key takes 5–15 s in CRLF, where every reading is the whole file's:
+  // #2553.)
   it.runIf(process.env.REDLINES_COST === 'check')(
     'the asked key costs what the key does',
     () => {
       const filler = 'Filler paragraph with plain words in it.\n\n'.repeat(12_000);
       for (const crlf of [false, true]) {
-        const time = (open: string, marks: Record<string, string>, comments: string) => {
-          const { write } = typed(
+        const write = (open: string, marks: Record<string, string>, comments: string) =>
+          typed(
             `- pw ${open}bo${open ? '<!--/bq29-->' : ''}<!--split zbb9-->\n- ‸\n\n${filler}`,
             '*',
             marks,
             comments,
             crlf,
-          );
-          const runs: number[] = [];
-          for (let k = 0; k < 5; k++) {
+          ).write;
+        const keys = [
+          write('<!--ins bq29-->', { zbb9: 'ada', bq29: 'bo' }, ''),
+          write('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT),
+        ];
+        // (the two keys in turn, so that the machine's load falls on both alike)
+        const runs: [number[], number[]] = [[], []];
+        for (let k = 0; k < 5; k++) {
+          keys.forEach((key, i) => {
             const t = performance.now();
             try {
-              write();
+              key();
             } catch {
               // asked
             }
-            runs.push(performance.now() - t);
-          }
-          return runs.sort((a, b) => a - b)[2]!;
-        };
-        const held = time('<!--ins bq29-->', { zbb9: 'ada', bq29: 'bo' }, '');
-        const asked = time('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT);
-        expect(asked / held).toBeLessThan(1.5);
+            runs[i]!.push(performance.now() - t);
+          });
+        }
+        const [held, asked] = runs.map((r) => r.sort((x, y) => x - y)[2]!);
+        expect(asked! / held!, crlf ? 'CRLF' : 'LF').toBeLessThan(1.5);
       }
     },
-    300_000,
+    600_000,
   );
 });
