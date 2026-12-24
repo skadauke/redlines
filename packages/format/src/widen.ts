@@ -2236,6 +2236,41 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
 }
 
 /**
+ * Whether `file` reads as its newest view line for line (`readHtmlLines`) from the start of the
+ * top-level block that holds `from` (a line at the left edge after a blank line), so that its
+ * containers are read too, to the next top-level block after `to` that isn't a list's item or a
+ * quote: the rest of a list that an edit leaves is read with it. Read whatever the file read
+ * before (`readsOtherMicromark` lets a file that read otherwise before read otherwise after).
+ */
+export function readsAsNewestNear(file: string, from: number, to: number): boolean {
+  const parsed = parse(file);
+  const body = parsed.ledgerRange ? file.slice(0, parsed.ledgerRange.from) : file;
+  let top = lineStart(body, Math.min(from, body.length));
+  while (top > 0) {
+    const above = lineStart(body, top - 1);
+    const line = body.slice(above, top).replace(/\r?\n$/, '');
+    if (/^[^ \t\r\n]/.test(body.slice(top, top + 1)) && /^[ \t]*\r?$/.test(line)) break;
+    top = above;
+  }
+  let bottom = Math.min(Math.max(to, from), body.length);
+  for (;;) {
+    const blank = blankAfter(body, bottom);
+    if (!blank || blank.to >= body.length) {
+      bottom = body.length;
+      break;
+    }
+    const next = body.slice(blank.to, lineEnd(body, blank.to));
+    if (/^\S/.test(next) && !/^(?:>|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$))/.test(next)) {
+      bottom = blank.to;
+      break;
+    }
+    bottom = lineEnd(body, blank.to);
+  }
+  const here = body.slice(top, bottom);
+  return readHtmlLines(here) === readHtmlLines(newestView(here).text);
+}
+
+/**
  * The edited stretch's own replacement, for a line break typed after a container line's
  * indentation (#2436, the review of #2450): the author's replacement from the edit's start to the
  * end of the paragraph it ends in, or to another person's mark that starts before that end, its
@@ -2312,36 +2347,8 @@ export function stretchReplacement(
   // (its newest view is the edit's, and rejecting it gives the file back, byte for byte)
   // (its stretch reads as its newest view, though the file read otherwise before: the opener
   // would otherwise sit in another container than the text it replaces)
-  const doneParsed = parse(done);
-  const doneBody = doneParsed.ledgerRange ? done.slice(0, doneParsed.ledgerRange.from) : done;
-  // (read from the start of the top-level block that holds it, so its containers are read too, to
-  // the blank line after it)
-  let top = lineStart(doneBody, Math.min(edit.from, doneBody.length));
-  while (top > 0) {
-    const above = lineStart(doneBody, top - 1);
-    const line = doneBody.slice(above, top).replace(/\r?\n$/, '');
-    if (/^[^ \t\r\n]/.test(doneBody.slice(top, top + 1)) && /^[ \t]*\r?$/.test(line)) break;
-    top = above;
-  }
-  // (to the next top-level block that isn't a list's item or a quote: the rest of the list the
-  // edit leaves is read too)
-  const closer = doneBody.indexOf(`<!--/${id}-->`, edit.from);
-  let bottom = closer < 0 ? doneBody.length : closer;
-  for (;;) {
-    const blank = blankAfter(doneBody, bottom);
-    if (!blank || blank.to >= doneBody.length) {
-      bottom = doneBody.length;
-      break;
-    }
-    const next = doneBody.slice(blank.to, lineEnd(doneBody, blank.to));
-    if (/^\S/.test(next) && !/^(?:>|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$))/.test(next)) {
-      bottom = blank.to;
-      break;
-    }
-    bottom = lineEnd(doneBody, blank.to);
-  }
-  const here = doneBody.slice(top, bottom);
-  if (readHtmlLines(here) !== readHtmlLines(newestView(here).text)) return undefined;
+  const closer = done.indexOf(`<!--/${id}-->`, edit.from);
+  if (!readsAsNewestNear(done, edit.from, closer < 0 ? edit.from : closer)) return undefined;
   // (lines of white space and quote markers alone, which read as blank lines, aside)
   const lines = (view: string) =>
     view

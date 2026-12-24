@@ -157,6 +157,7 @@ import {
   atDelimiter,
   breakAfterIndent,
   breakAfterLineIndent,
+  readsAsNewestNear,
   stretchReplacement,
   delimiterBesideBreak,
   forgetWidenings,
@@ -6472,9 +6473,52 @@ export function trackedEdits(
     asked.some((edit) => offFenceColumn(on, edit))
       ? withoutFenceStarts(() => editsWidening(on, asked, made, true))
       : editsWidening(on, asked, made, true);
+  // A selection replaced by a line break after its line's indentation (#2436): first the write it
+  // had before it was read for that, where that write folds no one's mark, reads as its newest
+  // view in the whole file and alike in every order of decisions (the gate of #2450). It runs
+  // first, before any other write leaves its state, and the write after it draws its ids again.
+  const selection =
+    selectionBreaks &&
+    edits.some((edit) => edit.from !== edit.to) &&
+    breakAfterLineIndent(text, edits);
+  const tried = selection ? recordIds(ctx) : undefined;
   // The ids the write draws, for the same insertion at another place to draw again (#2448).
-  const recorded = recordIds(ctx);
+  const recorded = recordIds(tried ? tried.replay() : ctx);
   return withDialect(ctx.dialect, () => {
+    // (what every write goes through last: a lead written as nothing, their marks kept out of a
+    // replacement, a grid's cells)
+    const finish = (written: TrackedEdits, replay: () => EditContext) =>
+      besideGrid(
+        text,
+        ctx,
+        leadWrittenAsNothing(text, edits, ctx, written) ??
+          keptOut(text, edits, ctx, written, writeOf, replay) ??
+          written,
+        () => edits,
+        () =>
+          edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
+      );
+    const before =
+      tried &&
+      writtenAsBefore(() =>
+        finish(
+          frontChecked(
+            text,
+            () => writeOf(text, edits, tried.ctx),
+            () => writeOf(text, edits, tried.replay()),
+          ),
+          () => tried.replay(),
+        ),
+      );
+    if (
+      before &&
+      payloadMarksOf(parse(applyChanges(text, before.changes))).length === 0 &&
+      !readsOtherMicromark(text, before.changes, true) &&
+      readsAsNewestNear(applyChanges(text, before.changes), ...bodyRange(text, before.changes)) &&
+      !changesReadOtherwiseInOrders(text, edits, before.changes)
+    ) {
+      return before;
+    }
     let written: TrackedEdits;
     try {
       written = frontChecked(
@@ -6488,16 +6532,7 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
-    return besideGrid(
-      text,
-      ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ??
-        keptOut(text, edits, ctx, written, writeOf, () => recorded.replay()) ??
-        written,
-      () => edits,
-      () =>
-        edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
-    );
+    return finish(written, () => recorded.replay());
   });
 }
 
@@ -7352,7 +7387,7 @@ function editsWideningIn(
             // it was read: where the unit's replacement would take in another person's change, the
             // edit is asked about, not written over it.
             if (
-              breakAfterLineIndent(text, asked) &&
+              breaksAfterIndent(text, asked) &&
               holdsTheirs(text, whole.changes, ctx.author.handle)
             ) {
               // The edited stretch's own replacement, where it keeps their marks out and reads
@@ -7529,6 +7564,45 @@ function editsWideningIn(
 /** The questions `editsWidening` asks where the replacement of the unit would take in another
  * person's change, which no later rung writes over (#2291). */
 const takesInAsked = new WeakSet<Error>();
+
+/** Whether a selection replaced by a line break after a line's indentation is read for it (#2436);
+ * off while the write it had before is tried (`writtenAsBefore`). */
+let selectionBreaks = true;
+
+/** Where `changes` write in the body of `text` (its ledger left out), as positions in the file they
+ * make: from the first change's start to the last one's new end. */
+function bodyRange(text: string, changes: readonly TextChange[]): [number, number] {
+  const end = parse(text).ledgerRange?.from ?? text.length;
+  let from = Infinity;
+  let to = 0;
+  let delta = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from)) {
+    if (change.from < end) {
+      from = Math.min(from, change.from + delta);
+      to = Math.max(to, change.from + delta + change.insert.length);
+    }
+    delta += change.insert.length - (change.to - change.from);
+  }
+  return from === Infinity ? [0, 0] : [from, to];
+}
+
+/** `breakAfterLineIndent`, a selection's only while `selectionBreaks`. */
+const breaksAfterIndent = (text: string, edits: readonly TextChange[]): boolean =>
+  breakAfterLineIndent(text, edits) &&
+  (selectionBreaks || edits.every((edit) => edit.from === edit.to));
+
+/** `write` with a selection's break read as before #2436; undefined where it throws. */
+function writtenAsBefore(write: () => TrackedEdits): TrackedEdits | undefined {
+  const outer = selectionBreaks;
+  selectionBreaks = false;
+  try {
+    return write();
+  } catch {
+    return undefined;
+  } finally {
+    selectionBreaks = outer;
+  }
+}
 
 /** Whether another person's pending change (not a comment or a highlight) lies whole in the lines
  * `edits` take, with the line breaks beside them that `sameDeletions` may move the ends over: the
@@ -8182,7 +8256,7 @@ export function readsOtherAtBoundary(
   }
   // A line break typed right after a container line's indentation (#2291): the split alone on the
   // line is a block of the item, and the text after it can end the list.
-  if (breakAfterLineIndent(text, edits) && readsOtherMicromark(text, changes)) return true;
+  if (breaksAfterIndent(text, edits) && readsOtherMicromark(text, changes)) return true;
   // A deletion from inside a moved block's copy past its end (#1831): the unit that holds the whole
   // move is replaced.
   if (runsOutOfCopy(text, edits)) return true;

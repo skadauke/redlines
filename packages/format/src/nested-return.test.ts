@@ -208,6 +208,32 @@ describe("Return right after a container line's indentation (#2291)", () => {
     });
   }
 
+  // A selection at a tab's indentation replaced by a break, Bo's deletion of the item after the
+  // list: the list's replacement leaves his deletion live after it, and stands (the gate of #2450,
+  // the Epic's write).
+  for (const crlf of [false, true]) {
+    it(`a selection at a tab's indentation, Bo's deletion after the list${crlf ? ', CRLF' : ''}: the list's replacement`, () => {
+      const lf = `Filler.\n\n- alpha one\n\n\tbeta word plan\n\n\tgamma note\n\n- next\n\n<!--del bchn - last\\n\\n-->\n\nFiller.\n${LEDGER}`;
+      const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+      const nl = crlf ? '\r\n' : '\n';
+      const from = text.indexOf('\tbeta') + 1;
+      const out = applyChanges(
+        text,
+        trackedEdits(
+          text,
+          [{ from, to: from + 5, insert: nl + nl }],
+          context(ada, ['zcxq', 'zcxr']),
+        ).changes,
+      );
+      expect(out.replaceAll('\r\n', '\n')).toContain(
+        '<!--sub zcxq - alpha one\\n\\n\tbeta word plan\\n\\n\tgamma note\\n\\n- next-->\n\n' +
+          '- alpha one\n\n\t\n\nword plan\n\n\tgamma note\n\n- next<!--/zcxq-->\n\n<!--del bchn - last\\n\\n-->',
+      );
+      expect(payloadMarksOf(parse(out))).toEqual([]);
+      expectSound('tab', out);
+    });
+  }
+
   // A selection that ends right before the next item's marker leaves no text behind an
   // indentation: written as Ada's deletion, Bo's mark live, as before (the review of #2450).
   for (const crlf of [false, true]) {
