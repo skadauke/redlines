@@ -65,7 +65,12 @@ handle a 6 × 32 px pill in a 14 px strip. The object handle at a table's and a 
 (#1883) is a 20 px square (radius 6) with six dots, inside a 24 px reach that ends at the object's
 corner; it is a button with a name and a description for VoiceOver. A crop's handles sit on a picture
 and the scrim, not on the page: 10 px white squares with one dark line, in a 22 px reach, centred on
-the frame's line, and the picture's own handles are hidden while it is cropped. A grip's menu is a menu as above (12 px radius, 32 px rows), and the row dragged is a card.
+the frame's line, and the picture's own handles are hidden while it is cropped. These lengths are at 100% text size: a handle follows the text size (#2357,
+`--rl-mark-scale`), held between 75% and 150%, every length rounded to a whole pixel; its lines, its
+radius and its gaps inside stay as they are, and the window's zoom scales it as it scales everything.
+At 75% a reach's narrow side is 11 px (the row's and column's grips, the picture's strip; 14 px at
+100%), under the ~20 px a target is otherwise given: the text it stands beside is small too, and the
+long side keeps 20 px or more. A grip's menu is a menu as above (12 px radius, 32 px rows), and the row dragged is a card.
 
 ## The drop marker
 

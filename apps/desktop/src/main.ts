@@ -132,7 +132,7 @@ import {
   type RequestedAction,
   type RequestedPane,
 } from './preferences/pane-request.ts';
-import { menuPaletteCommands } from './menu-palette.ts';
+import { handWritten, menuPaletteCommands } from './menu-palette.ts';
 import {
   carryAlong,
   foundText,
@@ -189,7 +189,7 @@ import { linkedNotice } from './linked-notices.ts';
 import { runTour } from './onboarding.ts';
 import { watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
-import sampleDocument from './sample.md?raw';
+import welcomeDocument from './welcome-document.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
 import { askAboutRefusals } from './ui/report-refusals.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
@@ -472,6 +472,32 @@ async function showAcknowledgements(): Promise<void> {
     import('../src-tauri/notices/third-party-notices.txt?raw'),
   ]);
   await controller.showReadOnly(ACKNOWLEDGEMENTS, noticesAsMarkdown(notices.default));
+}
+
+/** The name of the app's own document to try it in (#2351), in the title bar and the Help menu. */
+const WELCOME_DOCUMENT = 'Welcome to Redlines';
+
+/**
+ * Welcome to Redlines, here (#2351): the app's own document to try it in, with Track Changes on.
+ * It is edited as any document is, but it has no file and nothing in it is ever unsaved
+ * (`DocumentController.showDemo`).
+ */
+async function showWelcomeDocument(): Promise<void> {
+  await controller.showDemo(WELCOME_DOCUMENT, welcomeDocument);
+  if (controller.state.demo) editor.setTracking(true, { inFile: false });
+}
+
+/**
+ * Help › Welcome to Redlines, in every build (#2351): here when this window holds nothing, and
+ * otherwise in a window of its own, which the app keeps one of.
+ */
+async function openWelcomeDocument(): Promise<void> {
+  if (controller.untouched) return showWelcomeDocument();
+  if (isTauri) {
+    await invoke('open_welcome_document').catch((error: unknown) => {
+      console.error('Could not open Welcome to Redlines', error);
+    });
+  } else window.open('/?welcome-document');
 }
 
 /** Another window with this document's text, kept in step with this one's: a session. */
@@ -2305,9 +2331,7 @@ function toolbarCommands(): AppCommand[] {
   };
   return [
     {
-      id: 'app.tracking',
-      title: 'Track Changes',
-      menu: 'Review',
+      ...handWritten('Review/Track Changes'),
       keys: keyFor('Review/Track Changes', '⇧⌘E'),
       synonyms: ['suggest', 'suggesting', 'redline'],
       control: {
@@ -2319,9 +2343,7 @@ function toolbarCommands(): AppCommand[] {
       },
     },
     {
-      id: 'app.resolved',
-      title: 'Show Resolved Comments',
-      menu: 'Review',
+      ...handWritten('Review/Show Resolved Comments'),
       synonyms: ['done', 'closed'],
       control: {
         kind: 'switch',
@@ -2352,49 +2374,37 @@ function toolbarCommands(): AppCommand[] {
     },
     {
       // The View menu's names (#2358): the menu word says the rest.
-      id: 'app.clean',
-      title: 'Clean',
-      menu: 'View',
+      ...handWritten('View/Clean'),
       keys: keyFor('View/Clean', '⌥⌘1'),
       synonyms: ['preview', 'read', 'show'],
       run: () => editor.showView('clean'),
     },
     {
-      id: 'app.redlines',
-      title: 'Redlines',
-      menu: 'View',
+      ...handWritten('View/Redlines'),
       keys: keyFor('View/Redlines', '⌥⌘2'),
       synonyms: ['changes', 'markup', 'show'],
       run: () => editor.showView('redlines'),
     },
     {
-      id: 'app.raw',
-      title: 'Plain',
-      menu: 'View',
+      ...handWritten('View/Plain'),
       keys: keyFor('View/Plain', '⌥⌘3'),
       synonyms: ['markdown', 'source', 'raw', 'show'],
       run: () => editor.showView('raw'),
     },
     {
-      id: 'app.simple',
-      title: 'Simple Look',
-      menu: 'View',
+      ...handWritten('View/Simple Look'),
       keys: keyFor('View/Simple Look', '⌥⌘4'),
       synonyms: ['plain', 'quiet'],
       run: () => editor.switchLook(),
     },
     {
-      id: 'app.preferences',
-      title: 'Preferences',
-      menu: 'Redlines',
+      ...handWritten('Redlines/Preferences…'),
       keys: keyFor('Redlines/Preferences…', '⌘,'),
       synonyms: ['settings', 'options', 'open'],
       run: () => commands.openPreferences(),
     },
     {
-      id: 'app.updates',
-      title: 'Check for Updates',
-      menu: 'Redlines',
+      ...handWritten('Redlines/Check for Updates…'),
       run: () => commands.checkForUpdates(),
       available: () => updateNotifications !== undefined,
     },
@@ -2730,9 +2740,10 @@ if (agentUpdates) {
 let onboarding = false;
 
 /**
- * The first-launch onboarding (#1206, design §5.11a). Its first three screens are a window of their
- * own (#2350), which holds the app's install commands (this window is granted none of them): it is
- * opened, and says through the page's storage how it ended. This window then runs the tour.
+ * The first-launch onboarding (#1206, design §5.11a). Its welcome, three questions and offer to
+ * try it are a window of their own (#2350), which holds the app's install commands (this window is
+ * granted none of them): it is opened, and says through the page's storage how it ended. This
+ * window then runs the tour.
  */
 async function runOnboarding(): Promise<void> {
   if (onboarding) return;
@@ -2763,7 +2774,7 @@ async function runWelcomeTour(): Promise<void> {
     container: app,
     // An untouched first window takes the document; a window that has one keeps it.
     openWelcome: async () => {
-      if (isTauri && controller.untouched) await controller.createWith(sampleDocument);
+      if (isTauri && controller.untouched) await showWelcomeDocument();
     },
     anchors: {
       pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
@@ -3010,6 +3021,7 @@ const commands: MenuCommands = {
     else notice.flash('Preferences are in the app.');
   },
   showAgentLogs,
+  welcomeDocument: () => void openWelcomeDocument(),
   reportProblem: () => {
     if (crashes) void crashes.reportProblem();
     else notice.flash('Problem reports are in the app.');
@@ -3289,6 +3301,9 @@ if (isTauri) {
   if (start.acknowledgements) {
     // The window About Redlines opened: the notices, as a document to read (#1597).
     await showAcknowledgements();
+  } else if (start.welcome) {
+    // The window Help › Welcome to Redlines opened (#2351).
+    await showWelcomeDocument();
   } else if (start.session && start.path !== null) {
     // Another window on a document: its text is the session's, which the window's leader gives.
     controller.followSession(start.path);
@@ -3411,6 +3426,9 @@ if (isTauri) {
   if (import.meta.env.DEV && query.has('acknowledgements')) {
     // Debug only (the acknowledgements journey): the window the app opens for them, in the plain page.
     await showAcknowledgements();
+  } else if (import.meta.env.DEV && query.has('welcome-document')) {
+    // Debug only (the welcome document's journey): the window Help › Welcome to Redlines opens.
+    await showWelcomeDocument();
   } else if (joining !== null && tabsCanShare) {
     // Another tab on a document: its text is the session's, which the tab that leads gives.
     controller.followSession(joining);
