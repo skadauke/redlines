@@ -23,20 +23,23 @@ const ROWS: [string, string, string][] = [
     '- <!--del cq29 pw-->‸\n- next\n',
     '- <!--del cq29 pw--><!--split zbb9-->\n- \n- next\n',
   ],
+  // Their changes are all of the item's text, nothing but markers after them: the split goes after
+  // them (#2539), as the Epic writes it. The earlier pin held an invalid id (`cq2a`), no mark at all.
   [
     '(c) another deletion of theirs after it',
     '- <!--del cq29 pw-->‸<!--del cq2f qq-->\n- next\n',
-    '- <!--del cq29 pw--><!--split zbb9-->\n- <!--del cq2f qq-->\n- next\n',
+    '- <!--del cq29 pw--><!--del cq2f qq--><!--split zbb9-->\n- \n- next\n',
   ],
   [
     '(c) an empty insertion after it',
     '- <!--del cq29 pw-->‸<!--ins cq2b--><!--/cq2b-->\n- next\n',
     '- <!--del cq29 pw--><!--ins cq2b--><!--/cq2b--><!--split zbb9-->\n- \n- next\n',
   ],
+  // As above: the split after their changes (#2539). The earlier pin held an invalid id (`c1`).
   [
     '(c) a comment’s anchor after it',
     '- <!--del cq29 pw-->‸<!--cmt c8d2--><!--/c8d2-->\n- next\n',
-    '- <!--del cq29 pw--><!--split zbb9-->\n- <!--cmt c8d2--><!--/c8d2-->\n- next\n',
+    '- <!--del cq29 pw--><!--cmt c8d2--><!--/c8d2--><!--split zbb9-->\n- \n- next\n',
   ],
   [
     '(e) the own-line form, the caret after the carrier',
@@ -164,12 +167,12 @@ const NOT_MOVED: [string, string, string][] = [
 function press(body: string, nl: string, next = '- '): { doc: string; after: string } {
   const text = body.replaceAll('\n', nl);
   const at = text.indexOf('‸');
-  const body = text.replace('‸', '');
+  const start = text.replace('‸', '');
   const ids = [
-    ...new Set([...body.matchAll(/<!--(?:ins|del|sub|hl|cmt) (\w+)/g)].map((m) => m[1]!)),
+    ...new Set([...start.matchAll(/<!--(?:ins|del|sub|hl|cmt) (\w+)/g)].map((m) => m[1]!)),
   ];
   const doc = file(
-    body,
+    start,
     Object.fromEntries(ids.filter((id) => !id.startsWith('c8')).map((id) => [id, 'bo'])),
     ids.includes('c8d2') ? THREAD : [],
   );
