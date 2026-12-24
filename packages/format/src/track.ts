@@ -7651,7 +7651,19 @@ function keyKeepsTheirsOut(
     .filter((id) => ids.has(id));
   if (held.length === 0) return undefined;
   const kept = theirsKeptOut(text, edits, again(), { held });
-  if (kept) return kept;
+  // (only where it reads as its newest view, and alike in every order of decisions)
+  if (kept && !readsOtherMicromark(text, kept.changes)) {
+    const after = applyChanges(text, kept.changes);
+    let from = Infinity;
+    let to = 0;
+    for (const change of kept.changes) {
+      from = Math.min(from, change.from);
+      to = Math.max(to, change.from + change.insert.length);
+    }
+    const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+    const next = after.indexOf('\n\n', to);
+    if (ordersReadNear(after, first, next < 0 ? to : next + 2) === 'alike') return kept;
+  }
   const named = [
     ...new Set(
       theirs.filter((mark) => held.includes(mark.id)).map((mark) => nameOf(parsed, mark, author)),
