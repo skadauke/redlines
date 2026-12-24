@@ -110,6 +110,15 @@ function spaceRules(): ThemeSpec {
     const above = { paddingTop: `calc(${space(kind)} + var(--rl-above, 0px))` };
     rules[`.cm-line.rl-space-${kind}`] = above;
     rules[`.rl-struck.rl-space-${kind}, .rl-struck > .rl-space-${kind}`] = above;
+    if (kind === 'h1' || kind === 'heading') {
+      // Blocks struck under a heading, above the line that took its place (a list replaced whole):
+      // the heading's space is above them, and the line under them is a block apart from them, as
+      // the old and the new are (#2193). The line keeps the class the text alone would give it.
+      rules[`.rl-struck-blocks:has(+ .cm-line.rl-space-${kind}) > .rl-struck:first-child`] = above;
+      rules[`.rl-struck-blocks + .cm-line.rl-space-${kind}`] = {
+        paddingTop: `calc(${space('block')} + var(--rl-above, 0px))`,
+      };
+    }
     rules[`.cm-line.rl-space-${kind}-below`] = { paddingBottom: space(kind) };
     // A table under a table: the space is room above the second table's first row, in its box,
     // with the room a table keeps above itself and the room that stood around the space while it
@@ -605,6 +614,17 @@ export const baseThemeSpec: ThemeSpec = {
   '.cm-line .cm-widgetBuffer:has(+ .rl-image-own), .cm-line .rl-image-own + .cm-widgetBuffer': {
     position: 'absolute',
   },
+  // In a list item, on a line an item's indentation starts, and in a quote, the bullet, the
+  // indentation or the hidden `>` is drawn before the picture: as a block, the picture made a line box
+  // of them above it, and stood a line too low (#2332). There it fills the rest of the line, beside
+  // them.
+  '.cm-line.rl-hang > .rl-image-own, .cm-line.rl-li > .rl-image-own, .cm-line.rl-quote > .rl-image-own':
+    {
+      display: 'inline-block',
+      width: '100%',
+      boxSizing: 'border-box',
+      verticalAlign: 'top',
+    },
   '.rl-image-own.rl-image-center': { textAlign: 'center' },
   '.rl-image-own.rl-image-right': { textAlign: 'right' },
   '.rl-image-frame': {
@@ -675,7 +695,8 @@ export const baseThemeSpec: ThemeSpec = {
     { opacity: '1' },
   // The object handle of a picture on a line of its own (#1883), the table's at its top left: a
   // 24 px reach outside the corner, whose 20 px square is drawn as every handle is (#1893), with six
-  // dots. Hidden, it takes no press: shown with the resize handles, and with the keyboard's focus.
+  // dots. Hidden, it takes no press: shown with the resize handles. It takes no focus, as the
+  // table's doesn't: the keyboard selects and moves a picture without it.
   '.rl-image-move': {
     position: 'absolute',
     right: '100%',
@@ -713,13 +734,10 @@ export const baseThemeSpec: ThemeSpec = {
     backgroundColor: 'var(--rl-ink-2)',
     borderColor: 'var(--rl-ink-2)',
   },
-  '.rl-image-move:focus-visible': { outline: 'none' },
-  '.rl-image-move:focus-visible::before': {
-    outline: '2px solid var(--rl-ink)',
-    outlineOffset: '1px',
+  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move': {
+    opacity: '1',
+    pointerEvents: 'auto',
   },
-  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move, .rl-image-move:focus-visible':
-    { opacity: '1', pointerEvents: 'auto' },
   '.rl-image-resizing .rl-image-move': { opacity: '0', pointerEvents: 'none' },
   // During a crop the picture's own handles go: the crop's are the only ones (#1893).
   '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },

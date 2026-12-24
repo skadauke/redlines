@@ -72,9 +72,12 @@ export function agentList(): AgentList {
     chip.append(dot, chipText);
     // The right side has two lines, as the left does: the model, and Default agent.
     const model = el('span', 'rl-agent-model');
+    // "Model: Default" where the agent's own settings choose, beside "Model: Opus" (#2347).
+    const modelLine = el('span', 'rl-agent-model-line');
     const modelName = el('span', 'rl-agent-model-name');
+    modelLine.append(el('span', 'rl-agent-model-label', 'Model: '), modelName);
     const tag = el('span', 'rl-agent-tag');
-    model.append(modelName, tag);
+    model.append(modelLine, tag);
     const chevron = el('span', 'rl-agent-chevron');
     chevron.append(agentIcon('chevron', 14));
     open.append(tile, text, chip, model, chevron);
@@ -139,7 +142,9 @@ export function agentList(): AgentList {
 
 /** What a screen reader says of a row: the agent, what it is, how it is, and that it opens. */
 function label(row: ListRow): string {
-  return [row.name, row.subtitle, row.chip?.text, row.model, row.tag].filter(Boolean).join(', ');
+  return [row.name, row.subtitle, row.chip?.text, `Model: ${row.model}`, row.tag]
+    .filter(Boolean)
+    .join(', ');
 }
 
 /** What one entry of Add Agent… does. */

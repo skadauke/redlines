@@ -3,7 +3,6 @@
 // with Track Changes on (the list replaced whole) and off, and a letter typed then goes in the item,
 // as part of the author's own replacement.
 import { forceParsing } from '@codemirror/language';
-import { runScopeHandlers } from '@codemirror/view';
 import { createEditor, type Editor, editSourceFacet } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -186,18 +185,19 @@ describe('words typed after a list command on an item with no text (#2179 review
         });
 });
 
-describe('the caret after Enter, a list command and Make Edit on accepting (#2179, second look)', () => {
-  // Enter in a tracked list leaves your pending new item; a list command on it asks to accept that
-  // first, and Make Edit rewrites the list. The caret stays in the new item: it went to the top of
-  // the file, and the words typed next landed before the list.
+describe('the caret after a list command and Make Edit on accepting (#2179, second look)', () => {
+  // Your own pending words in the list: a list command on its empty item asks to accept them first,
+  // and Make Edit rewrites the list. The caret stays in the item: it went to the top of the file,
+  // and the words typed next landed before the list. (The item your own Return just made changes
+  // type without a question, #2209: \`return-type.test.ts\`.)
   for (const eol of ['\n', '\r\n'])
     for (const [doc, command, item] of [
-      ['- alpha⏎- gamma⏎', 'block.task', '- [ ] '],
-      ['- alpha⏎- gamma⏎', 'block.ol', '1. '],
-      ['- alpha⏎⏎- gamma⏎', 'block.task', '- [ ] '],
-      ['1. alpha⏎2. gamma⏎', 'block.ul', '- '],
-      ['- [ ] alpha⏎- [ ] gamma⏎', 'block.ul', '- '],
-      ['Intro.⏎⏎- alpha⏎⏎After.⏎', 'block.ol', '1. '],
+      ['- alpha⏎- ⏎- gamma⏎', 'block.task', '- [ ] '],
+      ['- alpha⏎- ⏎- gamma⏎', 'block.ol', '1. '],
+      ['- alpha⏎⏎- ⏎⏎- gamma⏎', 'block.task', '- [ ] '],
+      ['1. alpha⏎2. ⏎3. gamma⏎', 'block.ul', '- '],
+      ['- [ ] alpha⏎- [ ] ⏎- [ ] gamma⏎', 'block.ul', '- '],
+      ['Intro.⏎⏎- alpha⏎- ⏎⏎After.⏎', 'block.ol', '1. '],
     ] as const)
       it(`${command} on ${JSON.stringify(doc)} ${eol === '\n' ? 'LF' : 'CRLF'}`, async () => {
         const text = doc.replaceAll('⏎', eol);
@@ -219,9 +219,12 @@ describe('the caret after Enter, a list command and Make Edit on accepting (#217
         });
         open.push({ editor, remove: createFormatting(editor, { author, notice: () => {} }) });
         forceParsing(editor.view, editor.view.state.doc.length, 5000);
-        const end = editor.view.state.doc.toString().indexOf('alpha') + 'alpha'.length;
-        editor.view.dispatch({ selection: { anchor: end } });
-        runScopeHandlers(editor.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+        // Your own words typed in the first item, pending.
+        const al = editor.view.state.doc.toString().indexOf('alpha') + 2;
+        editor.view.dispatch({ selection: { anchor: al } });
+        typed(editor, 'Z');
+        const empty = /^(?:- (?:\[ \] )?|2\. )$/m.exec(editor.view.state.doc.toString())!;
+        editor.view.dispatch({ selection: { anchor: empty.index + empty[0].length } });
         forceParsing(editor.view, editor.view.state.doc.length, 5000);
         const reason = editor.getUiState().disabledReasons[command];
         expect(editor.commands.run(command), reason).toBe(true);
