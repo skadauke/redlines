@@ -2393,6 +2393,19 @@ what can't be tracked. Tested: `nested-keep.test.ts` of
 removes the break and the next block's prefix. An inserted hard line break is a `split` before the
 break syntax; a deleted hard break is a deletion whose payload is the break.
 
+A second hard break right next to one is a line that holds only a backslash, with the containers'
+prefix (`One\⏎  \⏎  two` in an item, which micromark reads as `One<br><br>two`; a line of only a
+backslash in a paragraph's middle is a hard break, and only at the paragraph's end is it a literal
+backslash, #2338). An inserted one can't be a `split`: its marker would start that line, where it
+starts an HTML block (§3.3). With Track Changes on it is written as a replacement of the paragraph
+(§3.12), or, at the end of a paragraph's text, inside the author's own insertion of the first
+break and the line after it (`One<!--ins k3x9--><!--split m2bd-->\⏎  \⏎  x<!--/k3x9-->`). Where the
+paragraph, or the item next to it, holds another person's pending change, which the replacement
+would take into its old text, the editor asks first whether to accept that change and make the
+break; beside another person's comment, whether to make the break with Track Changes off. Return
+right after such a run of breaks takes them all, as it takes one: no backslash is left at the
+paragraph's end.
+
 ```markdown
 The first half.<!--split s3vb-->
 
@@ -4690,7 +4703,9 @@ blank line follows the unit already; with text right after the code, the unit is
 that rung, and the next one decides. A list whose container holds any blocks, at the top of the
 document or in quotes and nothing else, may become several lists in its new text (an outdent out of
 a nested list splits its parent), or a paragraph followed by lists (its first item out of the list,
-#291), so the list around the item takes the change there, its closer
+#291), or lists with paragraphs after them, and indented code between those (text that a Return
+took out of a nested item, #2291; code is never the last of them, where the closer would follow
+it), so the list around the item takes the change there, its closer
 after the text that follows the code; that write is kept only where micromark reads its file as
 the newest view, since a closer alone at the margin in front of the next item of the list would
 start a new list there. The columns are counted after the quote markers in a quote (a CRLF break
@@ -4724,6 +4739,23 @@ A line of two dashes or more and nothing else right under a paragraph's line (`o
 spaces in at most) is the paragraph's underline, as micromark reads it: the heading is one unit with
 its underline, as with `===`, and no rule stands apart from it (`- - -` stays a rule). A single dash
 there stays the open empty item (#139), which micromark also reads as an underline.
+
+Items written on an empty line one blank line below a list that they join (lines of more than one
+item, the first at the column of an item of the list, in the same quote, with the same kind of
+marker: `-`, `*` or `+`, or a number's `.` or `)`, and no line between them out of that quote) are written as a replacement of the list's last
+item, the blank lines with it (#2215): an insertion's opener alone on its line between them would
+be an HTML block that ends the list for a reader that doesn't know the markers, and changes how
+loose it reads. Lines that don't join it (numbers below bullets, another bullet, a quote) start a
+block of their own, and are written as an insertion, as typed, by the editor and the format library
+alike. The replacement's old text is the last item and the blank lines; its new text adds the
+items; the block after the list is not in it. Where that unit can't be written, the list's own
+unit is tried, unless a change's marker is in the block after the items, which it would take in.
+Not this case: items that end in a line break, items past two blank lines, one item alone, lines
+below indented code (no list's), and a list that holds a change's marker, whose replacement would
+hold that change in its old text. No write on this path takes in another person's change or
+comment; where each would, the write is the one it was before, and where the replacement around the
+items would, the edit is refused, as before. Only these edits reach over blank
+lines into a unit.
 
 The same holds where the new text ends the quote or the item its first line stands in (#1518): a
 line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
@@ -4800,7 +4832,13 @@ front of text that four or more columns of white space start after a quote's `>`
 (`  >     ‸r` in a quote in an item), leaves that line blank: a fine write whose markers stand on
 it, after the white space of code, reads otherwise in some order of decisions, and is no write. The unit is
 replaced; where none holds the edit (most often another person's change in it, or a blank line
-typed in a quote in a quote), the edit is asked about (#1765).
+typed in a quote in a quote), the edit is asked about (#1765). A line break typed right after the
+white space that starts a line of a container (`    ‸beta`, an item's later paragraph or a nested
+item's) is read the same way: its split stands alone on that line, a block of the item, and the
+text after the break, which the white space stays behind, can leave the list. The list then reads
+otherwise than its newest view (a tight list made loose by that block), and the unit is replaced.
+Where that replacement would take another person's pending change into its old text, the edit is
+asked about instead, and is made without tracking only if the person agrees (#2291).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the

@@ -22,7 +22,7 @@ const COMMANDS = [
   command('format.sub', 'Subscript', { shortcut: 'Mod-Alt-,' }),
   command('block.ul', 'Bulleted List'),
   command('block.ol', 'Numbered List'),
-  command('block.task', 'Task List'),
+  command('block.task', 'Checklist'),
   command('comment.add', 'Add Comment'),
   command('highlight.toggle', 'Highlight'),
   command('format.bold', 'Bold', { shortcut: 'Mod-b' }),
@@ -44,7 +44,7 @@ const APP: AppCommand[] = [
       set: () => {},
     },
   },
-  { id: 'prefs', title: 'Open Preferences', keys: '⌘,', run: () => {} },
+  { id: 'prefs', title: 'Preferences', menu: 'Redlines', keys: '⌘,', run: () => {} },
   { id: 'later', title: 'Check for Updates', available: () => false },
 ];
 
@@ -54,15 +54,25 @@ const names = (query: string, entries = index()) =>
   search(entries, query).map((entry) => entry.name);
 
 describe('the palette’s index', () => {
-  it('names a command as a verb phrase, and keeps the menu’s word for search', () => {
+  it('names a command as the menu bar does, and says its menu in gray (#2358)', () => {
     const entries = index();
-    expect(entries.find((entry) => entry.id === 'format.link')?.name).toBe('Insert Link');
-    expect(entries.find((entry) => entry.id === 'block.task')?.name).toBe('Make Checklist');
-    expect(entries.find((entry) => entry.id === 'highlight.toggle')?.name).toBe('Highlight Text');
-    // Others keep their names.
-    expect(entries.find((entry) => entry.id === 'format.bold')?.name).toBe('Bold');
-    // The menu's word finds it too: Link… is Insert Link, and "link" finds it.
-    expect(names('link')).toContain('Insert Link');
+    const of = (id: string) => entries.find((entry) => entry.id === id);
+    expect([of('format.link')?.name, of('format.link')?.where]).toEqual(['Link', 'Insert']);
+    expect([of('block.task')?.name, of('block.task')?.where]).toEqual(['Checklist', 'Paragraph']);
+    expect([of('highlight.toggle')?.name, of('highlight.toggle')?.where]).toEqual([
+      'Highlight',
+      'Review',
+    ]);
+    expect([of('format.bold')?.name, of('format.bold')?.where]).toEqual(['Bold', 'Format']);
+    // Add Comment is one of the bar's own buttons, in the menu bar's Review.
+    expect(of('comment.add')?.where).toBe('Review');
+    // An app command says the menu the host gives it; a setting, none.
+    expect(of('prefs')?.where).toBe('Redlines');
+    expect(of('appearance')?.where).toBeNull();
+    // The menu's word finds it too: "insert link" finds Link….
+    expect(names('insert link')).toEqual(['Link']);
+    // The palette's old names still find what they named.
+    expect(names('make bulleted list')).toEqual(['Bulleted List']);
   });
 
   it('leaves out a command that does not work at the caret, and one the host says is not available', () => {
@@ -99,15 +109,15 @@ describe('block lines (#1580)', () => {
 
 describe('searching the palette', () => {
   it('finds a command by a synonym', () => {
-    expect(names('unordered list')).toEqual(['Make Bulleted List']);
-    expect(names('todo')).toEqual(['Make Checklist']);
+    expect(names('unordered list')).toEqual(['Bulleted List']);
+    expect(names('todo')).toEqual(['Checklist']);
     expect(names('h2o')).toEqual(['Subscript']);
-    expect(names('picture')).toEqual(['Insert Image']);
+    expect(names('picture')).toEqual(['Image']);
   });
 
   it('puts a whole synonym ahead of a name that only starts with the word', () => {
     // File › Save a Copy with Pictures Inside… is a line of the palette too (#1192): a person who
-    // types "picture" wants Insert Image first, and still finds the copy.
+    // types "picture" wants Image… first, and still finds the copy.
     const withCopy: AppCommand[] = [
       ...APP,
       {
@@ -121,10 +131,7 @@ describe('searching the palette', () => {
       entriesOf(COMMANDS, state, withCopy, () => {}),
       'picture',
     );
-    expect(found.map((entry) => entry.name)).toEqual([
-      'Insert Image',
-      'Save a Copy with Pictures Inside',
-    ]);
+    expect(found.map((entry) => entry.name)).toEqual(['Image', 'Save a Copy with Pictures Inside']);
   });
 
   it('finds a setting by a synonym', () => {
@@ -133,16 +140,12 @@ describe('searching the palette', () => {
 
   it('matches whole words: "ordered list" does not find "unordered list"', () => {
     const found = names('ordered list');
-    expect(found).toContain('Make Numbered List');
-    expect(found).not.toContain('Make Bulleted List');
+    expect(found).toContain('Numbered List');
+    expect(found).not.toContain('Bulleted List');
   });
 
   it('needs every word of the query', () => {
-    expect(names('make list')).toEqual([
-      'Make Bulleted List',
-      'Make Numbered List',
-      'Make Checklist',
-    ]);
+    expect(names('make list')).toEqual(['Bulleted List', 'Numbered List', 'Checklist']);
     expect(names('make zzz')).toEqual([]);
   });
 
@@ -150,9 +153,9 @@ describe('searching the palette', () => {
     // "comment" starts the name Add Comment; nothing else answers it.
     expect(names('comm')).toEqual(['Add Comment']);
     // "list" is in three names, in the index's order.
-    expect(names('list')).toEqual(['Make Bulleted List', 'Make Numbered List', 'Make Checklist']);
-    // A name word beats a synonym: "bullet" is a word of Make Bulleted List's name, and of its synonyms.
-    expect(names('numbers')[0]).toBe('Make Numbered List');
+    expect(names('list')).toEqual(['Bulleted List', 'Numbered List', 'Checklist']);
+    // A name word beats a synonym: "bullet" is a word of Bulleted List's name, and of its synonyms.
+    expect(names('numbers')[0]).toBe('Numbered List');
   });
 
   it('lists everything in the index’s order for an empty query', () => {
@@ -160,6 +163,6 @@ describe('searching the palette', () => {
   });
 
   it('ignores case and punctuation', () => {
-    expect(names('INSERT, link!')).toEqual(['Insert Link']);
+    expect(names('INSERT, link!')).toEqual(['Link']);
   });
 });

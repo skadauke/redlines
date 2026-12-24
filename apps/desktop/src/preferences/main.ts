@@ -73,6 +73,10 @@ import '../zoom.css';
 import './preferences.css';
 import './openclaw-sheet.css';
 import '../ui/title-hints.css';
+import { swallowBackAndForward } from '../text-system-keys.ts';
+
+// ⌃⌘← and ⌃⌘→ do nothing here, without a sound (#2341).
+swallowBackAndForward();
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 /** On Windows the app has no agents yet: the Agents pane and the onboarding say so. */

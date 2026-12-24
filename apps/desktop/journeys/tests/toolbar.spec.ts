@@ -133,7 +133,7 @@ test.describe('the toolbar @views', () => {
     await expect(toolbar(j)).toBeHidden();
   });
 
-  test('a menu opens on a click, opaque, with the bar in the order Ask · Comment | Insert · Review · Format · Edit', async ({
+  test('a menu opens on a click, opaque, with the bar in the order Ask · Comment | Insert · Format · Paragraph · Review · Edit', async ({
     start,
   }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean' });
@@ -144,9 +144,9 @@ test.describe('the toolbar @views', () => {
       'Ask',
       'Comment',
       'Insert',
-      'Review',
-      'List',
       'Format',
+      'Paragraph',
+      'Review',
       'Edit',
     ]);
     await j.shot('bar');
