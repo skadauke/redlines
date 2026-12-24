@@ -3,8 +3,10 @@
 // so that toggling never walks a sublist into indented code.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { acceptAll, rejectAll } from './decide.ts';
+import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
+import { asOlderReader } from './format-blocks.ts';
+import { readHtml } from './micromark-read.ts';
 import type { BlockType } from './format-ops.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
 import { ada, bodyOf, context } from './test-helpers.ts';
@@ -104,4 +106,29 @@ describe('a list item toggled between Numbered and Bulleted (#2477)', () => {
     expect(seen.slice(2)).toEqual([seen[0], seen[1], seen[0], seen[1]]);
     expect(seen.every((now) => !/\n {4,}- b/.test(now.replace(/^1\. a\n {4}/, '')))).toBe(true);
   });
+
+  // The mark a narrower marker writes, `was=column=N` wider than the item's marker now, is new in
+  // #2477. A Redlines from before it (its `blockUndo` refused that column) reads the list as this
+  // one does and accepts the change; it refuses to reject it, and changes nothing (format §2.6).
+  for (const [numbered, bulleted] of [
+    ['1. a\n   - b\n', '- a\n  - b\n'],
+    ['10. a\n    - b\n- c\n', '- a\n  - b\n- c\n'],
+    ['1. a\n   - b\n\n   more\n', '- a\n  - b\n\n  more\n'],
+  ] as const) {
+    it(`is read by a Redlines from before it: ${JSON.stringify(numbered)}`, () => {
+      const written = on(numbered, 'ul');
+      expect(written).toContain('was=column=');
+      const html = readHtml(written);
+      asOlderReader(() => {
+        expect(readHtml(written), 'reads alike').toBe(html);
+        expect(applyChanges(written, accept(written, 'm2bd')), 'accepted').toBe(bulleted);
+        expect(applyChanges(written, acceptAll(written)), 'all accepted').toBe(bulleted);
+        expect(() => reject(written, 'm2bd'), 'rejected').toThrow(EditError);
+        expect(applyChanges(written, rejectAll(written)), 'all rejected: nothing changes').toBe(
+          written,
+        );
+      });
+      expect(applyChanges(written, reject(written, 'm2bd')), 'rejected here').toBe(numbered);
+    });
+  }
 });

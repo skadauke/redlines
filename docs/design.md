@@ -544,7 +544,9 @@ The window, on the desktop:
   line of six short buttons H1 to H6 (each one's hint gives its name and key), Quote, Bulleted List,
   Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
   list of that kind, or turn the selected items into another kind, with Track Changes on and off,
-  as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
+  as the menu bar's Paragraph menu does (an item turned into another kind gets that kind's own
+  marker, `- `, `1. ` or `- [ ] `, by design: a `* ` bullet comes back as `- `, and `10.` as `1.`,
+  and the lines under it keep their place under its text, format §2.6, #2477); Check Item, Indent and Outdent show only where they can
   run. A conversion the block commands can't make (in a table cell, in Plain while tracking) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a

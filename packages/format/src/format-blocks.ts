@@ -1237,6 +1237,25 @@ export function withoutNarrowerMove<T>(run: () => T): T {
   }
 }
 
+/**
+ * Whether rejecting a `was=column=N` wider than the item's marker is refused, as a Redlines from
+ * before #2477 refuses it (format §2.6). `true` here is the switch to the coarser write: a narrower
+ * marker's tracked change is then written as a replacement of the item (its fine form fails its own
+ * check), which every Redlines can reject.
+ */
+let olderColumnUndo = false;
+
+/** `run` as a Redlines from before #2477 reads a narrower marker's mark: for the test that holds it. */
+export function asOlderReader<T>(run: () => T): T {
+  const was = olderColumnUndo;
+  olderColumnUndo = true;
+  try {
+    return run();
+  } finally {
+    olderColumnUndo = was;
+  }
+}
+
 function planType(
   reader: BlockReader,
   block: Block,
@@ -2552,7 +2571,8 @@ export function blockUndo(
   if (isColumnOps(ops)) {
     const n = Number(ops[1]?.value?.slice('column='.length));
     const shift = columnOf(container) - n;
-    if (!isList(was.type) || columnOf(was.syntax) !== n) throw refused(LOST);
+    if (!isList(was.type) || columnOf(was.syntax) !== n || (olderColumnUndo && shift < 0))
+      throw refused(LOST);
     for (const at of lines) {
       if (isBlank(text, at)) continue;
       // A narrower marker moved them out: they move back in (#2477).
