@@ -3737,6 +3737,9 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
     if (open.kind === 'refuse') {
       if (coversTable(plan, where, from, to)) {
         // No marker stands in front of it.
+      } else if (splitInPrefix === where && from === to && content === '') {
+        // A line break alone, typed inside a task's spaces after another person's markers (#2595):
+        // its split ends the line, and the spaces after it go down with the new item.
       } else {
         // Right after a backslash at the end of a line, which would escape the opener: the change
         // takes the backslash in and starts in front of it (format §3.1).
@@ -7080,18 +7083,66 @@ export function fineEdit(text: string, edit: TextChange, ctx: EditContext): Text
 /** Whether the break being written was moved past white space at an item's text start (#2586). */
 let spaceMoved = false;
 
-/** A line break typed among markers alone at an item's text start, white space after them
- * (`- <!--del cq29 pw-->‸ more`, `- ‸<!--del cq29 pw-->  `), moved past the markers after it and
- * the white space; undefined for any other edit. */
-function pastItemPrefixSpace(text: string, edits: readonly TextChange[]): TextChange[] | undefined {
+/** Where a line break typed inside a task's spaces after another person's markers is written as
+ * typed, its split there, though the newest view reads those spaces as the prefix (#2595). */
+let splitInPrefix: number | undefined;
+
+/** A marker: `<!--`, then anything but `-->`, then `-->` (it never runs on into the text after it). */
+const MARKER = '<!--(?:(?!-->)[^])*-->';
+const MARKERS_AT_END = new RegExp(`(?:${MARKER})+$`);
+const MARKERS_THEN_SPACES = new RegExp(`^((?:${MARKER})*)( +)`);
+
+/** The task's box: what stands in front of a task's text (its marker, white space, the box). */
+const TASK_PREFIX = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+$/;
+
+/**
+ * A line break typed among another person's markers alone at an item's text start, spaces after
+ * them (`- <!--del cq29 pw-->‸ more`, `- ‸<!--del cq29 pw-->  `), moved past the markers after it
+ * and the spaces (#2586): `{ edits, typed: false }`. In a task, with the caret inside those spaces
+ * (`- [ ] <!--del cq29 pw--> ‸ more`), after their deletion, the break stays where it was typed:
+ * `{ edits, typed: true }`.
+ * Outside a task only deletions stand there: another mark there (an empty insertion) leaves a line
+ * that rejecting the split can't join again. Undefined for any other edit: a tab (code in a quote's
+ * item), or a marker of someone's that holds text.
+ */
+function pastItemPrefixSpace(
+  text: string,
+  edits: readonly TextChange[],
+): { edits: TextChange[]; typed: boolean } | undefined {
   const edit = edits.length === 1 ? edits[0]! : undefined;
   if (!edit || edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return undefined;
   const before = text.slice(lineStart(text, edit.from), edit.from);
-  if (!ITEM_PREFIX_ALONE.test(before.replace(/<!--[^]*?-->/g, ''))) return undefined;
-  const run = /^((?:<!--[^]*?-->)*)([ \t]+)/.exec(text.slice(edit.from));
+  const bare = before.replace(new RegExp(MARKER, 'g'), '');
+  const task = TASK_PREFIX.test(bare);
+  // One marker of theirs, a deletion or (in a task, one space after it) an empty insertion; after
+  // the spaces, text that is no marker, or the line's end. Two of their marks there, or another
+  // after the spaces, are written as without this rule.
+  const lone = (markers: string, spaces: string, rest: string) => {
+    const found = [...markers.matchAll(new RegExp(MARKER, 'g'))].map((m) => m[0]);
+    if (found.length !== 1 && !(found.length === 2 && found[1]!.startsWith('<!--/'))) return false;
+    if (rest.startsWith('<!--')) return false;
+    if (found[0]!.startsWith('<!--del ')) return true;
+    return task && spaces === ' ' && found.length === 2 && /^<!--ins /.test(found[0]!);
+  };
+  const lineRest = text.slice(edit.from, lineEnd(text, edit.from));
+  // The caret inside the spaces after their marker.
+  const inside = /^(.*?-->)( +)$/.exec(before);
+  if (inside && task && MARKERS_AT_END.test(inside[1]!)) {
+    const mine = MARKERS_AT_END.exec(inside[1]!)![0];
+    const after = /^( *)(.*)$/.exec(lineRest)!;
+    // Their deletion only: after their empty insertion no write here reads alike (#2595).
+    if (!/\S/.test(after[2]!) || !lone(mine, ' ', after[2]!) || !mine.startsWith('<!--del '))
+      return undefined;
+    return { edits: [{ ...edit }], typed: true };
+  }
+  if (!ITEM_PREFIX_ALONE.test(bare)) return undefined;
+  const run = MARKERS_THEN_SPACES.exec(text.slice(edit.from));
   if (!run || (run[1] === '' && !before.includes('<!--'))) return undefined;
+  const markers = `${MARKERS_AT_END.exec(before)?.[0] ?? ''}${run[1]}`;
+  if (!lone(markers, run[2]!, text.slice(edit.from + run[0].length))) return undefined;
+  if (!task && !markers.startsWith('<!--del ')) return undefined;
   const at = edit.from + run[0].length;
-  return [{ ...edit, from: at, to: at }];
+  return { edits: [{ ...edit, from: at, to: at }], typed: false };
 }
 
 function pastLoneDeletion(text: string, at: number): number {
@@ -7858,28 +7909,29 @@ function editsWideningIn(
     }
   }
   if (written) return written;
-  // Return right behind another person's markers at an item's text start, with white space after
-  // the caret (#2586): the newest view reads that white space as the item's prefix, where no marker
-  // stands, and the unit's replacement would take their marks into its old text. The break goes past
-  // the white space instead, which reads alike (an item's text starts at its first character that
-  // isn't white space), and their marks stay where they are.
-  const past =
-    widening && error instanceof EditError ? pastItemPrefixSpace(text, edits) : undefined;
+  // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12),
+  // but where that replacement was already found to take in another person's change (#2291).
+  if (!widening || takesInAsked.has(error as Error)) throw error;
+  // Return right behind another person's markers at an item's text start, with spaces after them
+  // (#2586): the newest view reads those spaces as the item's prefix, where no marker stands, and
+  // the unit's replacement would take their marks into its old text. The break goes past the
+  // spaces instead, which reads alike (an item's text starts at its first character that isn't
+  // white space), and their marks stay where they are; in a task, typed inside the spaces, it is
+  // written where it was typed (`splitInPrefix`). After the questions above: an ask stays one.
+  const past = error instanceof EditError ? pastItemPrefixSpace(text, edits) : undefined;
   if (past) {
-    const was = spaceMoved;
-    spaceMoved = true;
+    const was = [spaceMoved, splitInPrefix] as const;
+    if (past.typed) splitInPrefix = past.edits[0]!.from;
+    else spaceMoved = true;
     try {
-      const done = editsWideningIn(text, past, again(), widening);
+      const done = editsWideningIn(text, past.edits, again(), widening);
       if (!takesOthers(text, done.changes, ctx.author.handle)) return done;
     } catch (thrown) {
       if (!(thrown instanceof EditError)) throw thrown;
     } finally {
-      spaceMoved = was;
+      [spaceMoved, splitInPrefix] = was;
     }
   }
-  // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12),
-  // but where that replacement was already found to take in another person's change (#2291).
-  if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     // A list marker typed in an item's text (#2410) is tried first as the item alone, their marks
     // kept out, which is what the guard below writes where the unit's replacement holds their

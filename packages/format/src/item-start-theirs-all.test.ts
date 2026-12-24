@@ -8,11 +8,15 @@ import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { readAs } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { EditError } from './errors.ts';
+import { ada, bodyOf, context, file, problemsOf } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
-import { newestView } from './views.ts';
+import { newestView, originalView } from './views.ts';
 
-const THREAD = ['  c1:', '    by: bo', '    at: 2026-10-13T22:30Z', '    text: A note.'];
+const THREAD = [
+  ...['  c1:', '    by: bo', '    at: 2026-10-13T22:30Z', '    text: A note.'],
+  ...['  c8d2:', '    by: bo', '    at: 2026-10-13T22:31Z', '    text: Another note.'],
+];
 
 /** [row, the body with the caret ‸, what Return writes] */
 const ROWS: [string, string, string][] = [
@@ -98,12 +102,75 @@ const SPACED: [string, string, string, string, boolean?][] = [
     '- [ ] ',
     '- [ ] <!--split zbb9-->\n- [ ] <!--ins cq2b--><!--/cq2b--> more\n- [ ] next\n',
   ],
+  // Typed inside the spaces after their markers, in a task: the split where it was typed (#2595).
+  [
+    '(d) text after it, in a task, the caret between the spaces',
+    '- [ ] <!--del cq29 pw--> ‸ more\n- [ ] next\n',
+    '- [ ] ',
+    '- [ ] <!--del cq29 pw--> <!--split zbb9-->\n- [ ]  more\n- [ ] next\n',
+    false,
+  ],
+  [
+    '(d) text after it, in a task, the caret after the spaces (as the Epic writes it)',
+    '- [ ] <!--del cq29 pw-->  ‸more\n- [ ] next\n',
+    '- [ ] ',
+    '- [ ] <!--del cq29 pw-->  <!--split zbb9-->\n- [ ] more\n- [ ] next\n',
+    false,
+  ],
+  // Another person's mark far from the edit, a block before and a block after: kept, entry and all.
+  [
+    '(d) text after it, their marks far before and after',
+    'A <!--ins cq2c-->far<!--/cq2c--> line.\n\n- <!--del cq29 pw-->‸ more\n- next\n\nZ <!--del cq2d gone--> end.\n',
+    '- ',
+    'A <!--ins cq2c-->far<!--/cq2c--> line.\n\n- <!--del cq29 pw--> <!--split zbb9-->\n- more\n- next\n\nZ <!--del cq2d gone--> end.\n',
+    false,
+  ],
+  [
+    '(d) text after it, in a task, their marks far before and after',
+    'A <!--ins cq2c-->far<!--/cq2c--> line.\n\n- [ ] <!--del cq29 pw--> ‸ more\n- [ ] next\n\nZ <!--del cq2d gone--> end.\n',
+    '- [ ] ',
+    'A <!--ins cq2c-->far<!--/cq2c--> line.\n\n- [ ] <!--del cq29 pw--> <!--split zbb9-->\n- [ ]  more\n- [ ] next\n\nZ <!--del cq2d gone--> end.\n',
+    false,
+  ],
+];
+
+/** Written as without #2586's rule (refused, or another write that keeps no break past their
+ * text): [row, body, next]. */
+const NOT_MOVED: [string, string, string][] = [
+  // Their marker holds text: the break never goes past it (review of #2593, finding 1).
+  [
+    'their substitution, nested',
+    '- top\n  - ‸<!--sub cq29 pw-->QQ<!--/cq29--> more\n  - next\n',
+    '  - ',
+  ],
+  ['their insertion, nested', '- top\n  - ‸<!--ins cq2b-->QQ<!--/cq2b--> more\n  - next\n', '  - '],
+  ['their highlight', '- ‸<!--hl cq2b-->QQ<!--/cq2b--> more\n- next\n', '- '],
+  ['their comment', '- ‸<!--cmt c8d2-->QQ<!--/c8d2--> more\n- next\n', '- '],
+  // Their empty insertion outside a task (finding 2), and a tab in a quote (finding 3).
+  ['their empty insertion', '- <!--ins cq2b--><!--/cq2b-->‸ more\n- next\n', '- '],
+  ['a tab after their deletion, in a quote', '> - <!--del cq29 pw-->‸\t\n> - next\n', '> - '],
+  [
+    'a tab and text after their deletion, in a quote',
+    '> - <!--del cq29 pw-->‸\tmore\n> - next\n',
+    '> - ',
+  ],
+  // The #2595 write, one space left and one space right of where it applies.
+  ['between the spaces, outside a task', '- <!--del cq29 pw--> ‸ more\n- next\n', '- '],
+  [
+    'between the spaces in a task, no text after',
+    '- [ ] <!--del cq29 pw--> ‸ \n- [ ] next\n',
+    '- [ ] ',
+  ],
 ];
 
 function press(body: string, nl: string, next = '- '): { doc: string; after: string } {
   const text = body.replaceAll('\n', nl);
   const at = text.indexOf('‸');
-  const doc = file(text.replace('‸', ''), { cq29: 'bo', cq2a: 'bo', cq2b: 'bo' }, THREAD);
+  const doc = file(
+    text.replace('‸', ''),
+    { cq29: 'bo', cq2a: 'bo', cq2b: 'bo', cq2c: 'bo', cq2d: 'bo' },
+    THREAD,
+  );
   const { changes } = trackedEdits(
     doc,
     [{ from: at, to: at, insert: `${nl}${next}` }],
@@ -127,12 +194,14 @@ function expectSound(body: string, nl: string, next: string, written: string, sa
   // No warning that the start file didn't have.
   expect(codes(after).filter((code) => !codes(doc).includes(code))).toEqual([]);
   expect(after).not.toContain('<!-\\-');
+  // No entry of anyone's lost (#2598).
+  expect(problemsOf(parse(after)).filter((p) => !problemsOf(parse(doc)).includes(p))).toEqual([]);
   // Each mark decided alone: no throw, and Bo's marks are marks in every file left.
   for (const mark of parsed.marks) {
     if (mark.kind === 'cmt') continue;
     for (const decide of [accept, reject]) {
       const left = applyChanges(after, decide(after, mark.id));
-      for (const id of ['cq29', 'cq2b'])
+      for (const id of ['cq29', 'cq2b', 'cq2c', 'cq2d'])
         if (mark.id !== id && after.includes(` ${id}`)) {
           expect(parse(left).marks.some((m) => m.id === id)).toBe(true);
         }
@@ -144,6 +213,7 @@ function expectSound(body: string, nl: string, next: string, written: string, sa
   else {
     const left = applyChanges(after, reject(after, 'zbb9'));
     expect(readAs(newestView(left).text)).toBe(readAs(newestView(doc).text));
+    expect(readAs(originalView(left).text)).toBe(readAs(originalView(doc).text));
   }
 }
 
@@ -155,4 +225,36 @@ describe('Return right after another person’s deletion at an item’s text sta
     for (const [row, body, next, written, sameBytes] of SPACED)
       it(`${row}, ${eol} (#2586)`, () => expectSound(body, nl, next, written, sameBytes));
   }
+
+  for (const nl of ['\n', '\r\n'])
+    for (const [row, body, next] of NOT_MOVED)
+      it(`${row}, ${nl === '\n' ? 'LF' : 'CRLF'}: not moved past their markers (#2593)`, () => {
+        let after: string;
+        try {
+          ({ after } = press(body, nl, next));
+        } catch (error) {
+          expect(error).toBeInstanceOf(EditError);
+          return;
+        }
+        // Where it is written, the split stands nowhere past their visible text or the white
+        // space after their markers.
+        const split = after.indexOf('<!--split zbb9-->');
+        const line = after.slice(after.lastIndexOf('\n', split) + 1, split);
+        expect(line).not.toMatch(/(?:QQ<!--\/\w+-->|-->[ \t]+)$/);
+      });
+
+  // Their empty insertion, the caret between the spaces after it, in a task: every write found
+  // either leaves Ada's split one that can't be rejected, or one space more in a view (#2595).
+  for (const nl of ['\n', '\r\n'])
+    it.fails(
+      `their empty insertion, the caret between the spaces, ${nl === '\n' ? 'LF' : 'CRLF'} (#2595)`,
+      () =>
+        expectSound(
+          '- [ ] <!--ins cq2b--><!--/cq2b--> ‸ more\n- [ ] next\n',
+          nl,
+          '- [ ] ',
+          '- [ ] <!--ins cq2b--><!--/cq2b--> <!--split zbb9-->\n- [ ]  more\n- [ ] next\n',
+          false,
+        ),
+    );
 });
