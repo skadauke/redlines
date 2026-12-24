@@ -4744,8 +4744,9 @@ hold that change in its old text. No write on this path takes in another person'
 comment; where each would, the write is the one it was before, except that a container's
 replacement that would take it in (a quote whose next block holds their change) is not written
 (#2329). So for blocks typed or pasted on a blank line between two blocks, which neither holds,
-where the replacement of the blocks around them would take in another person's change (#2320).
-There the blocks are written, before anything is asked, as the first of these that holds:
+or on the empty line right under a block, where the replacement of the blocks around them would
+take in another person's change (#2320). There the blocks are written, before anything is asked,
+as the first of these that holds:
 
 - below a list that holds a change's marker, the replacement of the list's last item with the
   blank lines and the items, where the other person's change stands apart from it: outside its old
@@ -4754,9 +4755,19 @@ There the blocks are written, before anything is asked, as the first of these th
   blank lines and the blocks inside it (`- two<!--ins k3x9--><!--split m2b4-->\n\n- pqa<!--/k3x9-->`),
   as a paragraph typed below a block is (§3.4). It is kept only where it takes in or moves none of
   their changes, the file reads as its newest view, that view reads as the edit made where it was
-  typed, and every order of deciding the marks around it reads alike (with more than four marks
-  there, that isn't read, and it is not kept). The empty line the blocks were typed on stays
-  under them: no insertion can take it.
+  typed, and every order of deciding the marks around it reads alike. Where that can't be read
+  (more than four marks there, more than 100 states, or a mark that runs out of the stretch read),
+  it is not kept. Where the blocks end in a line break, the same without it is tried. The
+  empty line the blocks were typed on stays under them: no insertion can take it;
+- the blocks without their last line break, where they were put, as the fine write writes them,
+  with none of their changes in it, on the same terms (below a definition or a table, where an
+  insertion after its last line would end it).
+
+These writes and their checks are worked out on the text near them, and placed back in the file:
+the one-line items of the list above between its first item and its last three, and the text above
+it and below the blocks past a blank line, are left out where they hold no marker, no definition
+and nothing that could open a block a blank line doesn't end (HTML, a fence, math, a div, indented
+code). A list of 5,000 items costs what a list of five does.
 
 Where none holds, their change is in the edit's way, and the editor asks, as on a definition's
 lines. Only these edits reach over blank lines into a unit.

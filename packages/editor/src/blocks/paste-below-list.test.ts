@@ -245,6 +245,45 @@ describe('blocks pasted below a list that holds Bo’s insertion (#2320)', () =>
   }
 });
 
+// Items pasted on the empty line right under a block whose last line ends in Bo's deletion: the
+// replacement of the block and the one after would fold his deletion in. They are an insertion of
+// Ada's after the block's last line, his deletion outside it (#2320's review). The empty line the
+// caret stood in stays under the items.
+describe('items pasted right under a block that ends in Bo’s deletion (#2320)', () => {
+  const bos = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map(
+        (mark) =>
+          `${mark.kind} ${mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+      );
+  for (const doc of [
+    '- o ne⏎- t wo<del xx>⏎‸⏎⏎en d⏎',
+    '* o ne⏎* t wo<del xx>⏎‸⏎⏎en d⏎',
+    '1. o ne⏎2. t wo<del xx>⏎‸⏎⏎en d⏎',
+    'o ne t wo<del xx>⏎‸⏎⏎en d⏎',
+  ]) {
+    it(doc, () => {
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: [{ paste: '* pqa\n* pqb' }],
+        tc: true,
+        expect: {},
+        others: 'bo',
+        skip: {
+          'stray-blank-line': 'the empty line the caret stood in, kept under the items',
+        },
+      });
+      expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
+      expect(on.refusals, 'written, not asked').toEqual([]);
+      expect(on.file).not.toContain('<!--sub ');
+      expect(on.file).toMatch(/wo<!--del \w+ xx--><!--ins /);
+      checkInvariants(on);
+    });
+  }
+});
+
 // Lines that don't join the list above (another kind of marker, a quote, numbers below bullets) read
 // apart from it, and the insertion is written as typed, as at the Epic; the editor's paste and the
 // format library (agents, the command line) write the same file for the same edit (#2319's review,

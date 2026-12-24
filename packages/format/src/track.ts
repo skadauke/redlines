@@ -6740,15 +6740,22 @@ function insertedAfterBlockAbove(
  * (`insertedAfterBlockAbove`). Else the write they had, unless it takes theirs in: then their change
  * is in the edit's way, and the editor asks.
  */
+/** Whether `itemsBelowMarked` is trying the write the items had, before its own. */
+let writingBelowMarked = false;
+
 function itemsBelowMarked(text: string, edit: TextChange, ctx: EditContext): TrackedEdits {
   const { ctx: first, replay } = recordIds(ctx);
   let done: TrackedEdits | undefined;
   let error: unknown;
+  const outer = writingBelowMarked;
+  writingBelowMarked = true;
   try {
     done = editsWideningIn(text, [edit], first, true);
   } catch (thrown) {
     if (!(thrown instanceof EditError)) throw thrown;
     error = thrown;
+  } finally {
+    writingBelowMarked = outer;
   }
   const folds = done !== undefined && takesOthers(text, done.changes, ctx.author.handle);
   if (done && !folds && !readsOtherAsIs(applyChanges(text, done.changes))) return done;
@@ -6774,6 +6781,22 @@ function itemsBelowMarked(text: string, edit: TextChange, ctx: EditContext): Tra
   }
   if (done) return done;
   throw error;
+}
+
+/**
+ * `edit` where it puts blocks on an empty line (quote markers aside), as an insertion there: itself,
+ * or, where it replaces the line break above that line with the line break and the blocks, the
+ * blocks at the line's start. Undefined for anything else.
+ */
+function putBetweenBlocks(text: string, edit: TextChange): TextChange | undefined {
+  let put: TextChange = edit;
+  if (edit.from !== edit.to) {
+    const old = text.slice(edit.from, edit.to);
+    if (!/^\r?\n$/.test(old) || !edit.insert.startsWith(old)) return undefined;
+    put = { from: edit.to, to: edit.to, insert: edit.insert.slice(old.length) };
+  }
+  const line = text.slice(lineStart(text, put.from), lineEnd(text, put.from));
+  return /\r?\n/.test(put.insert) && /^[ \t>]*\r?$/.test(line) ? put : undefined;
 }
 
 /** The newest view of `text` with `edit` made in it, as Track Changes off makes it. */
@@ -7029,6 +7052,23 @@ function editsWideningIn(
               takesInAsked.add(question);
               throw question;
             }
+            // Blocks put on an empty line between two blocks never fold another person's change
+            // into the replacement: an insertion after the block above, or the question (#2320's
+            // review: the empty line right under a list).
+            const put = list.length === 1 ? putBetweenBlocks(text, list[0]!) : undefined;
+            if (put && widening && takesOthers(text, whole.changes, ctx.author.handle)) {
+              // Below a list that holds a change, `itemsBelowMarked` tries its own writes first.
+              const after = writingBelowMarked
+                ? undefined
+                : writtenNear(text, put, (near, edit) =>
+                    insertedAfterBlockAbove(near, edit, ctx, again),
+                  );
+              if (after) return after;
+              const question = new EditError(TAKES_IN, 'no-legal-placement');
+              takesInAsked.add(question);
+              theirsInTheWay.add(question);
+              throw question;
+            }
             return whole;
           }
           // The escaped pipe is never written wrong: the base refused it.
@@ -7149,12 +7189,10 @@ function editsWideningIn(
     // container's own replacement would (a quote whose next block holds their change, #2329), their
     // change is in the edit's way, and the editor asks.
     // So for blocks typed or pasted on a blank line between two blocks, which neither block holds
-    // (#2320).
-    const between =
-      edits.length === 1 &&
-      edits[0]!.from === edits[0]!.to &&
-      /\r?\n/.test(edits[0]!.insert) &&
-      /^[ \t>]*$/.test(text.slice(lineStart(text, edits[0]!.from), lineEnd(text, edits[0]!.from)));
+    // (#2320), and on the empty line right under a block, which the editor sends as the line break
+    // above it replaced by itself and the blocks: the blocks put on the empty line.
+    const put = edits.length === 1 ? putBetweenBlocks(text, edits[0]!) : undefined;
+    const between = put !== undefined;
     if (
       (below || between) &&
       error instanceof EditError &&
@@ -7162,10 +7200,8 @@ function editsWideningIn(
     ) {
       // Before asking: the blocks as an insertion of their own after the block above, past its
       // last line, with their change outside it (#2320, #2329).
-      const after = between
-        ? writtenNear(text, edits[0]!, (near, edit) =>
-            insertedAfterBlockAbove(near, edit, ctx, again),
-          )
+      const after = put
+        ? writtenNear(text, put, (near, edit) => insertedAfterBlockAbove(near, edit, ctx, again))
         : undefined;
       if (after) return after;
       // Asked in words that name why: the fine write's own refusal names something else (a

@@ -165,3 +165,130 @@ describe('the unit told for items below a list (#2319 review, round 2)', () => {
     expect(drainWidenings().map((unit) => unit.kind)).toEqual(['item']);
   });
 });
+
+/** The checks of a write below a list that holds Bo's change: his marks as they were, the file read
+ * as its newest view, Accept of Ada's the paste, Reject of hers the start. */
+function writtenBesideBo(text: string, edit: { from: number; to: number; insert: string }) {
+  const done = trackedEdits(text, [edit], ctx);
+  const file = applyChanges(text, done.changes);
+  expect(bos(file), 'his marks as they were').toEqual(bos(text));
+  expect(readsOtherAsIs(file), 'the file reads as its newest view').toBe(false);
+  const ada = (mark: { entry: { by: string } }) => mark.entry.by === 'ada';
+  const accepted = applyChanges(file, acceptAll(file, ada));
+  const rejected = applyChanges(file, rejectAll(file, ada));
+  expect(bos(accepted), 'accepted, his as they were').toEqual(bos(text));
+  const bodyOf = (s: string) => s.split(/\r?\n<!-- redlines/)[0];
+  expect(bodyOf(rejected), 'rejected, the start').toBe(bodyOf(text));
+  const read = (s: string) => newestView(s).text.replace(/\s+/g, '');
+  expect(read(accepted), 'accepted, the paste').toBe(read(applyChanges(text, [edit])));
+  return { done, body: bodyOf(file)! };
+}
+
+describe('a paste below a long list that holds another person’s change (#2320’s review)', () => {
+  // The write is worked out on the list's first items and its last few, and the text near it: it
+  // is the write a short list gets, at the list's end, and costs what that costs.
+  const list = (n: number, eol = '\n', quote = '') =>
+    Array.from(
+      { length: n },
+      (_, i) => `${quote}- item ${i === 1 ? '<!--ins k3x9-->bo<!--/k3x9--> ' : ''}${i + 1}`,
+    ).join(eol);
+  const docs: [string, string, string][] = [
+    ['text above and below', `Title.\n\nIntro.\n\n${list(500)}\n\n\n\npara\n\nmore\n`, '\n\n'],
+    ['CRLF', `Intro.\r\n\r\n${list(500, '\r\n')}\r\n\r\n\r\n\r\npara\r\n`, '\r\n\r\n'],
+    ['in a quote', `Intro.\n\n${list(500, '\n', '> ')}\n>\n> \n>\n> para\n`, '\n>\n> '],
+  ];
+  for (const [name, start, gap] of docs) {
+    for (const [insert, wanted] of [
+      ['- pqa\n- pqb', 'item'],
+      ['* pqa\n* pqb', 'after'],
+      ['- pqa\n- pqb\n', 'after'],
+    ] as const) {
+      if (name === 'in a quote' && insert !== '* pqa\n* pqb') continue;
+      it(`${name} ← ${JSON.stringify(insert)}`, () => {
+        const text = start + LEDGER.replace(/\n/g, gap.startsWith('\r') ? '\r\n' : '\n');
+        const end = text.indexOf(gap, text.indexOf('item 500'));
+        const at = end + gap.length;
+        const eol = gap.startsWith('\r') ? '\r\n' : '\n';
+        const put = name === 'in a quote' ? insert.replace('\n', '\n> ') : insert;
+        if (name === 'in a quote') {
+          // As for a short list: the empty quote line the items were put on stays under them, and
+          // micromark reads the list above as loose, which the paste isn't: asked.
+          expect(() => trackedEdits(text, [{ from: at, to: at, insert: put }], ctx)).toThrow(
+            EditError,
+          );
+          return;
+        }
+        const { done, body } = writtenBesideBo(text, {
+          from: at,
+          to: at,
+          insert: put.replace(/\n/g, eol),
+        });
+        // Nothing above the list's last item is touched.
+        const last = text.lastIndexOf(`${eol}`, end - 1) + eol.length;
+        for (const change of done.changes) expect(change.from).toBeGreaterThanOrEqual(last);
+        if (wanted === 'item') expect(body).toContain('- <!--sub ');
+        else expect(body).toMatch(/item 500<!--ins [a-z0-9]{4}-->/);
+      });
+    }
+  }
+});
+
+describe('blocks pasted below a definition or a table that holds his change (#2320’s review)', () => {
+  // An insertion after a definition's line or a table's row can't be written (a marker there ends
+  // it): the blocks without their last line break, where they were put.
+  for (const above of [
+    '[a]: /x "o ne"\n\n[b]: /y "t <!--ins k3x9-->bo<!--/k3x9--> wo"',
+    '| a |\n| - |\n| t <!--ins k3x9-->bo<!--/k3x9--> wo |',
+  ]) {
+    it(above.split('\n')[0]!, () => {
+      const text = `${above}\n\n\n\nen d\n${LEDGER}`;
+      const at = text.indexOf('\n\n\n') + 2;
+      writtenBesideBo(text, { from: at, to: at, insert: '- pqa\n- pqb\n' });
+    });
+  }
+});
+
+describe('blocks pasted on the empty line right under a block that holds his change (#2320)', () => {
+  // The replacement of the block and the one after would fold his change in: an insertion after the
+  // block's last line, his change outside it.
+  for (const above of [
+    '- o ne\n- t wo<!--del k3x9 xx-->',
+    '* o ne\n* t wo<!--del k3x9 xx-->',
+    '1. o ne\n2. t wo<!--del k3x9 xx-->',
+    'o ne t wo<!--del k3x9 xx-->',
+  ]) {
+    it(above.split('\n')[0]!, () => {
+      const text = `${above}\n\n\n\nen d\n${LEDGER}`;
+      const at = above.length + 1;
+      const { body } = writtenBesideBo(text, { from: at, to: at, insert: '* pqa\n* pqb' });
+      expect(body).not.toContain('<!--sub ');
+    });
+  }
+});
+
+describe.runIf(process.env.REDLINES_COST === 'check')(
+  'the cost of a paste below a list that holds his change (#2320’s review)',
+  () => {
+    // Bo's insertion in item 2, and items of another marker pasted a blank line below: 5,000 items
+    // cost what 50 do.
+    const median = (n: number) => {
+      const items = Array.from(
+        { length: n },
+        (_, i) => `- item ${i === 1 ? '<!--ins k3x9-->bo<!--/k3x9--> ' : ''}${i + 1}`,
+      ).join('\n');
+      const text = `${items}\n\n\n\npara\n${LEDGER}`;
+      const at = text.indexOf('\n\n\n\npara') + 2;
+      const times: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        trackedEdits(text, [{ from: at, to: at, insert: '* pqa\n* pqb' }], ctx);
+        times.push(performance.now() - t0);
+      }
+      return times.sort((a, b) => a - b)[2]!;
+    };
+    it('5,000 items cost what 50 do', () => {
+      const short = median(50);
+      expect(median(5000)).toBeLessThan(3 * short + 30);
+    }, 120_000);
+  },
+);
