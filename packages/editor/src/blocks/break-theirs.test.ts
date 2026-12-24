@@ -10,7 +10,7 @@ const COMMENT =
 const HIGHLIGHT =
   '⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada}⏎  bo: {name: Bo Chen}⏎marks:⏎  m6b4: {by: bo, at: 2026-11-01T10:00Z}⏎-->⏎';
 const ASK =
-  "This line break would take bo's pending changes in this paragraph into yours. Accept or reject them first, or make the break with Track Changes off.";
+  "This line break would take another person's pending changes in this paragraph into yours. Accept or reject them first, or make the break with Track Changes off.";
 
 describe('a line break beside a hard break and Bo’s insertion (#2408)', () => {
   scriptRows([
@@ -130,6 +130,34 @@ describe('a line break beside a hard break and Bo’s insertion (#2408)', () => 
         refusal:
           "This line break would take Bo Chen's comment into your change. Made without Track Changes, the comment stays as it is.",
       },
+    },
+    {
+      // Bo's insertion spans the break: the letter after it is his, so the write up to it would put
+      // Ada's replacement inside his insertion (#2432's second review): asked, as before.
+      name: 'Return before the backslash, Bo’s insertion over the break: asked',
+      doc: 'Prev.⏎⏎O<ins>ne‸\\⏎t</ins>wo.⏎⏎Next.',
+      others: 'bo',
+      keys: ['Enter'],
+      tc: true,
+      expect: { caret: 'Prev.⏎⏎O<ins>ne‸\\⏎t</ins>wo.⏎⏎Next.', refusal: ASK },
+    },
+    {
+      name: 'Return before the backslash, Bo’s replacement over the break: asked',
+      doc: 'Prev.⏎⏎O<sub ne\\⏎t>NE‸\\⏎T</sub>wo.⏎⏎Next.',
+      others: 'bo',
+      keys: ['Enter'],
+      tc: true,
+      expect: { caret: 'Prev.⏎⏎O<sub ne\\⏎t>NE‸\\⏎T</sub>wo.⏎⏎Next.', refusal: ASK },
+    },
+    {
+      // A delimiter first on the next line: the letter after it would be read with it (#2432's
+      // second review): asked, as before.
+      name: 'Return before the backslash, the next line starting with `*`: asked',
+      doc: 'Prev.⏎⏎One‸\\⏎*t<ins>w</ins>o*.⏎⏎Next.',
+      others: 'bo',
+      keys: ['Enter', { type: 'x' }],
+      tc: true,
+      expect: { caret: 'Prev.⏎⏎One<ins>x‸</ins>\\⏎*t<ins>w</ins>o*.⏎⏎Next.', refusal: ASK },
     },
     {
       name: 'Shift-Return with no mark of another person: the break, as before',

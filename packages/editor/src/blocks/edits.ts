@@ -2333,9 +2333,6 @@ function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit 
 
 const HEADING_ONE_LINE = 'A heading is one line. Press Return to start a new paragraph.';
 
-const BREAK_BESIDE_THEIRS =
-  'Another line break here would take the pending changes in this paragraph into yours. Accept or reject them first, or make it with Track Changes off.';
-
 /** Whether a mark of someone other than the author has a marker in `from`–`to`. */
 function othersIn(state: EditorState, from: number, to: number): boolean {
   const parsed = state.field(parsedField, false);
@@ -2376,7 +2373,10 @@ function breakAgain(
     state.field(trackingField, false) &&
     (othersIn(state, block.lines.from, block.lines.to) || foldsTheirs(state, edit))
   ) {
-    return { ...nothing(state), refusal: BREAK_BESIDE_THEIRS };
+    return {
+      ...nothing(state),
+      refusal: breakTakesTheirs(state, block.lines.from, block.lines.to),
+    };
   }
   return edit;
 }
@@ -2396,10 +2396,12 @@ function breakTakesTheirs(state: EditorState, from: number, to: number): string 
         mark.segments.some(({ open, close }) => open.from < to && (close?.to ?? open.to) > from),
     ) ?? [];
   const people = [...new Set(theirs.map((mark) => mark.entry.by))];
-  const whose =
+  const name =
     people.length === 1
-      ? `${parsed?.ledger.people.find((person) => person.handle === people[0])?.name ?? people[0]}'s`
-      : "other people's";
+      ? parsed?.ledger.people.find((person) => person.handle === people[0])?.name
+      : undefined;
+  const whose =
+    people.length > 1 ? "other people's" : name === undefined ? "another person's" : `${name}'s`;
   if (theirs.length > 0 && theirs.every((mark) => mark.kind === 'cmt' || mark.kind === 'hl')) {
     const what = theirs.every((mark) => mark.kind === 'cmt')
       ? theirs.length > 1
@@ -2458,9 +2460,30 @@ function toNextLetter(state: EditorState, edit: KeyEdit): KeyEdit | null {
   if (!/^[ \t>]*$/.test(state.sliceDoc(line.from, to))) return null;
   let at = to;
   while (at < line.to && /[ \t>]/.test(state.sliceDoc(at, at + 1))) at++;
-  if (at >= line.to || state.sliceDoc(at, at + 4) === '<!--') return null;
+  // A marker, or an emphasis delimiter, which the letter after it would be read with (#2432's
+  // second review): asked about, as before.
+  if (
+    at >= line.to ||
+    state.sliceDoc(at, at + 4) === '<!--' ||
+    /[*_~]/.test(state.sliceDoc(at, at + 1))
+  ) {
+    return null;
+  }
   const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
   const end = at + (code > 0xffff ? 2 : 1);
+  // Never inside another person's mark: a replacement there would put the break in their change
+  // and take their text into its old text (#2432's second review).
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  if (
+    parsed?.marks.some(
+      (mark) =>
+        mark.entry.by !== me &&
+        mark.segments.some(({ open, close }) => open.from < end && (close?.to ?? open.to) > from),
+    )
+  ) {
+    return null;
+  }
   // The caret after the edit's own text, whatever the key asked: the letter is written again.
   const rest: KeyEdit = { ...edit };
   delete rest.caretAt;

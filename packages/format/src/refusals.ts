@@ -132,12 +132,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   [
     'packages/editor/src/blocks/edits.ts',
-    'BREAK_BESIDE_THEIRS',
-    'alert',
-    "the words of the question `planOrAsk` asks before a second hard break whose paragraph's replacement would take another person's change into its old text: accept it first, or make the break with Track Changes off (#2338). It replaces the refusal of any second break next to a hard break",
-  ],
-  [
-    'packages/editor/src/blocks/edits.ts',
     'breakTakesTheirs(state, block.lines.from, block.lines.to)',
     'alert',
     "the words of the question `planOrAsk` asks before a line break, or Return, in a paragraph with a hard break, whose replacement would take another person's change into its old text and where no narrower write (through the next line's first letter) keeps it outside: whose change it is, and accept it first or make it with Track Changes off; for a comment or a highlight, that it stays as it is (#2408, #2432's review). It replaces a silent fold",
