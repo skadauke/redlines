@@ -18,6 +18,8 @@
 //   (#1861).
 // - Text typed in front of a quote's `>` marks, where the view hides them: after them, in the quote
 //   (#2419).
+// - Text typed in front of a continuation line's indentation, which the view hides: where the
+//   line's text starts (#2428).
 
 import type { SyntaxNode } from '@lezer/common';
 import {
@@ -25,6 +27,7 @@ import {
   EditorState,
   Prec,
   type Annotation,
+  type Line,
   type Transaction,
 } from '@codemirror/state';
 import {
@@ -398,6 +401,8 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   const item = /(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.test(line.text.slice(marks.length, lead.length));
   const blankLine = !/\S/.test(line.text.slice(marks.length));
   const text = line.from + (item ? lead.length : marks.length);
+  // On a paragraph's line after its first, past the indentation too (#2428).
+  const target = item ? text : (continuationText(start, line) ?? text);
   // In front of the marks, or in front of an item's marker (`> ‸- item`).
   if (main.head >= (blankLine ? line.from + marks.length : text)) return tr;
   // A quote's line, and no code's: its `>` marks are syntax, not text.
@@ -412,8 +417,8 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   if (!quoted) return tr;
   if (!blankLine) {
     return {
-      changes: { from: text, insert: typed },
-      selection: EditorSelection.cursor(text + typed.length),
+      changes: { from: target, insert: typed },
+      selection: EditorSelection.cursor(target + typed.length),
       annotations: annotationsOf(tr),
       effects: tr.effects,
       scrollIntoView: tr.scrollIntoView,
@@ -445,9 +450,62 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   };
 });
 
+/** Where the text of `line` starts when it is a paragraph's line after its first, past its quote
+ * marks and its indentation, which are no syntax of its own; null on any other line. */
+function continuationText(state: EditorState, line: Line): number | null {
+  if (line.number === 1) return null;
+  const marks = /^(?: {0,3}>[ \t]?)*/.exec(line.text)![0].length;
+  const indent = /^[ \t]*/.exec(line.text.slice(marks))![0].length;
+  const text = line.from + marks + indent;
+  if (text >= line.to) return null;
+  let node = treeThrough(state, line.to).resolveInner(text, 1) as SyntaxNode | null;
+  while (node && node.name !== 'Paragraph') {
+    if (CODE_NODES.has(node.name)) return null;
+    node = node.parent;
+  }
+  return node && node.from < line.from ? text : null;
+}
+
+/**
+ * Text typed in a paragraph's continuation line, in front of the indentation that the view hides
+ * (`> two⏎>   ‸ more` with the caret before the spaces): it goes where the line's text starts, as
+ * the line reads. Typed in front of the spaces it would become the line's text with them after it,
+ * and with Track Changes on the paragraph's replacement, which takes in another person's pending
+ * change in the paragraph (#2428).
+ */
+const pastIndent = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent('input.type') || tr.isUserEvent('input.type.compose')) {
+    return tr;
+  }
+  const { startState: start } = tr;
+  if (start.field(viewModeField, false) === 'raw') return tr;
+  const { main } = start.selection;
+  if (start.selection.ranges.length > 1 || !main.empty) return tr;
+  const inserted: string[] = [];
+  let single = true;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+    if (fromA !== main.head || toA !== main.head || inserted.length > 0) single = false;
+    inserted.push(text.toString());
+  });
+  const [typed] = inserted;
+  if (!single || !typed || /\n/.test(typed)) return tr;
+  const line = start.doc.lineAt(main.head);
+  const marks = /^(?: {0,3}>[ \t]?)*/.exec(line.text)![0].length;
+  const text = continuationText(start, line);
+  if (text === null || main.head < line.from + marks || main.head >= text) return tr;
+  return {
+    changes: { from: text, insert: typed },
+    selection: EditorSelection.cursor(text + typed.length),
+    annotations: annotationsOf(tr),
+    effects: tr.effects,
+    scrollIntoView: tr.scrollIntoView,
+  };
+});
+
 /** Typed syntax that needs more than typing. Below the tracked layer's filter, which runs after. */
 export const typedSyntax = Prec.low([
   intoQuote,
+  pastIndent,
   closeFence,
   escapeMarker,
   startSublist,

@@ -2561,6 +2561,12 @@ syntax Markdown needs, and never shows them.
   paragraph of its own there, with blank `>` lines around it, written after the nearest block above;
   typed on the blank line itself it would join the blocks around it. The quote's first blank lines,
   and blank lines right after an empty item, are left as they are.
+- **Text typed in front of a paragraph's hidden indentation goes where the line's text starts**
+  (#2428). A paragraph's line after its first may start with spaces, which the view hides; a letter
+  typed in front of them, or in front of the line's `>`, goes in front of the line's text, as the
+  line reads, so that the line keeps its spaces. Typed in front of them it would make them text
+  after it, a change of the whole paragraph, which takes another person's change in the paragraph
+  into yours.
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or
