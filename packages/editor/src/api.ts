@@ -158,7 +158,8 @@ export interface EditorCommand {
   /** Only in the registry's list, and only on a command whose key was changed: the key it came with, or "" for none. */
   defaultShortcut?: string;
   /** Where a host with menus shows it. */
-  menu?: 'file' | 'edit' | 'insert' | 'format' | 'paragraph' | 'table' | 'view' | 'review';
+  menu?:
+    'file' | 'edit' | 'insert' | 'format' | 'paragraph' | 'table' | 'image' | 'view' | 'review';
   /** Items with different groups get a separator between them. */
   group?: string;
   /**
@@ -266,6 +267,12 @@ export interface ImageSpot {
   insert(paths: readonly string[]): boolean;
   /** Lets the spot go, when no image will be added. A spot that was used is let go already. */
   release(): void;
+  /**
+   * Present where the links can go in only without tracking, beside another person's change: asks
+   * the person first, and says whether to go on. Called before the images are saved, so that on
+   * Cancel nothing is saved; the spot is then let go.
+   */
+  ready?(): Promise<boolean>;
 }
 
 export interface EditorOptions {
@@ -770,11 +777,14 @@ export interface Editor {
    * Accepts every pending change the selection touches, or with only a caret every change of the
    * document, and turns Track Changes off, in one step that Undo takes back with the switch.
    * Comments and highlights stay. Returns false, and does nothing, when there is nothing to
-   * accept (`EditorUiState.canAcceptAll`).
+   * accept (`EditorUiState.canAcceptAll`); `'asked'` when a change it would accept holds other
+   * people's pending changes and the person is asked first (#2325), which accepts nothing yet;
+   * `'done'` when it accepted. `done` runs once the changes are accepted: before it returns
+   * `'done'`, or when the person answers Accept.
    *
    * @throws EditError when the format can't write the decision.
    */
-  acceptAllAndStopTracking(): boolean;
+  acceptAllAndStopTracking(done?: () => void): 'done' | 'asked' | false;
   /** Rejects a pending change by its mark id, as `accept` does. */
   reject(id: string | readonly string[]): void;
   /**

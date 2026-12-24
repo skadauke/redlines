@@ -3,6 +3,28 @@
 // ground there, and fills with that gray when pressed. No shadow, the same tokens in both themes.
 // The object handle at a table's and a picture's top left (#1883) carries six dots.
 
+/** How much the handles of tables and pictures are scaled: the text size held between 75% and
+ * 150% (#2357), as the theme's `--rl-mark-scale` is, for the sizes that are placed from script. */
+// The same limits are the clamp of `--rl-mark-scale` in plugins/themes/src/tokens.css
+// (handles.node.test.ts holds the two together).
+export const MARK_SCALE_MIN = 0.75;
+export const MARK_SCALE_MAX = 1.5;
+
+/** The handles' scale for a text size. */
+export function markScaleOf(textScale: number): number {
+  const scale = Number.isFinite(textScale) && textScale > 0 ? textScale : 1;
+  return Math.min(MARK_SCALE_MAX, Math.max(MARK_SCALE_MIN, scale));
+}
+
+/** The handles' scale in `element`: its text size (`--rl-text-scale`), held within the limits. */
+export function markScale(element: Element): number {
+  return markScaleOf(parseFloat(getComputedStyle(element).getPropertyValue('--rl-text-scale')));
+}
+
+/** A length of a handle, in CSS: `px` times the theme's `--rl-mark-scale`, on whole pixels
+ * (docs/widgets.md), as the script's lengths are rounded (`Math.round`). */
+export const markPx = (px: number): string => `round(calc(${px}px * var(--rl-mark-scale, 1)), 1px)`;
+
 /** The six dots of the object handle: 2 px each, 2 px apart, on whole pixels. */
 export function handleDots(): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
