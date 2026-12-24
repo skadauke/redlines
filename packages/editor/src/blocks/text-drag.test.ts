@@ -19,7 +19,14 @@ import type { UntrackedWords } from '../tracked/ask.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { parsed } from '../test-editors.ts';
 import { bodyOf, file, problemsOf, thread } from '../../../format/src/test-helpers.ts';
-import { cantMoveTheirs, dropPlace, moveText, startTextDrag, textMovePlan } from './text-drag.ts';
+import {
+  cantMoveTheirs,
+  copyText,
+  dropPlace,
+  moveText,
+  startTextDrag,
+  textMovePlan,
+} from './text-drag.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -410,5 +417,110 @@ describe('with Track Changes on (#2460, minor)', () => {
     expect(newestView(applyChanges(text, acceptAll(text))).text).toBe(
       'kept dryCotton wicks, trimmed short, .\n',
     );
+  });
+});
+
+describe('with ⌥ held at the drop (#2460 round 3, minor 1)', () => {
+  for (const tracking of [false, true]) {
+    it(`copies the newest text, Track Changes ${tracking ? 'on' : 'off'}, and leaves it where it was`, () => {
+      const editor = mount(BO_INS, { tracking });
+      const { view } = editor;
+      const from = BO_INS.indexOf('Beta ');
+      const to = BO_INS.indexOf(' here.');
+      const plan = textMovePlan(view.state, from, to)!;
+      expect(copyText(view, plan, BO_INS.indexOf('last.'))).toBe(true);
+      const text = editor.getDoc();
+      sound(text);
+      // Where it was, as it was: Bo's insertion still his, and still once.
+      expect(text).toContain('Beta <!--ins k3x9-->Bo added<!--/k3x9--> here.');
+      const bos = parse(text).marks.filter((mark) => mark.entry.by === 'bo');
+      expect(bos.map((mark) => mark.id)).toEqual(['k3x9']);
+      // The copy is its newest text, typed in: Ada's insertion with Track Changes on.
+      expect(newestView(text).text).toContain('Gamma Beta Bo addedlast.');
+      // The copy is selected, inside Ada's markers with Track Changes on, as a move is.
+      const { from: selFrom, to: selTo } = view.state.selection.main;
+      expect(view.state.sliceDoc(selFrom, selTo)).toBe('Beta Bo added');
+      expect(selFrom).toBeGreaterThan(text.indexOf('Gamma'));
+      if (tracking) {
+        const adas = parse(text).marks.filter((mark) => mark.entry.by === 'ada');
+        expect(adas.map((mark) => mark.kind)).toEqual(['ins']);
+        expect(bodyOf(applyChanges(text, rejectAll(text)))).toBe(
+          bodyOf(applyChanges(BO_INS, rejectAll(BO_INS))),
+        );
+      } else {
+        expect(text).toContain('Gamma Beta Bo addedlast.');
+      }
+      editor.undo();
+      expect(editor.getDoc()).toBe(BO_INS);
+    });
+  }
+
+  it('copies nothing inside the copied text', () => {
+    const editor = mount('Alpha beta gamma.\n');
+    const plan = textMovePlan(editor.view.state, 0, 10)!;
+    expect(copyText(editor.view, plan, 4)).toBe(false);
+    expect(editor.getDoc()).toBe('Alpha beta gamma.\n');
+  });
+});
+
+describe('a piece that cuts inline HTML (#2460 round 3, minor 3)', () => {
+  const doc = 'Lamp <b>tag words</b> and &amp; more <i>x</i>.\n\nEnd.\n';
+  const planOf = (piece: string, length = piece.length) => {
+    const editor = mount(doc);
+    const from = doc.indexOf(piece);
+    const plan = textMovePlan(editor.view.state, from, from + length)!;
+    return doc.slice(plan.from, plan.to);
+  };
+  it('takes the whole tag pair it cuts', () => {
+    expect(planOf('ag words</b> and')).toBe('<b>tag words</b> and');
+    expect(planOf('Lamp <b>ta')).toBe('Lamp <b>tag words</b>');
+    // Inside a tag: the tag, and its pair.
+    expect(planOf('b>tag', 'b>tag'.length)).toBe('<b>tag words</b>');
+    // Inside the pair, both tags left out: the words alone.
+    expect(planOf('tag words')).toBe('tag words');
+  });
+  it('takes a drawn element’s tag pair, a single tag and an HTML comment whole', () => {
+    const more =
+      'H<sub>2</sub>O, x<sup>2</sup>, one<br>line, <u>under</u> and <!-- note here --> end.\n';
+    const of = (piece: string) => {
+      const editor = mount(more);
+      const from = more.indexOf(piece);
+      const plan = textMovePlan(editor.view.state, from, from + piece.length)!;
+      return more.slice(plan.from, plan.to);
+    };
+    // `<sub>` and `<sup>` are drawn: the pair comes too.
+    expect(of('ub>2')).toBe('<sub>2</sub>');
+    expect(of('x<sup>2</s')).toBe('x<sup>2</sup>');
+    expect(of('r>line')).toBe('<br>line');
+    // `<u>` isn't drawn: each of its tags is taken alone.
+    expect(of('u>under')).toBe('<u>under');
+    expect(of('te here --> end')).toBe('<!-- note here --> end');
+  });
+
+  it('takes the whole entity it cuts', () => {
+    expect(planOf('and &am')).toBe('and &amp;');
+    expect(planOf('mp; more')).toBe('&amp; more');
+  });
+});
+
+describe('the notice of a tracked move (#2460 round 3, minor 4)', () => {
+  it('says nothing of a replacement where the write is fine markers, as Delete does', () => {
+    const doc = file(
+      '<!--ins m7w2-->Hi<!--/m7w2--> said **bold words** and `code span` here, *em* [link](http://u) <b>tag</b> &amp; amp and  \nhard line tail.\n\nBeta <!--ins k3x9-->Bo added<!--/k3x9--> here ZZ end.\n\n<!--ins q8r4-->Lo<!--/q8r4--> led.\n\nGamma last.',
+      { m7w2: 'bo', k3x9: 'bo', q8r4: 'bo' },
+    );
+    for (const how of ['keys', 'drag']) {
+      const notices: string[] = [];
+      const editor = mount(doc, { tracking: true, notices });
+      const { view } = editor;
+      const from = doc.indexOf('**bold words**');
+      const to = doc.indexOf(' `code');
+      if (how === 'keys') view.dispatch({ changes: { from, to }, userEvent: 'delete.cut' });
+      else moveText(view, textMovePlan(view.state, from, to)!, doc.indexOf('ZZ'));
+      const text = editor.getDoc();
+      // A fine deletion, and no word of a replacement.
+      expect(text, how).toMatch(/said <!--del \w+ \*\*bold words\*\* and-->/);
+      expect(notices, how).toEqual([]);
+    }
   });
 });
