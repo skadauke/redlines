@@ -2393,6 +2393,19 @@ what can't be tracked. Tested: `nested-keep.test.ts` of
 removes the break and the next block's prefix. An inserted hard line break is a `split` before the
 break syntax; a deleted hard break is a deletion whose payload is the break.
 
+A second hard break right next to one is a line that holds only a backslash, with the containers'
+prefix (`One\⏎  \⏎  two` in an item, which micromark reads as `One<br><br>two`; a line of only a
+backslash in a paragraph's middle is a hard break, and only at the paragraph's end is it a literal
+backslash, #2338). An inserted one can't be a `split`: its marker would start that line, where it
+starts an HTML block (§3.3). With Track Changes on it is written as a replacement of the paragraph
+(§3.12), or, at the end of a paragraph's text, inside the author's own insertion of the first
+break and the line after it (`One<!--ins k3x9--><!--split m2bd-->\⏎  \⏎  x<!--/k3x9-->`). Where the
+paragraph, or the item next to it, holds another person's pending change, which the replacement
+would take into its old text, the editor asks first whether to accept that change and make the
+break; beside another person's comment, whether to make the break with Track Changes off. Return
+right after such a run of breaks takes them all, as it takes one: no backslash is left at the
+paragraph's end.
+
 ```markdown
 The first half.<!--split s3vb-->
 
@@ -3363,9 +3376,10 @@ insertion: `<!--sub k3x9 old words-->new <!--split w8nn-->⏎⏎nice words<!--/k
 writes gives the old text back, up to the line breaks around it and the blank line its closer's own
 line leaves, the substitution and its ledger entry go, and the bytes are as they were before it
 (text deleted back to it is the rule above). Otherwise, where it would be written as a mark of its
-own, it is written as the one substitution of the old text by the text it now reads, as the first
-edit was, with a new id; only where that write would read otherwise is the mark of its own kept. An
-edit that is refused stays refused.
+own, or as a wider replacement that takes yours into its old text, it is written as the one
+substitution of the old text by the text it now reads, as the first edit was, with a new id; only
+where that write would read otherwise is the first write kept. An edit that is refused stays
+refused.
 Another person's substitution is not yours: an edit in its new text is a change of yours inside
 it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
@@ -4677,6 +4691,19 @@ break; and an insertion's, whose line break in front is inserted text. The write
 wrote before. An edit that writes a replacement inside the new text of one whose closer takes its
 line break is written too; every order reads alike, and only the line breaks at the file's end can
 differ by order (#2318 is the writer's change that will place the inner closer).
+
+A unit that ends in a fenced block, in a tight item with a sibling item right after it, has no
+line of its own for its closer: a line there would loosen the list, and no blank line is there to
+take. Its replacement widens to the list (#2311), and another person's change in a later item of
+the list is in its old text. A closer after the next item's first word would keep that change out,
+and the first write would be sound, but the next item would then hold the replacement's closer and
+not its opener: deleting that item's first word, or moving, indenting or numbering the item,
+could then only fold the replacement into the later change's old text, or ask, where with the
+whole list replaced each of those edits is written inside its new text. The whole-list write
+stays until a first-word deletion in front of another person's closer has a sound form that
+starts no line with a marker, and the list commands can leave a replacement that straddles their
+item out. (Nor is every next item's first word a place: after a marker and five columns or more,
+it is indented code, and a closer after it would be code text to every reader.)
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the

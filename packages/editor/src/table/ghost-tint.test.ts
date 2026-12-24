@@ -31,7 +31,8 @@ describe('where two tinted cells meet (#2193)', () => {
     expect(rule('.rl-tc.rl-ins-col')?.['background']).toContain(
       `calc(100% - ${textPx(8)}) 100% no-repeat`,
     );
-    expect(rule('.rl-tc.rl-ins-col:not(:nth-child(1 of .rl-tc))')).toEqual({
+    // Not on a selected cell, whose gap the selection fills (#2453).
+    expect(rule('.rl-tc.rl-ins-col:not(:nth-child(1 of .rl-tc)):not(:has(.rl-sel))')).toEqual({
       boxShadow: `calc(-1 * ${textPx(8)}) 0 0 var(--rl-color-tint)`,
     });
   });
