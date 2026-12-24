@@ -7,7 +7,8 @@ import { applyChanges } from './changes.ts';
 import { excerptOf } from './excerpt.ts';
 import { trackedFormat, untrackedFormat, withoutQuoteExcerpts } from './formatting.ts';
 import { parse } from './parse.ts';
-import { ada, context } from './test-helpers.ts';
+import { ada, context, problemsOf } from './test-helpers.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import type { FormatOp } from './formatting.ts';
 
 const F = 'bcdfghjkmnpqrstvwxz';
@@ -205,6 +206,79 @@ describe('a quote level in a long file, its excerpt ending a block after the quo
             const after = run();
             expect(after, label).toContain(`After text here.${crlf ? '\r\n\r\n' : '\n\n'}Filler`);
             expect(after, label).toBe(withoutQuoteExcerpts(run));
+          },
+          120_000,
+        );
+      }
+    }
+  }
+});
+
+// Another person's marks far from the key keep their entries, in a short file and through the
+// excerpt in a long one (#2598's rule: the shared oracle doesn't read the ledger's problems yet).
+// Bo's insertion in the quote is parted around (Tab) or asked about; his marks a block before and a
+// block after the quote, and in the long file fifty blocks away, keep their entries as they were.
+describe("a quote level beside Bo's insertion, his marks far from it keeping their entries", () => {
+  const filler = (n: number, mark: string | null) =>
+    Array.from(
+      { length: n },
+      (_, k) =>
+        `Filler paragraph ${k}${mark && k === n >> 1 ? ` <!--ins ${mark}-->far<!--/${mark}-->` : ''} with plain words.`,
+    ).join('\n\n');
+  const quote =
+    '> Cotton wicks\n> burn <!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.';
+  const entries = (ids: string[]) =>
+    ids.map((id) => `  ${id}: {by: bo, at: 2026-10-13T22:40Z}\n`).join('');
+  const make = (n: number) =>
+    `${filler(n, 'bf27')}\n\nBefore <!--ins bh27-->near<!--/bh27--> it.\n\n${quote}\n\nAfter <!--del bj27 old-->it.\n\n${filler(n, 'bg27')}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo}\nmarks:\n${entries(['bf27', 'bg27', 'bh27', 'bj27', 'm2bd'])}-->\n`;
+  const KEYS: [string, FormatOp][] = [OPS[0]!, OPS[1]!];
+  for (const [size, n] of [
+    ['a short file', 2],
+    ['a long file', 400],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      for (const [name, op] of KEYS) {
+        const label = `${name} in ${size}${crlf ? ', CRLF' : ''}`;
+        it(
+          label,
+          () => {
+            const lf = make(n);
+            const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+            const at = text.indexOf('Cotton') + 1;
+            if (n > 2) {
+              expect(
+                excerptOf(lf, parse(lf), [{ from: at, to: at, insert: '' }], { blocks: 3 }),
+                label,
+              ).toBeDefined();
+            }
+            let after: string;
+            try {
+              after = applyChanges(
+                text,
+                trackedFormat(text, { from: at, to: at }, op, context(ada, IDS)).changes,
+              );
+            } catch (error) {
+              // Asked: nothing written, nothing lost.
+              expect(name, `${label}: ${String(error)}`).toBe('Shift-Tab');
+              return;
+            }
+            const read = parse(after.replaceAll('\r\n', '\n'));
+            const had = new Set(problemsOf(parse(lf)));
+            expect(
+              problemsOf(read).filter((found) => !had.has(found)),
+              label,
+            ).toEqual([]);
+            for (const id of ['bf27', 'bg27', 'bh27', 'bj27', 'm2bd']) {
+              expect(read.ledger.marks[id], `${label}: ${id}`).toEqual(parse(lf).ledger.marks[id]);
+            }
+            expect(after.includes('<!--ins bf27-->far<!--/bf27-->'), label).toBe(true);
+            expect(after.includes('<!--ins bg27-->far<!--/bg27-->'), label).toBe(true);
+            // Parted: Bo's insertion stands live, in no payload.
+            expect(
+              payloadMarksOf(read).map((found) => found.mark.id),
+              label,
+            ).not.toContain('m2bd');
+            expect(read.marks.find((mark) => mark.id === 'm2bd')?.kind, label).toBe('ins');
           },
           120_000,
         );
