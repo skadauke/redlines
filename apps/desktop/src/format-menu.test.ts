@@ -6,6 +6,7 @@
 import { baseTitle, createEditor, type Author, type Editor } from '@redlines/editor';
 import { createFormatting } from '@redlines/formatting';
 import { createReview } from '@redlines/review';
+import { MENU_ORDER } from '@redlines/toolbar';
 import { afterEach, expect, it } from 'vitest';
 import {
   acceleratorFor,
@@ -39,7 +40,8 @@ function mount(doc: string): App {
   const removePlugins = activatePlugins(editor, {}, DESKTOP_PLUGINS, { author });
   const app = {
     editor,
-    model: appMenuModel({} as MenuCommands, editor.commands),
+    // In the palette's order, as main.ts builds it (#2358).
+    model: appMenuModel({} as MenuCommands, editor.commands, { order: MENU_ORDER }),
     stop: () => {
       removePlugins();
       review.destroy();
@@ -96,22 +98,18 @@ it('puts Insert, Format and Paragraph between Edit and View', () => {
   ]);
 });
 
-it('lists the Format rows with their keys, set apart by group, Highlight last', () => {
+it('lists the Format rows with their keys, set apart by group, in the palette’s order', () => {
   const { model } = mount('Some text.\n');
   const rows = rowsOf(model, 'Format');
   expect(rows.map((row) => (isAction(row) ? [row.text, row.accelerator] : label(row)))).toEqual([
     ['Bold', 'CmdOrCtrl+B'],
     ['Italic', 'CmdOrCtrl+I'],
-    ['Code', 'Ctrl+`'],
     ['Strikethrough', 'Ctrl+Shift+`'],
+    ['Code', 'Ctrl+`'],
     ['Subscript', 'CmdOrCtrl+Alt+,'],
     ['Superscript', 'CmdOrCtrl+Alt+.'],
     'Separator',
-    ['Link…', 'CmdOrCtrl+K'],
-    'Separator',
     ['Clear Formatting', 'CmdOrCtrl+\\'],
-    'Separator',
-    ['Highlight', 'CmdOrCtrl+Shift+H'],
   ]);
 });
 
@@ -126,11 +124,11 @@ it('lists the Paragraph rows with their keys, set apart by group', () => {
     ['Heading 4', 'CmdOrCtrl+4'],
     ['Heading 5', 'CmdOrCtrl+5'],
     ['Heading 6', 'CmdOrCtrl+6'],
-    'Separator',
     ['Quote', 'CmdOrCtrl+Alt+Q'],
+    'Separator',
     ['Bulleted List', 'CmdOrCtrl+Alt+U'],
     ['Numbered List', 'CmdOrCtrl+Alt+O'],
-    ['Task List', 'CmdOrCtrl+Alt+X'],
+    ['Checklist', 'CmdOrCtrl+Alt+X'],
     ['Check Item', 'CmdOrCtrl+Shift+U'],
     'Separator',
     ['Indent', 'CmdOrCtrl+]'],
@@ -143,23 +141,27 @@ it('lists the Insert rows, and Insert Table again at the top of the Table menu',
   const read = (title: string) =>
     rowsOf(model, title).map((row) => (isAction(row) ? [row.text, row.accelerator] : label(row)));
   expect(read('Insert').map((row) => row?.[0] ?? row)).toEqual([
-    'Code Block',
+    'Link…',
     'Table',
+    'Code Block',
+    'Callout',
     'Collapsible Section',
-    'Alert',
     'Horizontal Rule',
   ]);
   expect(read('Table')[0]).toEqual(['Insert Table', undefined]);
 });
 
-it('has Add Comment and Ask… in the Review menu, not in Format', () => {
+it('has Add Comment, Highlight, Accept Change and Reject Change in the Review menu, not in Format', () => {
   const { model } = mount('Some text.\n');
   const names = (title: string) =>
     rowsOf(model, title)
       .filter(isAction)
       .map((row) => row.text);
-  expect(names('Review')).toEqual(expect.arrayContaining(['Add Comment']));
+  expect(names('Review')).toEqual(
+    expect.arrayContaining(['Add Comment', 'Highlight', 'Accept Change', 'Reject Change']),
+  );
   expect(names('Format')).not.toContain('Add Comment');
+  expect(names('Format')).not.toContain('Highlight');
 });
 
 it('disables Check Item outside a task item, and enables it inside one', () => {
@@ -224,7 +226,7 @@ it('shows Highlight as Remove Highlight, with a check, where the caret is in a h
   const doc =
     'Some <!--hl h4kz-->marked<!--/h4kz--> text.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  h4kz: {by: ada, at: 2026-10-31T09:41Z}\n-->\n';
   const { editor, model } = mount(doc);
-  const row = rowsOf(model, 'Format')
+  const row = rowsOf(model, 'Review')
     .filter(isAction)
     .find((candidate) => candidate.text === 'Highlight');
   const state = () => ({ ...STATE, ...editor.getUiState() }) satisfies MenuState;
