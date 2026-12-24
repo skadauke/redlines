@@ -171,6 +171,7 @@ import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
 import { readHtmlPlain } from './micromark-read.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -7305,8 +7306,9 @@ function hiddenRead(
     if (/\S/.test(text.slice(start, next)) && !/^[ \t]/.test(text.slice(start, next))) break;
     to = next;
   }
-  const ids = parse(text)
-    .marks.filter(
+  const parsed = parse(text);
+  const ids = parsed.marks
+    .filter(
       (mark) =>
         mark.entry.by !== author &&
         mark.segments.some((segment) => segment.open.from >= from && segment.open.from < to),
@@ -7332,9 +7334,31 @@ function hiddenRead(
   // (anything else of the file: read whole, as before)
   // (their mark held in the replacement's old text, which reads as its newest view, is no less
   // hidden: the text it stands for is code once the replacement is accepted, review of #2484)
-  const holds = (file: string, written: readonly TextChange[]) =>
-    payloadMarksOf(parse(applyChanges(file, written))).some(({ mark }) => ids.includes(mark.id)) ||
-    readsOtherMicromark(file, written, true);
+  // (held: only their marks in the lines under the edits' own, which become code; a mark of theirs
+  // on the edit's line, held by a replacement that reads alike in every order, is #2325's form)
+  const below = lineEnd(text, most);
+  const under = new Set(
+    parsed.marks
+      .filter(
+        (mark) =>
+          ids.includes(mark.id) &&
+          mark.segments.some((segment) => segment.open.from > below && segment.open.from < to),
+      )
+      .map((mark) => mark.id),
+  );
+  // (and held only where the newest text has code it hadn't: a held mark in a list's replacement
+  // that stays a list is #2325's form, loose-item-opener's nested rows)
+  const coded = (file: string) => indentedCodeBlocks(newestView(file).text).length;
+  const holds = (file: string, written: readonly TextChange[]) => {
+    const after = applyChanges(file, written);
+    if (
+      payloadMarksOf(parse(after)).some(({ mark }) => under.has(mark.id)) &&
+      coded(after) > coded(file)
+    ) {
+      return true;
+    }
+    return readsOtherMicromark(file, written, true);
+  };
   if (end > body) return holds(text, changes) ? ids : undefined;
   const eol = eolOf(text);
   const gap = ledger === -1 ? '' : `${eol}${eol}`;
