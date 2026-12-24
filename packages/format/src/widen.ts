@@ -260,6 +260,9 @@ function theirsTakenIn(changes: boolean): void {
   theirsTakenInWhy = changes ? THEIRS_TAKEN_IN : TAKES_IN;
 }
 
+/** The quote marks at a line's start. */
+const QUOTE_MARKS = /^(?:[ \t]{0,3}>[ \t]?)*/;
+
 /** The lines a write of the units before #2445 must stay in (`widen`): the ladder ends past them. */
 let linesOnly: Range | undefined;
 
@@ -279,12 +282,19 @@ function lazyLineEdited(text: string, edits: readonly TextChange[]): 'item' | 'r
   if (lazyStartIn(from, to)) return 'read';
   // Or a line that looks like one, which the edit makes a lazy line: read in its paragraph, from
   // the blank line above it to the one under it, in the newest view after the edit.
-  if (!looksLikeAStart(view.text.slice(view.text.lastIndexOf('\n', lo - 1) + 1))) return false;
+  const line = view.text.slice(view.text.lastIndexOf('\n', lo - 1) + 1);
+  // (An empty quote line is no start of a block: the edit that makes it a lazy line is written as
+  // before, #2429.)
+  if (!looksLikeAStart(line) || /^[ \t>]*\r?(?:\n|$)/.test(line)) return false;
   // (A move's edits come in the order it makes them, not the text's.)
   const after = applyChanges(
     view.text,
     edits.toSorted((a, b) => a.from - b.from || a.to - b.to),
   );
+  // The quote marks the line keeps are its containers', and what follows them is what may look
+  // like a start: text typed after a quote's `>` makes no line lazy (`> beta` to `> xbeta`).
+  const kept = QUOTE_MARKS.exec(after.slice(after.lastIndexOf('\n', lo - 1) + 1))![0];
+  if (!looksLikeAStart(line.startsWith(kept) ? line.slice(kept.length) : line)) return false;
   const end = hi + after.length - view.text.length;
   let start = after.lastIndexOf('\n', lo - 1) + 1;
   for (let lines = 0; start > 0 && lines < 200; lines++) {
