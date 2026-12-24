@@ -15,7 +15,8 @@ import { payloadMarksOf } from './payload-marks.ts';
 import { tierOfCode } from './refusals.ts';
 import { ada, context } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
-import type { MarkdownDialect, TextChange } from './types.ts';
+import type { MarkdownDialect } from './dialect.ts';
+import type { TextChange } from './types.ts';
 
 /** Ada's ids: as many as the widest write draws. */
 const IDS = [

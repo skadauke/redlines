@@ -150,7 +150,8 @@ import {
   NOT_CODE,
   theirChange,
 } from './code-edit.ts';
-import { recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { keepsTheirsOut, recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { holdsTheirs as foldsTheirs, partedAround, replacedStretch } from './around-theirs.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -6529,7 +6530,7 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
-    return besideGrid(
+    const done = besideGrid(
       text,
       ctx,
       leadWrittenAsNothing(text, edits, ctx, written) ??
@@ -6539,7 +6540,46 @@ export function trackedEdits(
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
+    return theirsLeftWhole(text, edits, ctx, done, () => recorded.replay(true));
   });
+}
+
+/**
+ * `written`, where it puts no pending mark of another person into an old text; else the same edits
+ * written around their marks (`partedAround`, #2531), which accepting the author's replacements
+ * leaves pending and theirs; else the question whether to make the edit without tracking (widen
+ * tier), which keeps every mark. A comment or highlight of theirs that the new text holds too may
+ * stay in an old text (#808).
+ */
+function theirsLeftWhole(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  written: TrackedEdits,
+  replay: () => EditContext,
+): TrackedEdits {
+  if (!theirsWholeOn || !foldsTheirs(text, written.changes, ctx.author.handle)) return written;
+  const unit = replacedStretch(text, written.changes);
+  if (!unit) return written;
+  const wanted = newestView(applyChanges(text, written.changes)).text;
+  const parted = partedAround(text, unit, edits, wanted, replay(), fineEdits, keepsTheirsOut);
+  if (parted) return parted;
+  throw new EditError(TAKES_IN, 'no-legal-placement');
+}
+
+/** Whether a write that puts another person's mark into an old text is parted or asked (#2531);
+ * off only in a test that compares with the writes before it. */
+let theirsWholeOn = true;
+
+/** `run` as writes were before #2531: for the differential that holds it. */
+export function withTheirsInOldText<T>(run: () => T): T {
+  const was = theirsWholeOn;
+  theirsWholeOn = false;
+  try {
+    return run();
+  } finally {
+    theirsWholeOn = was;
+  }
 }
 
 /**
