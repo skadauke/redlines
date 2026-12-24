@@ -1,15 +1,18 @@
 // The ranges the editor draws: those in view, and the main selection's lines, which CodeMirror keeps
 // drawn when they are scrolled out of view (#2512).
 
-import { EditorSelection, EditorState } from '@codemirror/state';
+import { EditorSelection, EditorState, type SelectionRange } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 import { drawnRanges } from './drawn-ranges.ts';
 
 const DOC = ['# One {#sec-one}', '', 'Two.', '', 'Three.', '', 'Four.'].join('\n');
 const at = (text: string) => DOC.indexOf(text);
 
-function viewOf(selection: EditorSelection, visible: { from: number; to: number }[]) {
-  return { state: EditorState.create({ doc: DOC, selection }), visibleRanges: visible };
+function viewOf(range: SelectionRange, visible: { from: number; to: number }[]) {
+  return {
+    state: EditorState.create({ doc: DOC, selection: EditorSelection.create([range]) }),
+    visibleRanges: visible,
+  };
 }
 
 describe('drawnRanges', () => {
