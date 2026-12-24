@@ -180,7 +180,7 @@ import {
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
-import { readHtmlPlain } from './micromark-read.ts';
+import { readHtmlExactly, readHtmlPlain } from './micromark-read.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
@@ -2335,7 +2335,7 @@ function prefixChecked(
   }
 }
 
-/** Whether `written`'s newest view is Track Changes off's for `edits` (one edit; else true). */
+/** Whether `written`'s newest view reads as Track Changes off's for `edits` (one edit; else true). */
 function readsAsOff(text: string, edits: readonly TextChange[], written: TrackedEdits): boolean {
   if (edits.length !== 1) return true;
   let off: TextChange[];
@@ -2345,8 +2345,9 @@ function readsAsOff(text: string, edits: readonly TextChange[], written: Tracked
     if (error instanceof EditError) return true;
     throw error;
   }
+  // As Markdown reads them: blank lines and the line breaks of the file don't count.
   const view = (changes: readonly TextChange[]) =>
-    newestView(applyChanges(text, changes)).text.replace(/\s+$/, '');
+    readHtmlExactly(newestView(applyChanges(text, changes)).text);
   return view(written.changes) === view(off);
 }
 
