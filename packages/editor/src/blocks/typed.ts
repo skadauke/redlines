@@ -409,8 +409,8 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   // In front of the marks, or in front of an item's marker (`> ‸- item`). On a blank line between
   // two lines of the quote's text, which the caret steps over whole so that a click lands at either
   // end of it, past the marks too: typed there the letter would join the text around it. A blank
-  // line under another, or under a hard break, is where Return or Shift-Return opens an empty
-  // line, and is left as typed.
+  // line under another, under a hard break, or under a pending line break that Return wrote
+  // (#111), is where Return or Shift-Return opens an empty line, and is left as typed.
   const quoteText = (n: number) =>
     n >= 1 &&
     n <= start.doc.lines &&
@@ -418,7 +418,7 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   const between =
     blankLine &&
     quoteText(line.number - 1) &&
-    !/\\$/.test(start.doc.line(line.number - 1).text) &&
+    !/(?:\\|<!--split [a-z0-9]+-->)$/.test(start.doc.line(line.number - 1).text) &&
     quoteText(line.number + 1);
   if (main.head >= (blankLine ? (between ? line.to + 1 : line.from + marks.length) : text)) {
     return tr;
