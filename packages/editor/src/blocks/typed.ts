@@ -486,6 +486,13 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   if (main.head >= (blankLine ? (between ? line.to + 1 : line.from + marks.length) : text)) {
     return tr;
   }
+  // Past an item's marker and the space after it, the caret is in the item's text: a space that
+  // Return carried down to the start of a new item stands after it, and the letter goes where the
+  // caret is, in front of that space (#2534, as #2331 outside a quote).
+  if (item) {
+    const marker = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]?/.exec(line.text.slice(marks.length))![0];
+    if (main.head >= line.from + marks.length + marker.length) return tr;
+  }
   // A quote's line, and no code's: its `>` marks are syntax, not text.
   const tree = treeThrough(start, line.to);
   let quoted = false;
