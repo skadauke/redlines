@@ -226,6 +226,8 @@ function indentedAfter(text: string, end: number, opened: FenceLead): number {
   const item = opened.item ?? 0;
   let at = end;
   let open = within;
+  // Once a line of indented code outside the fence's quote is read, that quote has ended.
+  let left = false;
   // Past lines of quote markers alone, which are empty quotes and leave no paragraph open (and
   // close the items whose content starts right of them).
   let next = end;
@@ -244,7 +246,7 @@ function indentedAfter(text: string, end: number, opened: FenceLead): number {
     // item that holds the fence's has none.
     const quoted = afterQuotes(line);
     if (quoted.depth > 0 && quoted.rest.trim() !== '') {
-      const own = quoted.depth === opened.depth && lead >= item && lead < item + 4;
+      const own = !left && quoted.depth === opened.depth && lead >= item && lead < item + 4;
       const holder = open.filter((column) => column <= lead).at(-1);
       // (Left of every item, a quote that starts anew at the top level.)
       const top = holder === undefined && lead < 4;
@@ -257,6 +259,7 @@ function indentedAfter(text: string, end: number, opened: FenceLead): number {
     // The container the line stands in: the innermost item whose content starts at or left of it.
     const container = open.filter((column) => column <= lead).at(-1);
     if (container === undefined || lead < container + 4) return at;
+    left = true;
     at = next;
   }
   return at;
