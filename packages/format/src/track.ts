@@ -28,6 +28,7 @@
 // What cannot be put anywhere is refused with the code `no-legal-placement`; a change that would put
 // its markers inside code or an HTML comment, where nothing would read them, with `inside-code`.
 
+import { keptOut } from './kept-out.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import { offFenceColumn, withoutFenceStarts } from './div-ends.ts';
 import { isAlignPayload } from './format-ops.ts';
@@ -157,6 +158,7 @@ import {
   breakAfterIndent,
   breakAfterLineIndent,
   delimiterBesideBreak,
+  forgetWidenings,
   heardAsTables,
   indentAfterQuote,
   ordersDifferNear,
@@ -167,6 +169,7 @@ import {
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
+  widenedSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -6464,18 +6467,19 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const writeWith = (made: EditContext) =>
-    edits.some((edit) => offFenceColumn(text, edit))
-      ? withoutFenceStarts(() => editsWidening(text, edits, made, true))
-      : editsWidening(text, edits, made, true);
+  const writeOf = (on: string, asked: readonly TextChange[], made: EditContext) =>
+    asked.some((edit) => offFenceColumn(on, edit))
+      ? withoutFenceStarts(() => editsWidening(on, asked, made, true))
+      : editsWidening(on, asked, made, true);
+  // The ids the write draws, for the same insertion at another place to draw again (#2448).
+  const recorded = recordIds(ctx);
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
-      const recorded = recordIds(ctx);
       written = frontChecked(
         text,
-        () => writeWith(recorded.ctx),
-        () => writeWith(recorded.replay()),
+        () => writeOf(text, edits, recorded.ctx),
+        () => writeOf(text, edits, recorded.replay()),
       );
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
@@ -6486,7 +6490,9 @@ export function trackedEdits(
     return besideGrid(
       text,
       ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      leadWrittenAsNothing(text, edits, ctx, written) ??
+        keptOut(text, edits, ctx, written, writeOf, () => recorded.replay()) ??
+        written,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
@@ -7299,6 +7305,8 @@ function editsWideningIn(
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
           // can't be.
           let whole: ReturnType<typeof widenedAtOnce>;
+          // What these tries widen is told only of the one taken (#2460).
+          const heard = widenedSoFar();
           try {
             // A deletion out of a moved copy past its end is no fine write at all, as for a
             // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
@@ -7352,6 +7360,8 @@ function editsWideningIn(
             }
             return whole;
           }
+          // The fine write stays: no replacement was written, and the notice says none was.
+          forgetWidenings(heard);
           // The escaped pipe is never written wrong: the base refused it.
           if (escapedOther) throw new ReadsOtherwise();
           // The whole text of an item's first block, beside another person's change of the block
