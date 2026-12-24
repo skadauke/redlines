@@ -82,6 +82,7 @@ import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
+import { codeIndented, leadColumns } from './indented-code.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
@@ -1183,7 +1184,8 @@ function indentedCode(line: string, prefix: string): boolean {
   const rest = line.startsWith(prefix)
     ? line.slice(prefix.length)
     : line.slice(/^(?:[ \t]*>[ \t]?)*/.exec(line)?.[0].length ?? 0);
-  return /^(?: {4}| {0,3}\t)/.test(rest);
+  const at = line.length - rest.length;
+  return codeIndented(line.slice(0, at), rest);
 }
 
 /** The first line with text after the line of `typed` that ends at `end`: a line of the typed
@@ -1247,6 +1249,7 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
   const { tokens } = read;
   if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
   if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
+  if (where) breaksAsFileReads(tokens);
   return tokens;
 }
 
@@ -1275,6 +1278,9 @@ function itemTypedAlone(where: TypedAt | undefined): boolean {
     )
   );
 }
+
+/** A line's text after one to three spaces, with no tab: a paragraph's, never code nor a marker's. */
+const LEADING_SPACES = /^ {1,3}(?![ \t>]|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))\S/;
 
 /** A list or quote marker that starts a line after less than four columns, with no tab before it. */
 const TYPED_MARKER = /^ {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/;
@@ -1346,6 +1352,11 @@ function readTokens(
     ) {
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
+    } else if (at === 0 && lineStarts && LEADING_SPACES.test(typed.slice(0, start))) {
+      // A first line indented by one to three spaces is a paragraph's, and the file reads its line
+      // with them (`linePrefixAt`): so does its break, which takes them on the next line (#2415).
+      const line = linePrefix + typed.slice(0, start);
+      prefix = linePrefixAt(line, line.length);
     }
     const length = breakLength(prefix, typed.slice(start), true, itemIndent);
     // Whether the line after the break opens a div once the break takes the item's indentation (a
@@ -1406,13 +1417,46 @@ function wholeDivInItem(tokens: Token[], linePrefix: string, where: TypedAt): bo
   return true;
 }
 
+/**
+ * A break after a typed line led by white space that is no code (a later line of a paragraph,
+ * lazily in a quote): the file reads the break with that line's whole prefix, its white space too
+ * (`breakEnd`), and so takes as much of the next line's indentation. The tokens give the break
+ * that much, so that the writer and the reader agree on its length (a third line of four spaces
+ * in a quote with no space after `>`, the review of #2444).
+ */
+function breaksAsFileReads(tokens: Token[]): void {
+  for (let i = 2; i + 1 < tokens.length; i++) {
+    const brk = tokens[i];
+    const line = tokens[i - 1];
+    const next = tokens[i + 1];
+    const before = tokens[i - 2];
+    if (!brk || !('brk' in brk) || !line || !('text' in line) || line.fence) continue;
+    if (!next || !('text' in next) || next.fence || !before || !('brk' in before)) continue;
+    const taken = before.brk.slice(before.brk.lastIndexOf('\n') + 1);
+    // (The pass over the break before may have moved this line's lead into that break.)
+    if (!/^[ \t]/.test(line.text) && !/[ \t]$/.test(taken)) continue;
+    const whole = taken + line.text;
+    const prefix = linePrefixAt(whole, whole.length);
+    const length = breakLength(prefix, brk.brk + next.text, true);
+    if (length <= brk.brk.length) continue;
+    const more = next.text.slice(0, length - brk.brk.length);
+    if (!/^[ \t]+$/.test(more)) continue;
+    tokens[i] = { brk: brk.brk + more, prefix };
+    tokens[i + 1] = { ...next, text: next.text.slice(more.length) };
+  }
+}
+
 /** Whether a line break holds a blank line. */
 const BLANK_IN_BREAK = /\n[ \t>]*\r?\n/;
 
-/** Whether a token is a line of indented code: text indented four spaces past where the text of
- * its container starts, after the prefix the break before it takes. */
-const isCodeLine = (token: Token | undefined): boolean =>
-  token !== undefined && 'text' in token && token.fence !== true && /^ {4}/.test(token.text);
+/** Whether a token is a line of indented code: text indented four columns past where the text of
+ * its container starts, after `container`, the prefix the break before it takes (a tab to the next
+ * stop of four from the line's start, as the reader counts it, #2444). */
+const isCodeLine = (token: Token | undefined, container: string): boolean =>
+  token !== undefined &&
+  'text' in token &&
+  token.fence !== true &&
+  codeIndented(container, token.text);
 
 /**
  * When the typed text ends with an indented code block, as CommonMark reads it there, or a blank
@@ -1426,8 +1470,36 @@ const isCodeLine = (token: Token | undefined): boolean =>
  * other code is refused (`inside-code`).
  */
 function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, eol: string): void {
+  /** The prefix the line of token `i` has: what the break before it takes, else the line's. */
+  const containerOf = (i: number): string => {
+    const brk = tokens[i - 1];
+    return brk && 'brk' in brk ? brk.brk.slice(brk.brk.lastIndexOf('\n') + 1) : linePrefix;
+  };
+  // An item's text goes on at its indentation: a line the break takes less of, indented as far as
+  // the text of the item the typed text starts in, is the item's, whatever its prefix says, and is
+  // no code of the prefix's (a tab after a blank line in an item, the review of #2444).
+  const goesOn = continuationPrefix(linePrefix);
+  const inItem = (i: number): boolean => {
+    const taken = containerOf(i);
+    const token = tokens[i];
+    if (!token || !('text' in token) || taken.length >= goesOn.length) return false;
+    if (!goesOn.startsWith(taken) || !/^ *$/.test(goesOn.slice(taken.length))) return false;
+    return leadColumns(taken + token.text) >= goesOn.length;
+  };
+  // In a list item or a quote, a line with a tab within its first tab stop is left to the narrower
+  // write, as before #2415: the code block written whole there, with its closer on the line after
+  // it, reads otherwise in a quoted item (the review of #2444; spaces are written whole as before).
+  const tabInContainer = (i: number): boolean => {
+    const token = tokens[i];
+    // (A tab within the first tab stop only: four spaces in front of it are code by themselves,
+    // written whole as four spaces are, #2444's review, round 2.)
+    if (!token || !('text' in token) || !/^ {0,3}\t/.test(token.text)) return false;
+    return containerOf(i) !== '' || goesOn !== '';
+  };
+  const codeAt = (i: number): boolean =>
+    !inItem(i) && !tabInContainer(i) && isCodeLine(tokens[i], containerOf(i));
   for (let last = tokens.length - 1; last >= 0; last--) {
-    if (!isCodeLine(tokens[last])) continue;
+    if (!codeAt(last)) continue;
     // The first line of the block, and the container of its lines: what the break before its last
     // line takes of the line, or the prefix of the line the typed text starts on.
     let first = last;
@@ -1444,7 +1516,7 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
       container ??= brk.brk.slice(brk.brk.lastIndexOf('\n') + 1);
       // A blank line goes on with the code when a line of it comes before; a line of text that the
       // code would go on reads it as no code.
-      const code = isCodeLine(tokens[i - 1]);
+      const code = codeAt(i - 1);
       if (BLANK_IN_BREAK.test(brk.brk) && !code) break;
       if (!code) return;
       first = i - 1;
