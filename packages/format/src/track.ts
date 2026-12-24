@@ -6473,17 +6473,8 @@ export function trackedEdits(
     asked.some((edit) => offFenceColumn(on, edit))
       ? withoutFenceStarts(() => editsWidening(on, asked, made, true))
       : editsWidening(on, asked, made, true);
-  // A selection replaced by a line break after its line's indentation (#2436): first the write it
-  // had before it was read for that, where that write folds no one's mark, reads as its newest
-  // view in the whole file and alike in every order of decisions (the gate of #2450). It runs
-  // first, before any other write leaves its state, and the write after it draws its ids again.
-  const selection =
-    selectionBreaks &&
-    edits.some((edit) => edit.from !== edit.to) &&
-    breakAfterLineIndent(text, edits);
-  const tried = selection ? recordIds(ctx) : undefined;
   // The ids the write draws, for the same insertion at another place to draw again (#2448).
-  const recorded = recordIds(tried ? tried.replay() : ctx);
+  const recorded = recordIds(ctx);
   return withDialect(ctx.dialect, () => {
     // (what every write goes through last: a lead written as nothing, their marks kept out of a
     // replacement, a grid's cells)
@@ -6498,27 +6489,6 @@ export function trackedEdits(
         () =>
           edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
       );
-    const before =
-      tried &&
-      writtenAsBefore(() =>
-        finish(
-          frontChecked(
-            text,
-            () => writeOf(text, edits, tried.ctx),
-            () => writeOf(text, edits, tried.replay()),
-          ),
-          () => tried.replay(),
-        ),
-      );
-    if (
-      before &&
-      payloadMarksOf(parse(applyChanges(text, before.changes))).length === 0 &&
-      !readsOtherMicromark(text, before.changes, true) &&
-      readsAsNewestNear(applyChanges(text, before.changes), ...bodyRange(text, before.changes)) &&
-      !changesReadOtherwiseInOrders(text, edits, before.changes)
-    ) {
-      return before;
-    }
     let written: TrackedEdits;
     try {
       written = frontChecked(
@@ -6530,6 +6500,35 @@ export function trackedEdits(
       if (!(error instanceof EditError)) throw error;
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
       if (bare) return bare;
+      // A selection replaced by a line break after its line's indentation, asked about (#2436):
+      // the write it had before it was read for that, where that write folds no one's mark, reads
+      // as its newest view near it, line for line, and alike in every order of decisions (the gate
+      // of #2450).
+      const before =
+        selectionBreaks &&
+        takesInAsked.has(error) &&
+        edits.some((edit) => edit.from !== edit.to) &&
+        breakAfterLineIndent(text, edits)
+          ? writtenAsBefore(() =>
+              finish(
+                frontChecked(
+                  text,
+                  () => writeOf(text, edits, recorded.replay(true)),
+                  () => writeOf(text, edits, recorded.replay(true)),
+                ),
+                () => recorded.replay(true),
+              ),
+            )
+          : undefined;
+      if (
+        before &&
+        payloadMarksOf(parse(applyChanges(text, before.changes))).length === 0 &&
+        !readsOtherMicromark(text, before.changes) &&
+        readsAsNewestNear(applyChanges(text, before.changes), ...bodyRange(text, before.changes)) &&
+        !changesReadOtherwiseInOrders(text, edits, before.changes)
+      ) {
+        return before;
+      }
       throw error;
     }
     return finish(written, () => recorded.replay());
