@@ -124,6 +124,31 @@ describe('the menu bar and the command palette (#1192)', () => {
     expect(line(state(), 'Back')?.synonyms).toContain('File');
   });
 
+  it('names where Back and Forward go, as the menu does, and finds them by history (#2341)', () => {
+    const now = state({
+      canGoBack: true,
+      backTo: 'Build 25.md',
+      canGoForward: true,
+      forwardTo: 'Long document.md',
+    });
+    const titles = palette(now).map(({ title }) => title);
+    expect(titles).toContain('Back to “Build 25.md”');
+    expect(titles).toContain('Forward to “Long document.md”');
+    const found = (word: string) =>
+      palette(now)
+        .filter((entry) =>
+          [entry.title, ...(entry.synonyms ?? [])].join(' ').toLowerCase().includes(word),
+        )
+        .map(({ title }) => title);
+    for (const word of ['back', 'previous', 'history']) {
+      expect(found(word), word).toContain('Back to “Build 25.md”');
+    }
+    for (const word of ['forward', 'history']) {
+      expect(found(word), word).toContain('Forward to “Long document.md”');
+    }
+    expect(found('previous')).not.toContain('Forward to “Long document.md”');
+  });
+
   it('has Select More and Select All, as the Edit menu does (#2354)', () => {
     const selectMore = vi.fn();
     const selectAll = vi.fn();

@@ -165,6 +165,10 @@ export interface MenuState {
   canGoBack?: boolean;
   /** Whether Back left a file ahead, for File › Forward. */
   canGoForward?: boolean;
+  /** The name of the file Back opens, as its window's title shows it, for the row to say (#2341). */
+  backTo?: string | null;
+  /** The name of the file Forward opens. */
+  forwardTo?: string | null;
   /** The editor's `EditorUiState.activeCommands`. */
   activeCommands: readonly string[];
   /** The editor's `EditorUiState.enabledCommands`. */
@@ -234,6 +238,8 @@ export interface ActionRow {
    * no menu bar: the editor's keymap has the key, or the browser keeps it.
    */
   keyInMenuOnly?: true;
+  /** More words the command palette finds it by, besides its text and its menu's title. */
+  synonyms?: readonly string[];
 }
 
 export interface SubmenuRow {
@@ -439,17 +445,22 @@ export function appMenuModel(
         SEPARATOR,
         // Between the files this window has shown (#1865), with no button on screen. ⌃⌘← and ⌃⌘→:
         // ⌥⌘← and ⌥⌘→ are a table's Insert Column Left and Right, and ⌘[ and ⌘] Outdent and Indent.
+        // Each names the file it goes to (#2341), and is plain and gray with nowhere to go.
         {
           text: 'Back',
           accelerator: 'Ctrl+Cmd+ArrowLeft',
           action: () => commands.goBack(),
           enabled: (state) => state.canGoBack === true,
+          textFor: (state) => goesTo('Back', state.canGoBack ? state.backTo : null),
+          synonyms: ['previous file', 'history', 'go back'],
         },
         {
           text: 'Forward',
           accelerator: 'Ctrl+Cmd+ArrowRight',
           action: () => commands.goForward(),
           enabled: (state) => state.canGoForward === true,
+          textFor: (state) => goesTo('Forward', state.canGoForward ? state.forwardTo : null),
+          synonyms: ['next file', 'history', 'go forward'],
         },
         SEPARATOR,
         { text: 'Save', accelerator: 'CmdOrCtrl+S', action: () => commands.save() },
@@ -754,4 +765,20 @@ function withIds(menu: AppMenu): AppMenu {
       return row;
     });
   return { ...menu, rows: rows(menu.rows) };
+}
+
+/** The most characters of a file's name a Back or Forward row shows; a longer one loses its middle. */
+export const GOES_TO_MOST = 40;
+
+/** `Back to “Build 25.md”`, or the plain word when there is no file to name. */
+export function goesTo(word: string, name: string | null | undefined): string {
+  if (!name) return word;
+  // Cut by characters, not UTF-16 units, so that an emoji isn't split in two.
+  const chars = Array.from(name);
+  const half = Math.floor((GOES_TO_MOST - 1) / 2);
+  const shown =
+    chars.length <= GOES_TO_MOST
+      ? name
+      : `${chars.slice(0, GOES_TO_MOST - 1 - half).join('')}…${chars.slice(-half).join('')}`;
+  return `${word} to “${shown}”`;
 }
