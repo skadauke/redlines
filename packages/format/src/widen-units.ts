@@ -39,6 +39,10 @@ interface Line {
   contentFrom: number;
   to: number;
   text: string;
+  /** A lazy line of a paragraph in a list item, as the item's list read it with its whole
+   * indentation: in the item, with that indentation taken off, it still goes on the paragraph, and
+   * starts no block (`  1. a⏎      + b⏎    3. c`: `3. c` goes on `b`, #2445). */
+  lazy?: true;
 }
 
 const BULLET = /^( {0,3})([-*+]|\d{1,9}[.)])( +|$)/;
@@ -233,7 +237,7 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
             end = k;
           } else if (
             !blank(line) &&
-            !startsBlock(line.text) &&
+            (line.lazy || !startsBlock(line.text)) &&
             k === end + 1 &&
             !blank(lines[k - 1]!)
           ) {
@@ -268,7 +272,7 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
             lines[end + 1] &&
             !blank(lines[end + 1]!) &&
             !glueClose(lines[end + 1]!) &&
-            !startsBlock(lines[end + 1]!.text)
+            (lines[end + 1]!.lazy || !startsBlock(lines[end + 1]!.text))
           ) {
             end++;
           }
@@ -356,6 +360,8 @@ function readList(
     head.contentFrom + (first[1]?.length ?? 0),
   );
   const items: { first: number; last: number; width: number; marker: string }[] = [];
+  /** The lines that go on a paragraph of an item as lazy lines. */
+  const lazy = new Set<number>();
   let k = at;
   while (k < lines.length) {
     const line = lines[k]!;
@@ -391,11 +397,13 @@ function readList(
       // A lazy line goes on the paragraph above, unless it starts a block.
       // (Not after a line of the item's own indented code, which no paragraph goes on from.)
       if (
-        !startsBlock(next.text) &&
-        !blank(lines[j - 1]!) &&
-        !BULLET.test(next.text) &&
-        !inOwnCode(lines, j - 1, k, width)
+        next.lazy ||
+        (!startsBlock(next.text) &&
+          !blank(lines[j - 1]!) &&
+          !BULLET.test(next.text) &&
+          !inOwnCode(lines, j - 1, k, width))
       ) {
+        lazy.add(j);
         last = j;
         continue;
       }
@@ -428,7 +436,12 @@ function readList(
     for (let j = item.first; j <= item.last; j++) {
       const line = lines[j]!;
       const strip = j === item.first ? content : Math.min(indentOf(line.text), item.width);
-      inner.push({ ...line, contentFrom: line.contentFrom + strip, text: line.text.slice(strip) });
+      inner.push({
+        ...line,
+        contentFrom: line.contentFrom + strip,
+        text: line.text.slice(strip),
+        ...(lazy.has(j) ? { lazy: true as const } : {}),
+      });
     }
     element.children = read(inner, element, false);
     for (let c = 1; c < element.children.length; c++) {
