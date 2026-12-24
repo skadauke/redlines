@@ -5414,7 +5414,7 @@ and, still written as before, which takes their change in too, text typed or pas
 and the same deletion in front of another person's comment or highlight closer.
 
 **A split at the end of a line of quote marks only, inside the insertion that brings its line**
-(#2526): a paragraph typed under an empty item in a quote, on its second blank line, is written as
+(#2526): a paragraph typed under an empty item in a quote, on either of two blank lines, is written as
 the author's insertion opened at the end of the blank line above and their split right after its
 opener (`> -`⏎`><!--ins d4nj--><!--split thgm-->`⏎`> x<!--/d4nj-->`⏎`>`⏎`> two`). The two are one
 suggestion, in one group, decided together, as the pair above is: alone, the split would leave the
