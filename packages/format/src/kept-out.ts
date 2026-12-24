@@ -207,7 +207,11 @@ function keptOutIn(
     const placed = slides(text, edit.from, edit.insert).sort(
       (x, y) => Math.abs(y.from - edit.from) - Math.abs(x.from - edit.from),
     );
-    for (const slid of placed) tries.push(() => write(text, [slid], again()));
+    // Not a hard break's line break (Shift-Return after a backslash): slid past the backslash, it
+    // leaves a split whose next key widens over the block after it, as no question asks (#2338).
+    if (!/\\\r?\n/.test(edit.insert)) {
+      for (const slid of placed) tries.push(() => write(text, [slid], again()));
+    }
     // An emphasis delimiter that no form may write next to a marker (format §3.1, rule 5) is
     // written as a letter would be, and put back: kept only where every order reads alike, below.
     const stand = standIn(edit.insert);
