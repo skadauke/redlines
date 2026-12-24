@@ -13,10 +13,8 @@ import { ada, bodyOf, context, file, problemsOf } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { newestView, originalView } from './views.ts';
 
-const THREAD = [
-  ...['  c1:', '    by: bo', '    at: 2026-10-13T22:30Z', '    text: A note.'],
-  ...['  c8d2:', '    by: bo', '    at: 2026-10-13T22:31Z', '    text: Another note.'],
-];
+/** Bo's note on his comment `c8d2`, where a row has it. */
+const THREAD = ['  c8d2:', '    by: bo', '    at: 2026-10-13T22:31Z', '    text: Another note.'];
 
 /** [row, the body with the caret ‸, what Return writes] */
 const ROWS: [string, string, string][] = [
@@ -27,8 +25,8 @@ const ROWS: [string, string, string][] = [
   ],
   [
     '(c) another deletion of theirs after it',
-    '- <!--del cq29 pw-->‸<!--del cq2a qq-->\n- next\n',
-    '- <!--del cq29 pw--><!--split zbb9-->\n- <!--del cq2a qq-->\n- next\n',
+    '- <!--del cq29 pw-->‸<!--del cq2f qq-->\n- next\n',
+    '- <!--del cq29 pw--><!--split zbb9-->\n- <!--del cq2f qq-->\n- next\n',
   ],
   [
     '(c) an empty insertion after it',
@@ -37,8 +35,8 @@ const ROWS: [string, string, string][] = [
   ],
   [
     '(c) a comment’s anchor after it',
-    '- <!--del cq29 pw-->‸<!--cmt c1--><!--/c1-->\n- next\n',
-    '- <!--del cq29 pw--><!--split zbb9-->\n- <!--cmt c1--><!--/c1-->\n- next\n',
+    '- <!--del cq29 pw-->‸<!--cmt c8d2--><!--/c8d2-->\n- next\n',
+    '- <!--del cq29 pw--><!--split zbb9-->\n- <!--cmt c8d2--><!--/c8d2-->\n- next\n',
   ],
   [
     '(e) the own-line form, the caret after the carrier',
@@ -166,11 +164,21 @@ const NOT_MOVED: [string, string, string][] = [
 function press(body: string, nl: string, next = '- '): { doc: string; after: string } {
   const text = body.replaceAll('\n', nl);
   const at = text.indexOf('‸');
+  const body = text.replace('‸', '');
+  const ids = [
+    ...new Set([...body.matchAll(/<!--(?:ins|del|sub|hl|cmt) (\w+)/g)].map((m) => m[1]!)),
+  ];
   const doc = file(
-    text.replace('‸', ''),
-    { cq29: 'bo', cq2a: 'bo', cq2b: 'bo', cq2c: 'bo', cq2d: 'bo' },
-    THREAD,
+    body,
+    Object.fromEntries(ids.filter((id) => !id.startsWith('c8')).map((id) => [id, 'bo'])),
+    ids.includes('c8d2') ? THREAD : [],
   );
+  // Every id of the row is a mark of Bo's, and the file has no problems: a row pins his marks.
+  const parsed = parse(doc);
+  expect([ids, problemsOf(parsed)]).toEqual([
+    ids.filter((id) => parsed.marks.some((m) => m.id === id)),
+    [],
+  ]);
   const { changes } = trackedEdits(
     doc,
     [{ from: at, to: at, insert: `${nl}${next}` }],
@@ -201,7 +209,7 @@ function expectSound(body: string, nl: string, next: string, written: string, sa
     if (mark.kind === 'cmt') continue;
     for (const decide of [accept, reject]) {
       const left = applyChanges(after, decide(after, mark.id));
-      for (const id of ['cq29', 'cq2b', 'cq2c', 'cq2d'])
+      for (const id of ['cq29', 'cq2b', 'cq2c', 'cq2d', 'cq2f', 'c8d2'])
         if (mark.id !== id && after.includes(` ${id}`)) {
           expect(parse(left).marks.some((m) => m.id === id)).toBe(true);
         }
