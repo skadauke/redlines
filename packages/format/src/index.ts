@@ -152,7 +152,8 @@ export { blockRunAt, moveBlockEdits, neighbourGap, trackedBlockMove } from './bl
 export type { BlockGap, BlockRun } from './block-move.ts';
 export { quoteLevelChange, quoteLevelOf } from './quote-level.ts';
 export { Untrackable, WIDEN_MOST_BLOCKS, drainWidenings, widen } from './widen.ts';
-export { gridCaret } from './grid-table.ts';
+export { GRID_LOADING, gridCaret, gridTablesLoading, useGridTables } from './grid-table.ts';
+export type { GridFitting } from './grid-table.ts';
 export type { UntrackableReason, Widened, WidenedUnit } from './widen.ts';
 export { unitsOf } from './widen-units.ts';
 export type { Unit, UnitKind } from './widen-units.ts';
