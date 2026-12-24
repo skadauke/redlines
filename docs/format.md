@@ -1960,7 +1960,8 @@ The importer ships in April.
   tight list the text is raw (`- <!--ins k3x9-->**bob**` keeps its asterisks, and plain text a line
   break, `<li>bob\n</li>`), and in a loose one it is no paragraph (`<li>bob</li>` where the newest
   view has `<li><p>bob</p></li>`). An edit in a list that holds such an opener (its range touches
-  the list's lines, or it makes the list loose or tight), where the list reads otherwise, its line
+  the list's lines, or it makes the list loose or tight; Return at the end of such an item's text
+  is one, #2504), where the list reads otherwise, its line
   breaks read as §12 reads them, gives each of these openers its line, in this form, with Track
   Changes on or off, where micromark then reads the list as its newest view. Only the list is read,
   and an opener with white space after it, or on a lazy line under a paragraph, stays. The opener
