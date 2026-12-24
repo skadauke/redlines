@@ -17,7 +17,7 @@ import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { TAKES_IN } from './takes-in.ts';
-import { ada, context } from './test-helpers.ts';
+import { ada, context, problemsOf } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { newestView } from './views.ts';
 
@@ -51,6 +51,20 @@ const IDS = [
 const bos = (file: string) =>
   [...file.matchAll(/<!--(?:ins|del|sub|hl|cmt) k3x9[^]*?<!--\/k3x9-->/g)].map((m) => m[0]);
 const bodyOf = (file: string) => file.slice(0, file.indexOf('\n<!-- redlines'));
+/** The marks that have no ledger entry (#2598: a write never drops another person's). */
+const missing = (file: string) =>
+  problemsOf(parse(file)).filter((problem) => problem.startsWith('missing-entry'));
+const FAR_TOP = 'top <!--ins f4r1-->far<!--/f4r1-->⏎⏎';
+const FAR_TAIL = '⏎tail <!--ins f4r2-->far<!--/f4r2-->⏎';
+/** The start with Bo's insertions in a block before and one after, far from the caret. */
+const far = (start: string) =>
+  FAR_TOP +
+  start
+    .replace('⏎<!-- redlines', `${FAR_TAIL}⏎<!-- redlines`)
+    .replace(
+      'marks:⏎',
+      'marks:⏎  f4r1: {by: bo, at: 2026-10-30T09:00Z}⏎  f4r2: {by: bo, at: 2026-10-30T09:00Z}⏎',
+    );
 const lines = (file: string) => newestView(file).text.replace(/\r/g, '').split('\n');
 
 // [the shape (list, the block after it, where the caret is, Bo's mark), the start (its ledger too)
@@ -180,41 +194,54 @@ const ROWS: [string, string, string, string][] = [
 ];
 
 describe('blocks put below a list that holds his change: the blank stretch replaced (#2435)', () => {
-  for (const [shape, start, paste, written] of ROWS) {
-    for (const eol of ['\n', '\r\n'] as const) {
-      it(`${shape}: ${JSON.stringify(paste)}${eol === '\n' ? '' : ' (CRLF)'}`, () => {
-        const marked = start.replaceAll('⏎', '\n').replace(/\n/g, eol);
-        const at = marked.indexOf('‸');
-        const text = marked.replace('‸', '');
-        const edit = { from: at, to: at, insert: paste.replace(/\n/g, eol) };
-        if (written === 'asked') {
-          let asked: unknown;
-          try {
-            trackedEdits(text, [edit], context(ada, IDS));
-          } catch (error) {
-            asked = error;
+  for (const [shape, plain, paste, written] of ROWS)
+    for (const away of plain.includes('marks:⏎') ? [false, true] : [false])
+      for (const eol of ['\n', '\r\n'] as const) {
+        const start = away ? far(plain) : plain;
+        const name = `${shape}${away ? ', his marks far as well' : ''}`;
+        it(`${name}: ${JSON.stringify(paste)}${eol === '\n' ? '' : ' (CRLF)'}`, () => {
+          const marked = start.replaceAll('⏎', '\n').replace(/\n/g, eol);
+          const at = marked.indexOf('‸');
+          const text = marked.replace('‸', '');
+          const edit = { from: at, to: at, insert: paste.replace(/\n/g, eol) };
+          if (written === 'asked') {
+            let asked: unknown;
+            try {
+              trackedEdits(text, [edit], context(ada, IDS));
+            } catch (error) {
+              asked = error;
+            }
+            expect(asked).toBeInstanceOf(EditError);
+            expect((asked as EditError).message).toBe(TAKES_IN);
+            return;
           }
-          expect(asked).toBeInstanceOf(EditError);
-          expect((asked as EditError).message).toBe(TAKES_IN);
-          return;
-        }
-        const done = trackedEdits(text, [edit], context(ada, IDS));
-        const file = applyChanges(text, done.changes);
-        expect(bodyOf(file).replace(/\r/g, '')).toBe(written.replaceAll('⏎', '\n'));
-        expect(bos(file), 'his marks as they were').toEqual(bos(text));
-        expectSound(shape, file);
-        // Each new mark decided alone leaves every line as its old or its new text.
-        const old = new Set(lines(text));
-        const now = new Set(lines(applyChanges(text, [edit])));
-        for (const id of done.markIds) {
-          if (!parse(file).marks.some((mark) => mark.id === id)) continue;
-          for (const decide of [acceptMarks, rejectMarks]) {
-            for (const line of lines(applyChanges(file, decide(file, [id])))) {
-              expect(old.has(line) || now.has(line), `${id}: ${JSON.stringify(line)}`).toBe(true);
+          const done = trackedEdits(text, [edit], context(ada, IDS));
+          const file = applyChanges(text, done.changes);
+          const body = bodyOf(file).replace(/\r/g, '');
+          const unfar = away
+            ? body
+                .replace(FAR_TOP.replaceAll('⏎', '\n'), '')
+                .replace(FAR_TAIL.replaceAll('⏎', '\n'), '')
+            : body;
+          expect(unfar).toBe(written.replaceAll('⏎', '\n'));
+          const had = new Set(missing(text));
+          expect(missing(file).filter((problem) => !had.has(problem))).toEqual([]);
+          if (away) {
+            for (const id of ['f4r1', 'f4r2']) expect(file).toContain(`  ${id}: {by: bo`);
+          }
+          expect(bos(file), 'his marks as they were').toEqual(bos(text));
+          expectSound(shape, file);
+          // Each new mark decided alone leaves every line as its old or its new text.
+          const old = new Set(lines(text));
+          const now = new Set(lines(applyChanges(text, [edit])));
+          for (const id of done.markIds) {
+            if (!parse(file).marks.some((mark) => mark.id === id)) continue;
+            for (const decide of [acceptMarks, rejectMarks]) {
+              for (const line of lines(applyChanges(file, decide(file, [id])))) {
+                expect(old.has(line) || now.has(line), `${id}: ${JSON.stringify(line)}`).toBe(true);
+              }
             }
           }
-        }
-      });
-    }
-  }
+        });
+      }
 });
