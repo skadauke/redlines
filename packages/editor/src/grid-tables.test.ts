@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 // The fitting of grid tables is loaded the first time a pandoc document opens, through the host's
 // `gridTables`, and never for a .md file or a host that passes none (#2237).
-import { useGridTables } from '@redlines/format';
+import { GRID_LOADING, gridTablesLoading, trackedEdits, useGridTables } from '@redlines/format';
 import type { GridFitting } from '@redlines/format';
 import { gridFitting } from '@redlines/format/grid-fit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorOptions } from './api.ts';
+import { GRID_WAIT_MS } from './grid-tables.ts';
 import { createEditor, type Editor } from './index.ts';
 
 const ada = { handle: 'ada', name: 'Ada' };
@@ -33,6 +34,42 @@ describe('the fitting of grid tables, loaded when a pandoc document opens (#2237
     for (const editor of editors.splice(0)) editor.destroy();
     document.body.replaceChildren();
     useGridTables(gridFitting);
+    gridTablesLoading(false);
+    vi.useRealTimers();
+  });
+
+  // A cell made wider than its column: only the fitting can write it.
+  const widen = () =>
+    trackedEdits(QMD, [{ from: 12, to: 12, insert: 'wider' }], {
+      author: ada,
+      time: '2026-12-24T09:00Z',
+      dialect: 'pandoc',
+    });
+
+  it('says an edit in a table is loading while the fitting loads, and writes it once it has come', async () => {
+    const { load, answer } = loader();
+    const editor = open({ gridTables: load, dialect: 'pandoc' });
+    expect(widen).toThrow(GRID_LOADING);
+    answer();
+    await editor.prepare('pandoc');
+    expect(widen).not.toThrow();
+  });
+
+  it('shows a pandoc file after a time where the load never answers, and says so on the console', async () => {
+    vi.useFakeTimers();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const load = vi.fn(() => new Promise<GridFitting>(() => {}));
+    const editor = open({ gridTables: load, dialect: 'pandoc' });
+    let shown = false;
+    void editor.prepare('pandoc').then(() => (shown = true));
+    await vi.advanceTimersByTimeAsync(GRID_WAIT_MS - 1);
+    expect(shown).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(shown).toBe(true);
+    expect(error).toHaveBeenCalled();
+    // Still loading: an edit in a table says so.
+    expect(widen).toThrow(GRID_LOADING);
+    error.mockRestore();
   });
 
   it('a .md file loads nothing; a .qmd file loads it once, for every editor of the page', async () => {

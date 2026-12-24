@@ -2187,6 +2187,22 @@ describe('Open…, with one document per window', () => {
     expect(host.openedWindows).toEqual([]);
   });
 
+  it('keeps what is typed while a .qmd waits for what it needs, and opens the file in a new window (#2237)', async () => {
+    const { host, editor, controller } = setup();
+    await controller.create();
+    let come: () => void = () => {};
+    Object.assign(editor, { prepare: () => new Promise<void>((done) => (come = done)) });
+    host.picked = { path: '/docs/talk.qmd', text: '# Talk\n' };
+    const opening = controller.openWithDialog();
+    await settle();
+    editor.type('Typed meanwhile.\n');
+    expect(controller.untouched).toBe(false);
+    come();
+    await opening;
+    expect(editor.getDoc()).toBe('Typed meanwhile.\n');
+    expect(host.openedWindows).toEqual(['/docs/talk.qmd']);
+  });
+
   it('says that Redlines opens Markdown and text files when the host refused what was picked', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { host, editor, controller, state } = setup();

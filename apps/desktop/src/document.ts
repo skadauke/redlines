@@ -366,8 +366,10 @@ export class DocumentController {
     // refuses before reading it; the same for a host that reads it anyway.
     if (!isDocument(file.path))
       return this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, file.path);
+    // What a .qmd or .Rmd file needs comes first (#2237); a key typed meanwhile makes the window
+    // no longer untouched, and the file opens in a new one.
+    await this.#prepare(file.path);
     if (this.untouched) {
-      await this.#prepare(file.path);
       this.#load(file.path, file.text);
       return;
     }

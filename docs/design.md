@@ -1649,10 +1649,14 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   text is fitted to the grid, the column made wider where there is no room, and a tracked change is
   a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
   table ([format §9.7](format.md)). The fitting is the Quarto plugin's code, loaded when a `.qmd`
-  or `.Rmd` file opens and before it is shown, so that a page that never opens one (the website's
-  editor) never holds it; the command line has it from the start (#2237). A host that never loads
-  it writes an edit in a grid table as it is where the table keeps its cells, and refuses it
-  otherwise; a `.md` file reads a `+---+` as a paragraph either way. An **HTML table** with blank lines around
+  or `.Rmd` file opens, before it is shown (or after five seconds, should it not come), and when a
+  document is renamed or saved as one, so that a page that never opens one (the website's editor)
+  never holds it: about 1.9 KB gzipped of the website's editor, since finding and reading a grid
+  table stay in the core; the command line has it from the start (#2237). Until it has come, as
+  in the first moment after a rename, an edit in a grid table is written as it is where the table
+  keeps its cells, and refused otherwise, in words that say grid tables are still loading; a host
+  that never loads it does the same, in words that say the Quarto plugin isn't loaded there. A
+  `.md` file reads a `+---+` as a paragraph either way. An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn as one HTML
   block, from its `<table>` to its `</table>`, the Markdown in its cells drawn as its blocks, and its
   whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). It is
