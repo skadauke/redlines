@@ -4878,7 +4878,19 @@ item's) is read the same way: its split stands alone on that line, a block of th
 text after the break, which the white space stays behind, can leave the list. The list then reads
 otherwise than its newest view (a tight list made loose by that block), and the unit is replaced.
 Where that replacement would take another person's pending change into its old text, the edit is
-asked about instead, and is made without tracking only if the person agrees (#2291).
+asked about instead, and is made without tracking only if the person agrees (#2291). A line break
+in a nested item's text whose text after it, at the first column, ends the list (`  - b t‸wo`, with
+`    c` under it) makes the item's indented paragraphs code in the newest view: another person's
+change there would be hidden in code, by the fine write and by the unit's replacement alike, and
+only a write that takes their change in reads right. The writer answers `would-hide-marks`, and the
+editor asks whether to accept that change first and then tracks the edit ("This edit would hide Bo
+Chen's pending change inside code. Accept it and make the edit?"). The answer names the marks
+(`EditError.marks`), wherever they are in the item's indented rest (a second paragraph, a later
+sub-item), and Make Edit accepts those. A line break alone before the item's text (`  - ‸b two`)
+is held to the same: the replacement that would take their change into its old text is no write.
+A change of theirs further down, past the list, is not in the way, and the edit is written as in a
+file without it. The rest is read on its own, from the block that holds the edit to the end of the
+indented lines, so the key costs the size of its list, not of the file.
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
