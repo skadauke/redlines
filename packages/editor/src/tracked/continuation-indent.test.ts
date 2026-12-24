@@ -52,6 +52,8 @@ const SHAPES: [string, string, string][] = [
   ['in a quote', '> two <!--ins wq3m-->new<!--/wq3m-->\n>    more' + LEDGER, '>    more'],
   ['in a quote, one space', '> two <!--ins wq3m-->new<!--/wq3m-->\n>  more' + LEDGER, '>  more'],
   ['at the top level', 'two <!--ins wq3m-->new<!--/wq3m-->\n   more' + LEDGER, '   more'],
+  // A task's text parses as `Task`, not `Paragraph` (#2475's review).
+  ['in a task', '- [ ] two <!--ins wq3m-->new<!--/wq3m-->\n      more' + LEDGER, '      more'],
   [
     'Bo’s insertion on the line',
     'two\n   more <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,

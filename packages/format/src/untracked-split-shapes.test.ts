@@ -30,6 +30,15 @@ const SHAPES: Record<string, [string, string, string]> = {
   ],
 };
 
+/** The file each shape gives, the second part's new id written `xxxx`. */
+const BYTES: Record<string, string> = {
+  'a fence': "Before.\n\n<!--ins qbrb-->\n\n``<!--/qbrb-->z<!--ins xxxx-->Text.<!--/xxxx-->",
+  'a list item': "- one <!--ins qbrb-->new\n- t<!--/qbrb-->z<!--ins xxxx-->wo words<!--/xxxx--> end",
+  'a quote': "> one <!--ins qbrb-->new\n>\n> t<!--/qbrb-->z<!--ins xxxx-->wo words<!--/xxxx--> end",
+  'a table row': "| a | b |\n| - | - |\n| c <!--ins qbrb-->new |<!--/qbrb-->z<!--ins xxxx--> d |\n| e | f<!--/xxxx--> |",
+  "a fence, CRLF": "Before.\r\n\r\n<!--ins qbrb-->\r\n\r\n``<!--/qbrb-->z<!--ins xxxx-->Text.<!--/xxxx-->",
+};
+
 const body = (text: string) => text.split(/\r?\n\r?\n<!-- redlines/)[0]!;
 const decided = (text: string, ids: readonly string[], how: typeof accept) => {
   let out = text;
@@ -58,6 +67,9 @@ describe('typing with Track Changes off across a block break in Bo’s insertion
         marks[1]!.segments[0]!.open.from,
       );
       expect(between).toBe('z');
+      // The bytes, the second part's new id written `xxxx`.
+      const bytes = body(out).replaceAll(marks[1]!.id, 'xxxx');
+      expect(bytes).toBe(BYTES[name]);
       const ids = marks.map((mark) => mark.id);
       const newest = newestView(out).text;
       const original = originalView(out).text;

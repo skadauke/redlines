@@ -611,6 +611,10 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   };
 });
 
+/** The end of a line that ends in a hard break (`\`, two spaces, or a pending line break), with
+ * any closers after it. */
+const HARD_BREAK_END = /(?:\\|  |<!--split [a-z0-9]+-->)(?:<!--\/[a-z0-9]+-->)*$/;
+
 /** Where the text of `line` starts when it is a paragraph's line after its first, past its quote
  * marks and its indentation, which are no syntax of its own; null on any other line. */
 function continuationText(state: EditorState, line: Line): number | null {
@@ -620,7 +624,8 @@ function continuationText(state: EditorState, line: Line): number | null {
   const text = line.from + marks + indent;
   if (text >= line.to) return null;
   let node = treeThrough(state, line.to).resolveInner(text, 1) as SyntaxNode | null;
-  while (node && node.name !== 'Paragraph') {
+  // A task's text parses as `Task`, not `Paragraph`: its lines after the first are the same.
+  while (node && node.name !== 'Paragraph' && node.name !== 'Task') {
     if (CODE_NODES.has(node.name)) return null;
     node = node.parent;
   }
@@ -651,9 +656,17 @@ const pastIndent = EditorState.transactionFilter.of((tr) => {
   const [typed] = inserted;
   if (!single || !typed || /\n/.test(typed)) return tr;
   const line = start.doc.lineAt(main.head);
+  // The cheap test first: only a caret between the line's quote marks and the end of the white space
+  // after them can move, and a letter in the middle of a line pays for no tree.
   const marks = /^(?: {0,3}>[ \t]?)*/.exec(line.text)![0].length;
+  const white = /^[ \t]*/.exec(line.text.slice(marks))![0].length;
+  if (main.head < line.from + marks || main.head >= line.from + marks + white) return tr;
+  // On a line that a hard break ends the line above of, the white space after the caret is text the
+  // break carried down (Shift-Return in the middle of a line), not indentation: the letter goes
+  // where the caret is (#2475's review, as #2534 in a quote).
+  if (line.number > 1 && HARD_BREAK_END.test(start.doc.line(line.number - 1).text)) return tr;
   const text = continuationText(start, line);
-  if (text === null || main.head < line.from + marks || main.head >= text) return tr;
+  if (text === null || main.head >= text) return tr;
   return {
     changes: { from: text, insert: typed },
     selection: EditorSelection.cursor(text + typed.length),
