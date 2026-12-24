@@ -191,6 +191,7 @@ import type {
   TextChange,
 } from './types.ts';
 import { crossesIntoBlockAbove } from './fine-crossing.ts';
+import { writtenNear } from './read-near.ts';
 
 /** Pending text that can hold other text: an insertion or a substitution, in one segment. */
 interface Container {
@@ -6616,12 +6617,19 @@ function editsWideningAll(
   const grid = gridEdits(text, edits);
   if (!grid) {
     if (widening && edits.length === 1 && itemsBelowMarkedList(text, edits[0]!)) {
-      return itemsBelowMarked(text, edits[0]!, ctx);
+      // Worked out on the text near the list (#2320's review).
+      return writtenNear(text, edits[0]!, (near, edit) => itemsBelowMarked(near, edit, ctx))!;
     }
     // One item a blank line below a list (#2434): Ada's insertion after the list's last item, as
     // Return twice and the item write it, where it stands; else the write it had.
     if (widening && edits.length === 1 && oneItemBelowList(text, edits[0]!)) {
-      const after = oneItemAfterList(text, edits[0]!, ctx);
+      // Read near the list, and no further than `MOST_ITEM_READ`: past it, the write it had.
+      const after = writtenNear(
+        text,
+        edits[0]!,
+        (near, edit) => insertedAfterBlockAbove(near, edit, ctx, () => ctx),
+        MOST_ITEM_READ,
+      );
       if (after) return after;
     }
     return editsWideningIn(text, edits, ctx, widening);
@@ -6675,7 +6683,8 @@ function takesOthers(text: string, changes: readonly TextChange[], author: strin
  * no reader shows). Undefined unless that write takes in or moves no other person's change, the file
  * reads as its newest view, that view reads as the edit asked for, and every order of deciding the
  * marks around it reads alike (#2320, #2329). Where the blocks end in a line break, the same without
- * it is tried too.
+ * it is tried too, and last the blocks without it where they are put, as the fine write writes them
+ * (#2320's review).
  */
 function insertedAfterBlockAbove(
   text: string,
@@ -6684,33 +6693,42 @@ function insertedAfterBlockAbove(
   again: () => EditContext,
 ): TrackedEdits | undefined {
   const start = lineStart(text, edit.from);
+  const trimmed = edit.insert.replace(/\r?\n$/, '');
+  const tries: TextChange[] = [];
   // The line above, past blank lines (quote markers aside), with text: the block's last line.
   let line = start;
-  for (;;) {
-    if (line === 0) return undefined;
+  while (line > 0) {
     line = lineStart(text, line - 1);
     const here = text.slice(line, lineEnd(text, line));
-    if (!/^[ \t>]*\r?$/.test(here)) break;
+    if (/^[ \t>]*\r?$/.test(here)) continue;
+    const end = lineEnd(text, line) - (text[lineEnd(text, line) - 1] === '\r' ? 1 : 0);
+    const gap = text.slice(end, edit.from);
+    if (end !== start) {
+      tries.push({ from: end, to: end, insert: gap + edit.insert });
+      if (trimmed !== edit.insert) tries.push({ from: end, to: end, insert: gap + trimmed });
+    }
+    break;
   }
-  const end = lineEnd(text, line) - (text[lineEnd(text, line) - 1] === '\r' ? 1 : 0);
-  if (end === start) return undefined;
-  const gap = text.slice(end, edit.from);
+  // The blocks without their last line break, where they are put: an insertion after a definition
+  // or a table row can't be written (a marker there ends it), and this can (#2320's review).
+  if (trimmed !== edit.insert) tries.push({ ...edit, insert: trimmed });
   const asked = readAlikeTarget(text, edit);
   const theirs = othersOf(text, ctx.author.handle);
-  const inserts = [edit.insert];
-  if (/\r?\n$/.test(edit.insert)) inserts.push(edit.insert.replace(/\r?\n$/, ''));
-  for (const insert of inserts) {
-    if (insert.trim() === '') continue;
+  for (const change of tries) {
+    if (change.insert.trim() === '') continue;
     let done: TrackedEdits;
     try {
-      done = editsWideningIn(text, [{ from: end, to: end, insert: gap + insert }], again(), false);
+      done = editsWideningIn(text, [change], again(), false);
     } catch (error) {
       if (error instanceof EditError) continue;
       throw error;
     }
-    // An insertion: nothing of the body is taken out or replaced (the ledger aside).
+    // An insertion: nothing of the body is taken out or replaced (the ledger aside). Where the
+    // blocks are put, the fine write's own unit may be (the line break after a table row), with no
+    // other person's change in it (`othersOf` below).
     const body = parse(text).ledgerRange?.from ?? text.length;
-    if (done.changes.some((change) => change.from < body && change.from !== change.to)) continue;
+    const put = change.from === edit.from;
+    if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) continue;
     const file = applyChanges(text, done.changes);
     if (othersOf(file, ctx.author.handle) !== theirs) continue;
     if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) continue;
@@ -6727,98 +6745,6 @@ function insertedAfterBlockAbove(
   return undefined;
 }
 
-/** The list's last items kept where the one-line items above them are left out (#2434). */
-const KEPT_ITEMS = 3;
-/** The most text the checks of one item below a list read; past it, the write it had (#2434). */
-const MOST_ITEM_READ = 20_000;
-
-/**
- * One item put a blank line below a list (#2434), written as `insertedAfterBlockAbove` writes it,
- * with its checks read on the text with the lines that no write at the list's end can change the
- * reading of left out, so that a key costs what the list's last items cost, not the list: the
- * list's items between its first and its last few, where each is one line of the same opener and
- * holds no marker, and the text above the list and below the item, past a blank line, where it
- * holds no marker, no definition (`]:`) and nothing that could open a block a blank line doesn't
- * end (a fence, HTML, math, a div). The ledger stays. The changes are then placed back in the whole
- * text, every one of them at or after the list's last item, or in the ledger. Where what is left to
- * read is still longer than `MOST_ITEM_READ`, undefined: the item keeps the write it had, at the
- * cost it had.
- */
-function oneItemAfterList(
-  text: string,
-  edit: TextChange,
-  ctx: EditContext,
-): TrackedEdits | undefined {
-  const ledger = parse(text).ledgerRange?.from ?? text.length;
-  const free = (from: number, to: number) =>
-    !/<|\]:|`|~~~|\$\$|:::|^ {4}|^\t/m.test(text.slice(from, to));
-  // The list's last item: the line above the blank lines over the edit.
-  let last = lineStart(text, edit.from);
-  do {
-    if (last === 0) return undefined;
-    last = lineStart(text, last - 1);
-  } while (/^[ \t>]*\r?$/.test(text.slice(last, lineEnd(text, last))));
-  const opener = /^([ \t>]*)([-*+]|\d{1,9}[.)])[ \t]/.exec(text.slice(last, lineEnd(text, last)));
-  if (!opener) return undefined;
-  const [, prefix, marker] = opener;
-  const same = new RegExp(
-    `^${prefix!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${/\d/.test(marker!) ? `\\d{1,9}\\${marker!.slice(-1)}` : `\\${marker}`}[ \t]\\S`,
-  );
-  // The run of one-line items above it, up to the list's first.
-  const kept: number[] = [last];
-  let top = last;
-  while (top > 0) {
-    const above = lineStart(text, top - 1);
-    const line = text.slice(above, lineEnd(text, above));
-    if (!same.test(line) || !free(above, top)) break;
-    top = above;
-    kept.unshift(top);
-  }
-  const cuts: { from: number; to: number }[] = [];
-  // The text above the list, to a blank line, where it holds nothing a reading here could follow.
-  const blank = text.lastIndexOf('\n\n', top - 1);
-  if (blank > 0 && free(0, blank + 2)) cuts.push({ from: 0, to: blank + 2 });
-  if (kept.length > KEPT_ITEMS + 1)
-    cuts.push({ from: kept[1]!, to: kept[kept.length - KEPT_ITEMS]! });
-  // The text below the item, past the first blank line after a line of text below it.
-  const below = /\n[^\n]*\S[^\n]*\n(?:[ \t]*\r?\n)+/g;
-  below.lastIndex = edit.to;
-  const next = below.exec(text);
-  if (next && next.index + next[0].length < ledger && free(next.index, ledger)) {
-    cuts.push({ from: next.index + next[0].length, to: ledger });
-  }
-  let small = '';
-  let at = 0;
-  for (const cut of cuts) {
-    small += text.slice(at, cut.from);
-    at = cut.to;
-  }
-  small += text.slice(at);
-  if (small.length > MOST_ITEM_READ) return undefined;
-  const toSmall = (pos: number) =>
-    pos - cuts.reduce((n, cut) => n + (cut.to <= pos ? cut.to - cut.from : 0), 0);
-  const toWhole = (pos: number) => {
-    let whole = pos;
-    for (const cut of cuts) if (whole >= cut.from) whole += cut.to - cut.from;
-    return whole;
-  };
-  const done = insertedAfterBlockAbove(
-    small,
-    { ...edit, from: toSmall(edit.from), to: toSmall(edit.to) },
-    ctx,
-    () => ctx,
-  );
-  if (!done) return undefined;
-  return {
-    ...done,
-    changes: done.changes.map((change) => ({
-      ...change,
-      from: toWhole(change.from),
-      to: toWhole(change.to),
-    })),
-  };
-}
-
 /**
  * Items written below a list that holds a change's marker (#2320), the first that stands of: the
  * write they had, where the file reads as its newest view and it takes in no other person's change;
@@ -6827,15 +6753,25 @@ function oneItemAfterList(
  * (`insertedAfterBlockAbove`). Else the write they had, unless it takes theirs in: then their change
  * is in the edit's way, and the editor asks.
  */
+/** The most text the checks of one item below a list read; past it, the write it had (#2434). */
+const MOST_ITEM_READ = 20_000;
+
+/** Whether `itemsBelowMarked` is trying the write the items had, before its own. */
+let writingBelowMarked = false;
+
 function itemsBelowMarked(text: string, edit: TextChange, ctx: EditContext): TrackedEdits {
   const { ctx: first, replay } = recordIds(ctx);
   let done: TrackedEdits | undefined;
   let error: unknown;
+  const outer = writingBelowMarked;
+  writingBelowMarked = true;
   try {
     done = editsWideningIn(text, [edit], first, true);
   } catch (thrown) {
     if (!(thrown instanceof EditError)) throw thrown;
     error = thrown;
+  } finally {
+    writingBelowMarked = outer;
   }
   const folds = done !== undefined && takesOthers(text, done.changes, ctx.author.handle);
   if (done && !folds && !readsOtherAsIs(applyChanges(text, done.changes))) return done;
@@ -6861,6 +6797,22 @@ function itemsBelowMarked(text: string, edit: TextChange, ctx: EditContext): Tra
   }
   if (done) return done;
   throw error;
+}
+
+/**
+ * `edit` where it puts blocks on an empty line (quote markers aside), as an insertion there: itself,
+ * or, where it replaces the line break above that line with the line break and the blocks, the
+ * blocks at the line's start. Undefined for anything else.
+ */
+function putBetweenBlocks(text: string, edit: TextChange): TextChange | undefined {
+  let put: TextChange = edit;
+  if (edit.from !== edit.to) {
+    const old = text.slice(edit.from, edit.to);
+    if (!/^\r?\n$/.test(old) || !edit.insert.startsWith(old)) return undefined;
+    put = { from: edit.to, to: edit.to, insert: edit.insert.slice(old.length) };
+  }
+  const line = text.slice(lineStart(text, put.from), lineEnd(text, put.from));
+  return /\r?\n/.test(put.insert) && /^[ \t>]*\r?$/.test(line) ? put : undefined;
 }
 
 /** The newest view of `text` with `edit` made in it, as Track Changes off makes it. */
@@ -7116,6 +7068,23 @@ function editsWideningIn(
               takesInAsked.add(question);
               throw question;
             }
+            // Blocks put on an empty line between two blocks never fold another person's change
+            // into the replacement: an insertion after the block above, or the question (#2320's
+            // review: the empty line right under a list).
+            const put = list.length === 1 ? putBetweenBlocks(text, list[0]!) : undefined;
+            if (put && widening && takesOthers(text, whole.changes, ctx.author.handle)) {
+              // Below a list that holds a change, `itemsBelowMarked` tries its own writes first.
+              const after = writingBelowMarked
+                ? undefined
+                : writtenNear(text, put, (near, edit) =>
+                    insertedAfterBlockAbove(near, edit, ctx, again),
+                  );
+              if (after) return after;
+              const question = new EditError(TAKES_IN, 'no-legal-placement');
+              takesInAsked.add(question);
+              theirsInTheWay.add(question);
+              throw question;
+            }
             return whole;
           }
           // The escaped pipe is never written wrong: the base refused it.
@@ -7236,12 +7205,10 @@ function editsWideningIn(
     // container's own replacement would (a quote whose next block holds their change, #2329), their
     // change is in the edit's way, and the editor asks.
     // So for blocks typed or pasted on a blank line between two blocks, which neither block holds
-    // (#2320).
-    const between =
-      edits.length === 1 &&
-      edits[0]!.from === edits[0]!.to &&
-      /\r?\n/.test(edits[0]!.insert) &&
-      /^[ \t>]*$/.test(text.slice(lineStart(text, edits[0]!.from), lineEnd(text, edits[0]!.from)));
+    // (#2320), and on the empty line right under a block, which the editor sends as the line break
+    // above it replaced by itself and the blocks: the blocks put on the empty line.
+    const put = edits.length === 1 ? putBetweenBlocks(text, edits[0]!) : undefined;
+    const between = put !== undefined;
     if (
       (below || between) &&
       error instanceof EditError &&
@@ -7249,7 +7216,9 @@ function editsWideningIn(
     ) {
       // Before asking: the blocks as an insertion of their own after the block above, past its
       // last line, with their change outside it (#2320, #2329).
-      const after = between ? insertedAfterBlockAbove(text, edits[0]!, ctx, again) : undefined;
+      const after = put
+        ? writtenNear(text, put, (near, edit) => insertedAfterBlockAbove(near, edit, ctx, again))
+        : undefined;
       if (after) return after;
       // Asked in words that name why: the fine write's own refusal names something else (a
       // marker in front of a bullet), which isn't what stops the edit here (#2319's last look).

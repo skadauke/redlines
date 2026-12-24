@@ -588,7 +588,7 @@ The window, on the desktop:
   yet asked. The items are the editor's own commands
   (`image.align.*`, `image.size.*`, `image.edit`), so the toolbar's search and the shortcuts see the same; they
   exist where the host can open image files, and the menu is only there; the menu bar has them as
-  Format › Image, but for a step bigger or smaller, the palette's alone until #2344.
+  Format › Image.
   An item that can't be used here is dimmed, and
   its hover hint (after the title bar's delay) says why, from the command's own reason. A menu
   opens on the side of the bar with room and scrolls when taller, never over the bar. A docked
@@ -603,7 +603,11 @@ The window, on the desktop:
   Table, Review (Accept Change and Reject Change, Review Changes, Highlight; Add Comment and Ask…,
   the bar's own buttons) and Edit. The palette's menus are the one list, and the menu bar orders
   each menu's commands by it; `apps/desktop/src/menu-alignment.test.ts` fails when a command is in
-  one and not the other, but for a short list of exceptions, each with its reason. The Paragraph
+  one and not the other, but for a short list of exceptions, each with its reason. Each line is
+  named as its row in the menu bar, less a final "…" (Link… is the palette's Link: the bar's dots
+  say a window or a question comes next, and a line runs at once from its name), and the test
+  holds every name to it. Insert Table, in the Table menu, is Insert › Table's command again,
+  named for its menu. The Paragraph
   menu shows where the selection holds a paragraph, an item or a heading; Check Item, Indent and
   Outdent only where they can run. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
@@ -630,7 +634,18 @@ The window, on the desktop:
   change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
   Quote" or "Formatted: Removed quote" on its card; where
   no tracked change can hold it (more than eight blocks at once), it asks to make it without
-  tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
+  tracking ([format §2.6](format.md#26-format-changes), "Quote levels"). Backspace at the start of
+  the text of a quote in a quote, with Track Changes on, makes the same change as Quote on that
+  block: one level off, a format change with nothing struck (#2359), and each further press the
+  next level, in a replacement of the author's around the change before it. Over another person's
+  change or comment in what that change replaces (the whole inner quote, and the block above where
+  their change ends at its edge), which it would hold in its old text, it writes the join it always
+  did, so that their change stays theirs and live. Where another person's mark or comment is in
+  what the key writes, between the block above and the end of the outermost item or quote (an item
+  right under a paragraph), and Backspace at the start of its text would hold it in one
+  replacement's old text, it writes the replacement so that it ends before their mark, or starts
+  after it, which keeps it live and theirs (#2413); where no such write reads alike (on the
+  file's first line), it asks to make the edit without tracking (#2405).
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
@@ -818,6 +833,14 @@ Redlines covers everything in the Markdown Guide's
   a block of its own, and the space between a table and a table under it is room above the second
   one's first row), so the page keeps its length and the view its place while it is scrolled
   (#1875). The page is as long when the document opens as once every line has been drawn (#1972).
+  While the page is scrolled, the line held still as the counted heights are corrected is the first
+  line drawn in the frame before, wherever it is in the window, and not the line at the window's
+  top, which a fast scroll may not have drawn: the text then moves no further than the wheel turns,
+  at every text size (#1875, #1972). It is the third patch of an internal of CodeMirror's, after
+  `heightForLine` and `HeightMapText.replace`: `ViewState.prototype.scrollAnchorAt`
+  (`packages/editor/src/scroll-anchor.ts`), at the version of `@codemirror/view` the lockfile pins.
+  It costs one comparison each time the view measures after a scroll. Where an update changes that
+  function, CodeMirror's own anchor stays, and the first test of `scroll-anchor.test.ts` fails.
   A line not drawn is counted at the rows it is expected to fill in the column, not in the page's
   padding. A list item's lines and a quote's are counted in the narrower width past their marker or
   rule, and a formula of its own in lines of the text. Each row of a table is counted at the lines
@@ -2532,7 +2555,14 @@ syntax Markdown needs, and never shows them.
   list (format §3.12), so where another person has a pending change in the list, Return there writes
   as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
   which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
-  before #2070, which with Track Changes on asks to be made without tracking (#2222).
+  before #2070, which with Track Changes on asks to be made without tracking (#2222). Right above
+  a line that starts an HTML block (a person's comment, a block tag of CommonMark's; not a marker
+  of a pending change, nor the ledger), the empty paragraph that Return opens at the end of a
+  block's text (a quote's, a paragraph's, a heading's, an item's, after a closing fence) gets no
+  blank line under it: that line ends the paragraph typed in it, so the text typed is one insertion
+  after the block's text, and another person's pending change in the block stays out of it. With
+  Track Changes on, the empty paragraph is held open there as everywhere, until a letter is typed
+  in it (#2417).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2641,6 +2671,15 @@ syntax Markdown needs, and never shows them.
   start of the lower row, in front of the struck character (Redlines) or the text after it (Simple
   and Clean), and the browser's is made clear while it does. It does so only when the caret asks
   for the lower side (Backspace, or a click on that side).
+- **The caret rests past a quote's marks and an item's marker.** The view hides them, so the
+  layout puts ↑, ↓, Home and a click on such a line at its first column, in front of them, where a
+  letter would be written outside the quote, or as a replacement of the item that takes in another
+  person's change in it. On the empty line Return opened and on a block's first line the caret goes
+  past them to where the text starts, and ← from the text's start goes on to the end of the text
+  above, past blank lines, as it does elsewhere (on the document's first line it stays). The word
+  move, ⌥← on the Mac and Ctrl+← elsewhere, crosses there too. A heading's `#`s are no such syntax,
+  Plain shows the marks and takes the caret where it is put, and a line without them is left as it
+  is (#2309).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. The text reads
