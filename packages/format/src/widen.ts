@@ -1232,7 +1232,7 @@ function tryRung(
     if (
       /^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(last) ||
       endsInDefinition(`${rung.prefix}${now}`) ||
-      (rung.prefix.includes('>') && riskyByPrefix(now, rung.prefix, next))
+      (rung.prefix.includes('>') && /^(?: {4}| {0,3}\t)/.test(last))
     ) {
       gaveUp = 'heading-run';
     }
