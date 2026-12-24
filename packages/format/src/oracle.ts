@@ -85,15 +85,24 @@ export function readAs(text: string): string {
   );
 }
 
+/** The openers and closers of HTML whose white space is its text: `<pre>` and its old names, a
+ * text area, and raw text (`readAs`). */
+const RAW_TAG = /<(\/?)(pre|listing|xmp|plaintext|textarea|script|style)(?=[\s/>]|$)/gi;
+
 /** Whether the end of `html` stands inside a raw HTML block, whose white space is its text: a
- * `<pre>`, `<textarea>`, `<script>` or `<style>` opened and not closed before it (#2441's review). */
+ * `<pre>`, `<listing>`, `<xmp>`, `<plaintext>`, `<textarea>`, `<script>` or `<style>` opened and
+ * not closed before it (#2441's review). */
 function insideRaw(html: string): boolean {
-  const lower = html.toLowerCase();
-  return ['pre', 'textarea', 'script', 'style'].some(
-    (tag) =>
-      Math.max(lower.lastIndexOf(`<${tag}>`), lower.lastIndexOf(`<${tag} `)) >
-      lower.lastIndexOf(`</${tag}>`),
-  );
+  // Openers and closers by name, in order: an opener's name ends at white space, a slash, `>` or the
+  // text's end (`<pre>`, `<pre/>`, `<pre⏎`, `<PRE class="a>b">`), a closer may hold white space
+  // before its `>` (`</pre >`), and `<plaintext>` never closes.
+  let open: string | undefined;
+  for (const tag of html.matchAll(RAW_TAG)) {
+    const name = (tag[2] ?? '').toLowerCase();
+    if (open === undefined && tag[1] === '') open = name;
+    else if (open === name && tag[1] === '/' && name !== 'plaintext') open = undefined;
+  }
+  return open !== undefined;
 }
 
 /** Whether the body of a file reads as its newest view does. */

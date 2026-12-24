@@ -48,5 +48,20 @@ describe('Delete in the code of a nested loose item (#2424)', () => {
       readAs('> - b\n> - <pre>\n>   x</p>\n>\n'),
     );
     expect(readAs('> - b\n> - x\n')).toBe(readAs('> - b\n> - x\n>\n'));
+    // Every way a raw block opens: by name, whatever follows it, in any case (#2441's review).
+    const RAW: [string, string][] = [
+      ['- b\n- <pre/>\n  x</p>\n', '  <!--x-->\n'],
+      ['> - b\n> - <pre\n>   class="a">x</p>\n', '>\n'],
+      ['> - b\n> - <pre\tclass="a">\n>   x</p>\n', '>\n'],
+      ['- b\n- <listing>\n  x</p>\n', '  <!--x-->\n'],
+      ['- b\n- <xmp>\n  x</p>\n', '  <!--x-->\n'],
+      ['> - b\n> - <PRE title="a>b">\n>   x</p>\n', '>\n'],
+      ['> - b\n> - <pre>a</pre >\n> - <pre>\n>   x</p>\n', '>\n'],
+    ];
+    for (const [file, more] of RAW) expect(readAs(file), file).not.toBe(readAs(file + more));
+    // A raw block closed (`</PRE >`) before the item ends is no longer open.
+    expect(readAs('- b\n- <pre>x</PRE >\n\n  ```\n  a\n  ```\n  <!--x-->\n\n- c\n')).toBe(
+      readAs('- b\n- <pre>x</PRE >\n\n  ```\n  a\n  ```\n\n- c\n'),
+    );
   });
 });
