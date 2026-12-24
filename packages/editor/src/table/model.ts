@@ -116,6 +116,9 @@ function readTable(doc: Text, from: number, to: number): Table | null {
 }
 
 /** The tables of the syntax tree that start in `from`..`to`, in order. */
+/** The tables read whole and the rows read again, for tests: a row edit reads its row alone. */
+export const tableStats = { tables: 0, rows: 0 };
+
 function tablesBetween(state: EditorState, tree: Tree, from: number, to: number): Table[] {
   const tables: Table[] = [];
   tree.iterate({
@@ -126,7 +129,10 @@ function tablesBetween(state: EditorState, tree: Tree, from: number, to: number)
       if (node.name === 'Table') {
         if (node.to >= from && node.from <= to && isTopLevel(node.node)) {
           const table = readTable(state.doc, node.from, node.to);
-          if (table) tables.push(table);
+          if (table) {
+            tableStats.tables++;
+            tables.push(table);
+          }
         }
         return false;
       }
@@ -209,6 +215,7 @@ function rereadRow(
   const emptied = (cell: Cell, i: number) =>
     cell.textFrom === cell.textTo && row.cells[i]!.textFrom !== row.cells[i]!.textTo;
   if (row.header && again.cells.some(emptied)) return null;
+  tableStats.rows++;
   return {
     ...table,
     to: table.to + delta,
