@@ -2246,11 +2246,17 @@ const acceptAllAndStopTracking = () => {
   // The count is the changes at the click: what the notification says it accepted.
   const count = editor.getUiState().acceptAllCount;
   try {
-    if (!editor.acceptAllAndStopTracking()) return;
+    // Said once the changes are accepted: at once, or when the person answers Accept to the
+    // question of a change that holds other people's (#2325). Cancel says nothing.
+    editor.acceptAllAndStopTracking(() => announceAccepted(count));
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     return notices.refuse(error.message);
   }
+};
+
+/** The notification of Accept All Changes and Stop Tracking, after it accepted `count` changes. */
+const announceAccepted = (count: number) => {
   controller.dismissNotice(TRACKING_FOR_EVERYONE);
   const accepted = editor.getDoc();
   // Said with the count, and with the way back: one Undo gives the changes and Track Changes back.

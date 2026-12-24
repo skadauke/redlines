@@ -809,9 +809,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
    * Accept All Changes and Stop Tracking. With a selection it accepts the changes the selection
    * touches, and one that holds other people's pending changes settles them too: the person is
    * asked first, as at Accept (#2325), unless `asked`. With a caret it accepts every change, theirs
-   * included, and asks nothing.
+   * included, and asks nothing. `done` runs once the changes are accepted: now, or at the answer.
    */
-  const acceptAndStopAsked = (asked: boolean): boolean => {
+  const acceptAndStopAsked = (asked: boolean, done?: () => void): 'done' | 'asked' | false => {
     const { now } = view.state.facet(editSourceFacet);
     const { from, to } = view.state.selection.main;
     if (!asked && from !== to && view.state.facet(untrackedAskFacet)) {
@@ -823,9 +823,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         askAccept(view, {
           title: heldQuestion(parsed, marks, held, author.handle),
           confirm: 'Accept',
-          make: () => void acceptAndStopAsked(true),
+          make: () => void acceptAndStopAsked(true, done),
         });
-        return true;
+        return 'asked';
       }
     }
     const tr = acceptAndStop(view.state, {
@@ -835,7 +835,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     if (!tr) return false;
     view.dispatch(tr);
     if (saveTracking) trackingChosen = false;
-    return true;
+    done?.();
+    return 'done';
   };
   /**
    * Applies a decision as one step to undo, apart from the typing around it. `seen` is each
@@ -1206,7 +1207,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     accept: (id) => {
       decide('accept', id);
     },
-    acceptAllAndStopTracking: () => acceptAndStopAsked(false),
+    acceptAllAndStopTracking: (done) => acceptAndStopAsked(false, done),
     reject: (id) => {
       decide('reject', id);
     },

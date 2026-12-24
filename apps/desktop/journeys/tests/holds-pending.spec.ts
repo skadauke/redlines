@@ -82,4 +82,41 @@ test.describe('a change that holds another person’s pending changes @review', 
     expect(after, 'no mark is left').not.toMatch(/<!--(sub|ins|del|split) /);
     await j.shot('holds-pending-accepted');
   });
+
+  test('Accept All Changes and Stop Tracking on a selection of it asks first, and says it accepted only on Accept', async ({
+    start,
+  }) => {
+    const ROW = 'Accept All Changes and Stop Tracking';
+    const NEWS = '1 change accepted. Track Changes is off.';
+    const j = await start({ doc: DOC, tracking: true, view: 'redlines' });
+    await j.selectText('Cotton wicks');
+    expect(await j.menu(ROW)).toBe(true);
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.rl-sheet-title')).toHaveText(QUESTION);
+    // Nothing is said while it asks, and nothing after Cancel.
+    await expect(j.page.getByText(NEWS)).toHaveCount(0);
+    await expect(sheet).toHaveAttribute('data-ready', '');
+    await j.press('Escape');
+    await expect(sheet).toBeHidden();
+    await j.settle();
+    expect(await j.text(), 'Cancel accepts nothing').toBe(DOC);
+    await expect(j.page.getByText(NEWS)).toHaveCount(0);
+
+    await j.selectText('Cotton wicks');
+    expect(await j.menu(ROW)).toBe(true);
+    await expect(sheet).toBeVisible();
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Accept' }).click();
+    await expect(sheet).toBeHidden();
+    await j.settle();
+    expect(await j.text()).toContain(NEW);
+    const news = j.page.locator('.rl-notification').filter({ hasText: NEWS });
+    await expect(news, 'said once accepted').toBeVisible();
+    await j.shot('holds-pending-accept-all');
+    // Its Undo takes back the accept it announced.
+    await news.getByRole('button', { name: 'Undo' }).click();
+    await j.settle();
+    expect(await j.text(), 'Undo gives the file back').toBe(DOC);
+  });
 });

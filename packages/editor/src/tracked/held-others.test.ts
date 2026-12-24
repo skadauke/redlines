@@ -184,21 +184,29 @@ describe('accepting a replacement that holds another person’s pending changes 
     const { editor, asked } = load(DOC(), ['cancel', 'make']);
     const at = editor.view.state.doc.toString().indexOf('Cotton wicks burn');
     editor.view.dispatch({ selection: { anchor: at, head: at + 7 } });
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    // It says it asked, and its `done` runs only once the changes are accepted: never on Cancel.
+    const done: string[] = [];
+    expect(editor.acceptAllAndStopTracking(() => done.push(editor.getDoc()))).toBe('asked');
     await tick();
     expect(asked.map((one) => one.words.title)).toEqual([
       "Claude's change also holds 2 pending changes by Bo Chen. Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?",
     ]);
     expect(editor.getDoc()).toBe(DOC());
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(done).toEqual([]);
+    expect(editor.acceptAllAndStopTracking(() => done.push(editor.getDoc()))).toBe('asked');
+    expect(done).toEqual([]);
     await tick();
     expect(asked).toHaveLength(2);
     expect(editor.getParsed().marks).toEqual([]);
+    // On Accept, with the file as accepted.
+    expect(done).toEqual([editor.getDoc()]);
     editor.undo();
     expect(editor.getDoc()).toBe(DOC());
-    // With a caret it accepts every change, theirs too, as its name says.
+    // With a caret it accepts every change, theirs too, as its name says, and is done at once.
     const caret = load(DOC(), []);
-    expect(caret.editor.acceptAllAndStopTracking()).toBe(true);
+    let now = false;
+    expect(caret.editor.acceptAllAndStopTracking(() => (now = true))).toBe('done');
+    expect(now).toBe(true);
     expect(caret.asked).toEqual([]);
     expect(caret.editor.getParsed().marks).toEqual([]);
   });
