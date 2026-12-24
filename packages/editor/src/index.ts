@@ -201,6 +201,8 @@ import {
 
 export type * from './api.ts';
 export { followText } from './anchor.ts';
+// What Accept All Changes and Stop Tracking accepts, for the app's command's reason (#2358).
+export { changesToAccept };
 export { selectByStep, selectEverything } from './select-steps.ts';
 export { blockStartAt } from './blocks/structure.ts';
 export { openingCaret } from './blocks/opening-caret.ts';

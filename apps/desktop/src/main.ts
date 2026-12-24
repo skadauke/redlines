@@ -29,6 +29,7 @@ import {
 } from '@redlines/agents';
 import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
+  changesToAccept,
   createEditor,
   dropProjectImage,
   edgeScroll,
@@ -2333,8 +2334,10 @@ editor.commands.register([
     title: 'Accept All Changes and Stop Tracking',
     menu: 'review',
     group: 'decide',
-    disabledReason: () =>
-      editor.getUiState().canAcceptAll ? undefined : 'There are no changes to accept.',
+    // Read from the state asked about: the editor's UI state asks every command's reason, so this
+    // one can't ask it back.
+    disabledReason: (state) =>
+      changesToAccept(state).length > 0 ? undefined : 'There are no changes to accept.',
     run: () => {
       acceptAllAndStopTracking();
       return true;
