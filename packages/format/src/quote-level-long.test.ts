@@ -286,3 +286,48 @@ describe("a quote level beside Bo's insertion, his marks far from it keeping the
     }
   }
 });
+
+// A mark far from the key changes nothing of its write: only a mark in the key's blocks parts them
+// (#2423's round 3: the whole file's write parted the blocks wherever the file had a mark, and the
+// write on the excerpt, which has none, didn't; found by the row grid's differential).
+describe('a quote level with no mark in its blocks, beside a mark far from them', () => {
+  const quote = '> Needs:\n>\n> - wicks\n>   > Cotton, forty.';
+  const make = (far: boolean, fillers: number) => {
+    const filler = Array.from(
+      { length: fillers },
+      (_, k) => `Filler ${k} plain words, and more words here.\n\n`,
+    ).join('');
+    return `${far ? 'Far <!--ins bf27-->x<!--/bf27--> para.\n\n' : ''}${filler}Intro text here.\n\n${quote}\n\nAfter text here.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo}\n${far ? 'marks:\n  bf27: {by: bo, at: 2026-10-13T22:30Z}\n' : ''}-->\n`;
+  };
+  for (const [name, op] of OPS) {
+    for (const fillers of [0, 600]) {
+      for (const crlf of [false, true]) {
+        const label = `${name}, ${fillers ? 'a long file' : 'a short file'}${crlf ? ', CRLF' : ''}`;
+        it(
+          label,
+          () => {
+            const write = (far: boolean, whole: boolean) => {
+              const lf = make(far, fillers);
+              const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+              const at = text.indexOf('Cotton') + 2;
+              const run = () => {
+                try {
+                  const done = trackedFormat(text, { from: at, to: at }, op, context(ada, IDS));
+                  const after = applyChanges(text, done.changes);
+                  return after.slice(after.indexOf('Intro text'), after.indexOf('After text'));
+                } catch (error) {
+                  return `refused: ${String(error)}`;
+                }
+              };
+              return whole ? withoutQuoteExcerpts(run) : run();
+            };
+            const alone = write(false, false);
+            expect(write(true, false), label).toBe(alone);
+            expect(write(true, true), label).toBe(alone);
+          },
+          120_000,
+        );
+      }
+    }
+  }
+});

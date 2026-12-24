@@ -3702,6 +3702,11 @@ function aroundMarksAt(
   ) {
     if (++lines > PARTED_MOST_LINES) return null;
   }
+  // Only a mark in the edits' blocks parts them. With none there, the blocks are written as before
+  // the parted write, wherever else the file has marks: as in a file of those blocks alone, which
+  // the write in a long file is made on (#2423's round 3, found by the differential of the row
+  // grid with another person's marks fifty blocks away).
+  if (!spans.some((span) => span.from < blockTo && span.to > blockFrom)) return null;
   // The stretch of the edits, parted at the marks in it: one replacement for each part with edits.
   const cuts: Range[] = [];
   let at = first.from;
