@@ -41,6 +41,7 @@ import {
   commandTitles,
   createCommandRegistry,
   disabledReasons,
+  inPlain,
 } from './commands.ts';
 import { followText } from './anchor.ts';
 import { agentIntent, agentIntentAnnotation } from './tracked/agent-intent.ts';
@@ -111,6 +112,7 @@ import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
+import { selectSteps } from './select-steps.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
 import { blockSelection } from './block-selection.ts';
@@ -125,8 +127,9 @@ import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
 import { parseAhead } from './blocks/parse-ahead.ts';
 import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
-import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
+import { CROP_NO_IMAGE, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
+import { prepareDialect } from './grid-tables.ts';
 import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
@@ -199,6 +202,7 @@ import {
 
 export type * from './api.ts';
 export { followText } from './anchor.ts';
+export { selectByStep, selectEverything } from './select-steps.ts';
 export { blockStartAt } from './blocks/structure.ts';
 export { openingCaret } from './blocks/opening-caret.ts';
 export { type CropRect, type ImageCropper } from './image-crop.ts';
@@ -258,7 +262,14 @@ export {
 } from './clipboard/document-html.ts';
 export { indentItems } from './blocks/keys.ts';
 export { indentReason } from './blocks/tab.ts';
-export { askingAhead, commandsSettled, disabledReasonOf, isAskingAhead } from './commands.ts';
+export {
+  askingAhead,
+  commandsSettled,
+  disabledReasonOf,
+  IN_PLAIN,
+  inPlain,
+  isAskingAhead,
+} from './commands.ts';
 export { READ_ONLY_DOCUMENT } from './read-only.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
@@ -458,6 +469,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const readOnlyCompartment = new Compartment();
   let dialect: MarkdownDialect = options.dialect ?? 'gfm';
   let kind: DocumentKind = options.kind ?? 'markdown';
+  void prepareDialect(dialect, options.gridTables);
   let author = options.author;
   /** Who decided which marks, for "Ada accepted this a moment ago" (tracked/decided.ts). */
   const decided = new DecidedLog();
@@ -556,6 +568,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),
+    // ⌘A by steps after the table's own ⌘A, ⇧⌘A the whole document (#2354).
+    selectSteps(),
     blockKeys(),
     // After the keys, which it watches the break of, as an update listener.
     breakCorrection(options.correctWord, () => typing?.spellCheck === true),
@@ -758,7 +772,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       redo: redoName(state),
       canUndo: undoHasSomething(state),
       canRedo: redoHasSomething(state),
-      canAcceptAll: acceptable > 0,
+      // Plain decides nothing (#2356): it draws no change.
+      canAcceptAll: acceptable > 0 && !inPlain(state),
       acceptAllCount: acceptable,
     };
   };
@@ -828,6 +843,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
    * included, and asks nothing. `done` runs once the changes are accepted: now, or at the answer.
    */
   const acceptAndStopAsked = (asked: boolean, done?: () => void): 'done' | 'asked' | false => {
+    // Plain is text only (#2356): nothing is accepted there, nor asked about, also where the ask
+    // was answered after the view went to Plain.
+    if (inPlain(view.state)) return false;
     const { now } = view.state.facet(editSourceFacet);
     const { from, to } = view.state.selection.main;
     if (!asked && from !== to && view.state.facet(untrackedAskFacet)) {
@@ -866,6 +884,20 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     seen?: readonly string[],
     bulk = false,
     asked = false,
+    done?: () => void,
+  ): DecisionOutcome => {
+    const outcome = decideNow(decision, id, seen, bulk, asked, done);
+    // Once the decision is made: not while the person is asked, nor when nothing was decided.
+    if (outcome.applied.length) done?.();
+    return outcome;
+  };
+  const decideNow = (
+    decision: 'accept' | 'reject',
+    id: string | readonly string[],
+    seen: readonly string[] | undefined,
+    bulk: boolean,
+    asked: boolean,
+    done: (() => void) | undefined,
   ): DecisionOutcome => {
     const who = author;
     const { random, now } = view.state.facet(editSourceFacet);
@@ -898,7 +930,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         askAccept(view, {
           title: heldQuestion(parsed, marks, held, author.handle),
           confirm: 'Accept',
-          make: () => void decide(decision, id, seen, bulk, true),
+          make: () => void decide(decision, id, seen, bulk, true, done),
         });
         return { applied: [], skipped };
       }
@@ -1018,10 +1050,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     view,
     commands,
     getDoc: () => fileText(view.state),
+    prepare: (next) => prepareDialect(next, options.gridTables),
     setKind: (next, nextDialect = 'gfm') => {
       if (next === kind && nextDialect === dialect) return;
       kind = next;
       dialect = nextDialect;
+      void prepareDialect(dialect, options.gridTables);
       view.dispatch({
         effects: [
           plainOnlyCompartment.reconfigure(plainOnlyFacet.of(kind === 'plain-only')),
@@ -1033,6 +1067,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     setDoc: (doc, next, nextDialect) => {
       kind = next ?? 'markdown';
       dialect = nextDialect ?? 'gfm';
+      void prepareDialect(dialect, options.gridTables);
       view.setState(stateFor(loadFile(doc, plain())));
       trackingChosen = null;
       shownLook = lookOf(view.state);
@@ -1220,12 +1255,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       view.dispatch({ effects: peopleCompartment.reconfigure(peopleFacet.of(next)) });
       tellNewPeople();
     },
-    accept: (id) => {
-      decide('accept', id);
+    accept: (id, done) => {
+      decide('accept', id, undefined, false, false, done);
     },
     acceptAllAndStopTracking: (done) => acceptAndStopAsked(false, done),
-    reject: (id) => {
-      decide('reject', id);
+    reject: (id, done) => {
+      decide('reject', id, undefined, false, false, done);
     },
     decideSeen: (decision, ids, seen, options) =>
       decide(decision, ids, seen, options?.bulk === true),
@@ -1309,7 +1344,6 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         shortcut: 'Mod-k',
         keyWhere: (state) => selectedImage(state) !== null,
         disabledReason: (state) => {
-          if (state.field(viewModeField) === 'raw') return CROP_RAW;
           const image = imageInSelection(state);
           if (image === null) return CROP_NO_IMAGE;
           // A crop points the picture at a copy, and its address is in a link definition (#1849).

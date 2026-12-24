@@ -400,4 +400,20 @@ describe('Plain and Clean (#2336)', () => {
       expect(badges(editor), `${mode}, then Redlines`).toHaveLength(1);
     }
   });
+
+  it('leave none of the lines that Redlines drew, and Redlines draws them again (#2193)', async () => {
+    const { editor } = mount(doc(IDS.slice(0, 3)));
+    layOut(editor);
+    await frame();
+    // Drawn in Redlines first, so that none after the switch is the switch's doing.
+    expect(links(editor)).toHaveLength(2);
+    for (const mode of ['raw', 'clean'] as const) {
+      editor.setViewMode(mode);
+      await frame();
+      expect(links(editor), mode).toHaveLength(0);
+      editor.setViewMode('redlines');
+      await frame();
+      expect(links(editor), `${mode}, then Redlines`).toHaveLength(2);
+    }
+  });
 });

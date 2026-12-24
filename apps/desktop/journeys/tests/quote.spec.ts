@@ -80,7 +80,7 @@ test.describe('Quote @blocks', () => {
       // An edit fades the docked toolbar; the pointer's move brings it back.
       await j.page.mouse.move(300, 300);
       await j.page.mouse.move(310, 305);
-      await toolbar.locator('.rl-toolbar-top', { hasText: 'Insert' }).click();
+      await toolbar.locator('.rl-toolbar-top', { hasText: 'Paragraph' }).click();
     };
     const quote = toolbar.locator('.rl-toolbar-item[data-command="block.quote"]');
 

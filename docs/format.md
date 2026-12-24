@@ -3005,7 +3005,24 @@ A new paragraph.<!--split v2pc-->
   text is as it was before it was typed. The letter typed on the new item after Enter at the end of
   a list item, in one insertion with the split, leaves the new item, empty, as Enter made it; the
   letter typed on the line after a heading, or after Enter twice, a block of its own, leaves the
-  line breaks that Enter wrote, with no mark.
+  line breaks that Enter wrote, with no mark. Where the blocks hold text of another person's pending
+  insertion or replacement past their first character, their markers stay in the text, and the
+  deletion is written in pieces around them: it takes the break in front of the blocks, with the
+  first block's prefix (`- `, `> `), not the one after
+  (`Before.<!--del ab12 ⏎⏎The --><!--ins k3x9--><!--del ab12 new-->…`), so that no opener starts a
+  line and takes it for its own (§3.3), which would part the block in some order of deciding. It does
+  so only behind a line that ends in text a marker may follow (a paragraph, a heading or an item
+  with text, a table row: not a fence, a rule, a link reference definition, or an item or heading
+  with no text), and not where the break after holds a setext heading's underline; a write in that
+  form that reads otherwise is written without it. Elsewhere, and with no block in front, it is
+  widened (§3.12) at the top level, unless it takes all the text of the body, and in a container
+  the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
+  #2471).
+- Text typed over a range that starts a line's text and holds another person's insertion or
+  replacement takes the place of the range's first piece, as its replacement, and the other pieces
+  are deleted (`<!--sub ab12 The -->⏎⏎X<!--/ab12--><!--ins k3x9--><!--del cd34 new-->…`): typed
+  after the old text, every piece would start the line in some order of deciding (#2401). Only for
+  marks within one line, and never next to an emphasis delimiter.
 - A replacement that takes away all the text of such a line but keeps the line break after it, as
   an agent's `str_replace` can, asks for a line with nothing but white space on it. Where the closer
   of another person's mark stays on that line, the deletion stands there, as asked. Otherwise its
@@ -4692,6 +4709,15 @@ wrote before. An edit that writes a replacement inside the new text of one whose
 line break is written too; every order reads alike, and only the line breaks at the file's end can
 differ by order (#2318 is the writer's change that will place the inner closer).
 
+A bare line break typed inside list items or quotes (as an agent's edit sends it, with none of
+the containers' indents or `>` marks after it) is written as typed. Where that write would replace
+a unit whose old text holds another person's pending change, or is refused, the break is written
+with the line's continuation prefix after it instead, but only where the two read alike in the
+newest view, in plain CommonMark: in a paragraph, where the bare line is a lazy line of the same
+paragraph (#2371). On a heading's, a code block's or a table row's line, right after an item's
+marker, at a line's start, or before text that starts a block, the bare line leaves the item or the
+quote and the prefixed one would not: the break is written as typed there, or refused, as before.
+
 A unit that ends in a fenced block, in a tight item with a sibling item right after it, has no
 line of its own for its closer: a line there would loosen the list, and no blank line is there to
 take. Its replacement widens to the list (#2311), and another person's change in a later item of
@@ -6354,6 +6380,12 @@ A file changes only when its content does.
   item's text (no blank line between), where the blank line under the opener would loosen a tight
   list; there, text typed into an empty callout is asked about before it is made without tracking,
   as it was.
+  A bare line break typed in a div's body inside a list item (as an agent's edit sends it, with
+  none of the item's indent after it) puts its new line at the left edge, a lazy line of the
+  paragraph. Where that write would replace a unit whose old text holds another person's pending
+  change, or is refused, the break is written with the line's indent after it instead, which reads
+  as the same paragraph: a split beside their mark, two items deep as one item deep (#2371). The
+  same holds for a bare break on any line inside list items or quotes, in every dialect (§3.12).
   In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
   on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
   `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the
@@ -6556,6 +6588,29 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   deciding the two reads alike. Where neither holds (the table in a quote or an item inside their
   mark, or an order that reads otherwise), the edit is refused (`GRID_TRACK`) and the editor asks
   to make it untracked.
+- **Beside a grid table, the same holds** (#2289). In a file with a grid table, a tracked edit (typed,
+  deleted, pasted, an agent's) or a format change (not the quote command, and not a block move or a
+  format of several ranges at once) that writes a replacement or a deletion, in the blocks beside
+  the table (the ones the write touches, and the block right before and after them; the table in
+  their text or in the old text of a pending change there), and whose replacement would take another
+  person's pending change into its old text, or their comment or highlight that its new text no
+  longer holds, is written as above: the edit as this section fits it beside the table (the blank
+  line kept; a block typed at a rule's end goes past the blank line, or at the rule's end as a
+  replacement of the table that holds it apart), then the unit alone, inside their insertion,
+  comment or highlight around it, their change beside it left out where every order reads alike.
+  The table stands in the file and in both views. Where no such write exists, the edit is refused
+  with `GRID_TRACK`, and the editor asks to make it untracked, which keeps their changes. Where the
+  edit made untracked removes their highlight or comment, or changes the text of a pending change
+  of theirs, `GRID_TRACK` says so and names them ("Making it without tracking also removes Bo
+  Chen's highlight.", "… also changes the text of Bo Chen's pending replacement."), and the
+  question offers it in those words. Where the edit made untracked would lose a pending change of
+  theirs (a deletion of a paragraph that holds it), or part it into two marks of theirs, it is
+  refused with "This edit beside a grid table would take in another person's pending change.
+  Accept or reject it first.", and the editor asks whether to accept it, naming whose it is, then
+  makes the edit tracked (as for another person's line break, §3.12); the edit made untracked is
+  never offered there. Where the edit made
+  untracked is refused too, nothing is asked: the refusal stands. Elsewhere, and two blocks or more
+  from a table, the old text of a replacement may hold another person's marks (§3.12).
 - **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
   another, the last first, each to the table as the ones after it left it, and written as one
   change of the table.
@@ -6590,8 +6645,8 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
     can't be typed in: the table would be misread. Type in a cell." Any character there leaves a
     line that pandoc misreads, and no cell is on the line to take it.
   - a tracked change in or right beside a table that is not written as the replacement, or whose
-    replacement would leave a marker against the table: "A change in a grid table can't be tracked
-    here.", after which the editor asks whether to make the edit without tracking. The writer that
+    replacement would leave a marker against the table, or take another person's change in: "A change
+    in or beside a grid table can't be tracked here.", after which the editor asks whether to make the edit without tracking. The writer that
     is asked for the fine forms alone (`fineEdits`) says it for every edit in a table, and the
     editor, or the writer of an agent's edit (§3.11), then writes the replacement; a keystroke at
     several carets is not written as a replacement anywhere (§3.12), and is asked about.

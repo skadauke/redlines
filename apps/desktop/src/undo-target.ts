@@ -3,7 +3,7 @@
 // a field of Preferences), which the app can't see, and Undo and Redo go to it as they always did.
 
 /** Whether `element` is a field that takes text, as a person types in it. */
-function takesText(element: Element): boolean {
+export function takesText(element: Element): boolean {
   if (element instanceof HTMLTextAreaElement) return true;
   if (element instanceof HTMLInputElement) {
     return ![

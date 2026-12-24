@@ -3,12 +3,17 @@
 // the ones it imports use nothing of Node: everything of the machine arrives through `CliIo`, so
 // the same logic runs in Node and in the QuickJS of the `redlines` program.
 
-import { dialectOfName, EditError } from '@redlines/format';
+import { dialectOfName, EditError, useGridTables } from '@redlines/format';
 import type { MarkdownDialect } from '@redlines/format';
+import { gridFitting } from '@redlines/format/grid-fit';
 import { COMMANDS, UsageError } from './commands.ts';
 import type { Command } from './commands.ts';
 import { cannot, readText, readTextOptions, saveText } from './files.ts';
 import { isPlainOnly } from './plain-only.ts';
+
+// Edits in a grid table of a `.qmd` or `.Rmd` file are fitted to it (format §9.7): the command line
+// has the fitting from the start, which the library leaves to its host (#2237).
+useGridTables(gridFitting);
 
 /**
  * The file open in Redlines (#1351): its text as the window holds it, unsaved edits and all, and

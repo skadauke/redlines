@@ -1,6 +1,7 @@
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { suggestReplace } from './agent.ts';
+import { expectSound } from './oracle.ts';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
 import { accept, acceptAll, canReject, reject, rejectAll } from './decide.ts';
@@ -612,10 +613,12 @@ describe('a closer is not left at the start of a line (format §3.2)', () => {
       'exporter stays.',
       { k3x9: 'bo' },
     );
+    // On the line of the text above, with the break in front: no opener starts a line (#2401).
     expect(body).toBe(
-      'Intro.\n\n<!--del w2rf The old -->\n\n<!--ins k3x9-->\n\n<!--del w2rf very -->\n\n' +
-        '<!--/k3x9--><!--del w2rf exporter stays.\\n\\n-->\n\n**End** of the file.',
+      'Intro.<!--del w2rf \\n\\nThe old --><!--ins k3x9--><!--del w2rf very --><!--/k3x9-->' +
+        '<!--del w2rf exporter stays.-->\n\n**End** of the file.',
     );
+    expectSound('', after);
     expect(newest(after)).toBe('Intro.\n\n**End** of the file.');
     expect(bodyText(applyChanges(after, rejectAll(after)))).toBe(
       'Intro.\n\nThe old exporter stays.\n\n**End** of the file.',
@@ -657,7 +660,11 @@ describe('a closer is not left at the start of a line (format §3.2)', () => {
       'four',
       { k3x9: 'bo' },
     );
-    expect(item.body).toContain('<!--/k3x9--><!--del w2rf  four\\n- -->\n  five');
+    expect(item.body).toBe(
+      '- one<!--del w2rf \\n- two --><!--ins k3x9--><!--del w2rf three--><!--/k3x9-->' +
+        '<!--del w2rf  four-->\n- five',
+    );
+    expectSound('', item.after);
     expect(newest(item.after)).toBe('- one\n- five');
   });
 
