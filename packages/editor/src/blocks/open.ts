@@ -543,8 +543,15 @@ export function requestedLine(tr: Transaction, request: OpenRequest): Line {
     // line at the run's edge. The line the key planned is the one at its place in the run.
     return tr.newDoc.line(line.number - at.index + request.locate.index);
   }
-  // A blank line the mapping found stays (the tracked layer's markers round it change its context).
-  if (BLANK_LINE.test(line.text) || sameLocate(at, request.locate)) return line;
+  if (sameLocate(at, request.locate)) return line;
+  // A blank line the mapping found stays (the tracked layer's markers round it change its context),
+  // but for one past the text the key planned round it, where the write replaced that text whole
+  // and the mapping put the line after it (⌘↩ in an item of a list with text after it, #2230):
+  // there, the line that reads as the planned one, if the write has one.
+  if (BLANK_LINE.test(line.text)) {
+    const past = at && at.above !== request.locate.above && at.above === request.locate.below;
+    return (past && locatedLine(tr, request.locate, line.number)) || line;
+  }
   return locatedLine(tr, request.locate, line.number) ?? line;
 }
 

@@ -326,6 +326,19 @@ re-run. For the change that made a bold change, a row move and a typed edit read
 single decisions: the branch refused 42 decisions that main wrote, and in every one of them main's
 result read otherwise in some order, or reached a dead end.
 
+An agent's change of blocks written as one replacement (format §3.11, #2187, #2305) is held by
+`agent-blocks.test.ts`:
+- a random suite over edited and random documents: every change of blocks written whole reads as
+  asked, rejected gives the file's bytes back, and reads alike in every order;
+- rows for a pending split, the agent's own, beside the blocks, and in the item above them, in a
+  quote, in an item and with CRLF;
+- rows that hold a write in a piece of a long file to the file's own write, byte for byte, with the
+  edit after or inside each HTML block that a blank line doesn't end;
+- a random suite that holds the quick answer for words changed inside a line to the answer read
+  from every block.
+The review's differential compared the writer with the Epic's over 5,348 agent edits: nothing that
+was sound became wrong or refused.
+
 ### A change on disk under unsaved edits: `packages/editor/src/tracked`
 
 `outside-change.test.ts` holds what a window brings in when its file changes on disk under unsaved
@@ -481,6 +494,13 @@ its case; each is a bug. The list is what has been found, not a count of what is
   person's change in it, is asked about (16 rows). In 1 MB with 5,000 definitions a key beside
   another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
   a key that took 2.3 s); at 100 definitions the difference is within noise.
+
+- A Return (or any edit that writes a replacement) inside the new text of a replacement of code
+  that ends the document, whose closer takes the line break in front of it (format §3.5, #2019), is
+  written as before: the writer puts the inner closer on a line of its own above the outer one, and
+  every order reads alike as CommonMark reads it, but the trailing line breaks of the file differ
+  by one with the order of deciding the two (63 of the 10,640 rows of #2310's review, all indented
+  code; pinned as known in `code-end.test.ts`). The writer's change is #2318.
 
 - In a `.qmd` or `.Rmd` file, text typed on the line right under a div's opening fence is a plain
   insertion with its opener alone on that line (format §9.4, #2268), which the judge of a pandoc
