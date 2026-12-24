@@ -74,6 +74,7 @@
     "allow-open-preferences",
     "allow-open-welcome",
     "allow-open-window",
+    "allow-open-welcome-document",
     "allow-opened-files",
     "allow-paste-in-field",
     "allow-pick-images",
