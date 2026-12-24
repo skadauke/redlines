@@ -123,6 +123,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'disable',
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
+  [
+    'packages/editor/src/blocks/text-drag.ts',
+    'cantMoveTheirs(plan.theirs, plan.beside)',
+    'keep',
+    "a text drag that would land another person's change as the mover's is asked about (#2460); this is the floor where no host can ask (an embed), as typing's untrackable edit is refused there",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   [
     'packages/editor/src/blocks/edits.ts',
@@ -293,6 +299,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'NOT_IN_CELL_HINT',
     'disable',
     'a block command run past its gray in a table cell says the gray reason and writes nothing (#1784)',
+  ],
+  [
+    'packages/editor/src/blocks/keys.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
+  ],
+  [
+    'packages/editor/src/nesting.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
   ],
   [
     'packages/editor/src/images.ts',
