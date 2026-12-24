@@ -5,8 +5,9 @@
 // container's line, the blocks are deleted as blocks again, the heading with its `## `, and the
 // quote stays a quote (format §3.4). That form is kept only where each of the author's new marks
 // can be accepted and rejected alone (#2555's review): with another person's substitution or
-// deletion in the heading it can't, and the deletion is written in pieces where they read as Track
-// Changes off makes it, or else widened or refused, never joined.
+// deletion in the heading it can't, and the deletion is written in pieces, ending in front of the
+// next block's `> ` or `- ` where the range does, where they read as Track Changes off makes it, or
+// else widened or refused, never joined.
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -19,10 +20,29 @@ import { ada, context, file } from './test-helpers.ts';
 import { fineEdit, trackedEdit } from './track.ts';
 import type { EditContext, TextChange } from './types.ts';
 import { newestView } from './views.ts';
+import { untrackedEdit } from './untracked.ts';
 import { readsOtherMicromark } from './widen.ts';
 
 const IDS = ['vsbr', 'vsbs', 'vsbt', 'vsbu'];
 const viewOf = (text: string) => newestView(text).text.replace(/\s+$/, '');
+
+/** The ledger `file` writes for these marks, after Ada's write (her mark first). */
+const ledger = (marks: Record<string, 'ada' | 'bo'>, eol: string) =>
+  [
+    '<!-- redlines',
+    "# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.",
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    ...Object.entries(marks).map(
+      ([id, by]) =>
+        `  ${id}: {by: ${by}, at: ${by === 'ada' ? '2026-10-31T09:00Z' : '2026-10-13T22:30Z'}}`,
+    ),
+    '-->',
+    '',
+  ].join(eol);
 
 /**
  * Each new mark of `after` (not in `before`; no comment) accepted alone and rejected alone, in the
@@ -119,8 +139,9 @@ describe('a deletion from a heading’s text to a quote’s line, over other peo
   it('the random suite’s document at seed 206: a heading under front matter, then a paragraph', () => {
     // `track.test.ts` at REDLINES_SEED=206, step 1: Delete from the heading, over Bo's and Cy's
     // marks, to the paragraph under it. The blocks deleted as blocks leave the author's deletion
-    // undecidable alone while Bo's substitution is pending, and the pieces keep the heading's `## `
-    // on the paragraph: refused, and the editor asks.
+    // undecidable alone while Ada's deletion in the heading is pending, and the pieces keep the
+    // heading's `## ` on the paragraph, which has no prefix to keep (#2555's second review): refused,
+    // and the editor asks.
     const seed = JSON.parse(
       readFileSync(new URL('./fixtures/track-seed-206.json', import.meta.url), 'utf8'),
     ) as { text: string; edit: TextChange; author: string };
@@ -128,9 +149,12 @@ describe('a deletion from a heading’s text to a quote’s line, over other peo
       author: { handle: seed.author, name: seed.author },
       time: '2026-11-01T10:00Z',
     };
-    expect(() => trackedEdit(seed.text, seed.edit, ctx)).toThrow(
-      /joining the blocks after it to the text above, around .+'s /,
-    );
+    // Named by the mark the blocks couldn't be decided around: Ada's deletion inside the heading.
+    for (const write of [trackedEdit, fineEdit]) {
+      expect(() => write(seed.text, seed.edit, ctx)).toThrow(
+        /^This deletion can't be tracked without joining the blocks after it to the text above, around Ada Lovelace's deletion\.$/,
+      );
+    }
   });
 
   it('a heading, Bo’s text, and the paragraph under it: the paragraph is no heading', () => {
@@ -147,17 +171,23 @@ describe('a deletion from a heading’s text to a quote’s line, over other peo
     expect(readsOtherMicromark(text, changes)).toBe(false);
   });
 
-  it('the random suite’s document at seed 73: refused, never the quote’s line on the heading', () => {
+  it('the random suite’s document at seed 73: in pieces to the quote’s `> `, which stays', () => {
     // `track.test.ts` at REDLINES_SEED=73: a heading, a callout and a quote, with pending marks of
     // three people in every block; Delete from the heading's text to the quote's line. The blocks
-    // can't be decided alone, the pieces put the quote's line on the heading: refused.
+    // can't be decided alone; the pieces end where the range does, in front of the quote's `> `
+    // (#2555's second review), and read as Track Changes off makes the edit.
     const seed = JSON.parse(
       readFileSync(new URL('./fixtures/track-seed-73.json', import.meta.url), 'utf8'),
     ) as { text: string; edit: TextChange };
     const ctx: EditContext = { author: ada, time: '2026-11-01T10:00Z' };
-    expect(() => fineEdit(seed.text, seed.edit, ctx)).toThrow(
-      /joining the blocks after it to the text above, around .+'s /,
-    );
+    for (const write of [trackedEdit, fineEdit]) {
+      const after = applyChanges(seed.text, write(seed.text, seed.edit, ctx));
+      expect(newestView(after).text).toBe(
+        newestView(applyChanges(seed.text, untrackedEdit(seed.text, seed.edit))).text,
+      );
+      expect(after.slice(seed.edit.from, seed.edit.to + 400)).toMatch(/-->> /);
+      expect(parse(after).warnings).toEqual([]);
+    }
   });
 });
 
@@ -238,10 +268,17 @@ describe('a range that ends inside a setext underline', () => {
 });
 
 describe('a CRLF range that ends between a line break’s `\\r` and its `\\n`', () => {
-  // No editor key makes one: the editor's document has LF line breaks only, and the file's CRLF
-  // are put back on the way out (`packages/editor/src/line-breaks.ts`). Pinned as written, from
-  // #2555's differential: the blocks deleted as blocks, Bo's insertion his, each of Ada's marks
+  // No caller makes one. The editor's document has LF line breaks only, and the file's CRLF are put
+  // back on the way out (`packages/editor/src/line-breaks.ts`). The agents' tools and the command
+  // line take text, never offsets (`suggestReplaceAsOne`): both texts go through `inEol`, to the
+  // file's line breaks, and the ranges come from word hunks, where a line break's `\r\n` is one
+  // token, or from the heads and tails of two such texts. Only a direct call can. Pinned as written,
+  // from #2555's differential: the blocks deleted as blocks, Bo's insertion his, each of Ada's marks
   // decided alone.
+  const written =
+    '<!--del vsbr ## Head -->\r\n\r\n<!--ins k3x9-->\r\n\r\n<!--del vsbr new-->\r\n\r\n' +
+    '<!--/k3x9--><!--del vsbr  words\\n\\n\\n\\n-->\r\n\r\nUnder new line.\r\n\r\n' +
+    ledger({ vsbr: 'ada', k3x9: 'bo' }, '\r\n');
   for (const write of [trackedEdit, fineEdit]) {
     it(`a heading over blank lines, ${write.name}`, () => {
       const text = file('## Head <!--ins k3x9-->new<!--/k3x9--> words\n\n\n\nUnder new line.', {
@@ -255,24 +292,50 @@ describe('a CRLF range that ends between a line break’s `\\r` and its `\\n`', 
         context(ada, IDS),
       );
       const after = applyChanges(text, changes);
-      expect(after).toMatch(/^<!--del [a-z0-9]{4} ## Head -->\r\n/);
+      expect(after).toBe(written);
       expect(readsOtherMicromark(text, changes)).toBe(false);
-      expect(parse(after).marks.find((mark) => mark.id === 'k3x9')?.entry.by).toBe('bo');
       expectEachDecidedAlone('between CR and LF', text, after);
     });
   }
 });
 
-describe('the words of the refusal', () => {
-  it('name whose change it is', () => {
-    const text = file('## Head <!--sub k3x9 old-->new<!--/k3x9--> words\n\n> Quote new line.', {
-      k3x9: 'bo',
-    });
-    const edit = { from: text.indexOf('Head'), to: text.indexOf('> Quote'), insert: '' };
-    expect(() => fineEdit(text, edit, context(ada, IDS))).toThrow(
-      /joining the blocks after it to the text above, around Bo Chen's replacement\.$/,
-    );
-  });
+describe('Bo’s substitution in the heading, to a quote’s or a list’s line (#2555’s second review)', () => {
+  // The pieces end where the range does, in front of the next block's `> ` or `- `, which stays:
+  // the newest view is what Track Changes off makes, rejecting Ada's deletion gives the old file
+  // back, and Bo's substitution stays his, outside her mark. Before, the last piece took the break
+  // with the prefix, and the deletion was refused (`fineEdit`) or folded into a replacement.
+  const rows: [string, string, string][] = [
+    ['a quote (C9)', '> Quote new line.', '> Quote'],
+    ['a list (C13)', '- Item new line.', '- Item'],
+  ];
+  for (const eol of ['\n', '\r\n']) {
+    for (const [name, block, end] of rows) {
+      for (const write of [trackedEdit, fineEdit]) {
+        it(`${name}, ${write.name}${eol === '\n' ? '' : ', CRLF'}`, () => {
+          const text = file(`## Head <!--sub k3x9 old-->new<!--/k3x9--> words\n\n${block}`, {
+            k3x9: 'bo',
+          }).replaceAll('\n', eol);
+          const changes = write(
+            text,
+            { from: text.indexOf('Head'), to: text.indexOf(end), insert: '' },
+            context(ada, IDS),
+          );
+          const after = applyChanges(text, changes);
+          expect(after).toBe(
+            '## <!--del vsbr Head --><!--sub k3x9 old--><!--del vsbr new--><!--/k3x9-->' +
+              `<!--del vsbr  words\\n\\n-->${block}${eol}${eol}` +
+              ledger({ vsbr: 'ada', k3x9: 'bo' }, eol),
+          );
+          expect(newestView(applyChanges(after, reject(after, 'vsbr'))).text).toBe(
+            newestView(text).text,
+          );
+          expect(readsOtherMicromark(text, changes)).toBe(false);
+          expectSound(name, after);
+          expectEachDecidedAlone(name, text, after);
+        });
+      }
+    }
+  }
 });
 
 // A timing test, run with REDLINES_COST set as the others are: a busy machine can't time it. The
