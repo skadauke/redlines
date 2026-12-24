@@ -4476,7 +4476,7 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   at the start of the next block's text (`Before.⏎⏎<!--del k3x9 pw-->⏎⏎After.`, `x` typed after
   `pw`, gives `Before.⏎⏎<!--del k3x9 pw-->⏎⏎xAfter.`): past an item's marker and a task's box, a
   heading's `#`s and a quote's `>`s. In front of any other block's syntax (a fence, a table, a rule,
-  HTML, indented code) the text would change that block, and the edit is written as it was. In front of the opener it would end the
+  HTML, indented code) the text would change that block, and is not yet placed so (#2565). In front of the opener it would end the
   carrier's reach and join the paragraphs, and rejecting the deletion would bring its text back in
   the paragraph after (#2547). Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part
