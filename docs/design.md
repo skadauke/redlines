@@ -2467,8 +2467,18 @@ syntax Markdown needs, and never shows them.
   off: written at the end of the line above, so the done line, its box and anyone's marks on it
   stay as they are, the new item with one space after its box. Where the item's container has no
   line of text above it (the file's first line, a blank line alone above it, a quote's first line),
-  where the item above ends in a code fence, or where a pending split is on the line above or made
-  it, the new item takes a copy of the box, as before (#2285).
+  where the item above ends in a code fence, where a pending split is on the line above or made
+  it, the new item takes a copy of the box, as before (#2285). A task not done in a list of `*`,
+  under an item, takes the same write, at the end of the line above, so that another person's marks
+  in the list stay theirs (#2190). In a loose list in a quote, the write at the end of the item
+  above holds a blank line of the quote's own (`>`) too, since a mark's opener at the end of the
+  quote's blank line would make it no blank line: the list stays as loose as it was, and reads as
+  Track Changes off writes it. At the start of a list's first item in a quote, right under a line
+  of the quote's own text (a paragraph, a callout's title), the new item and the blank line it
+  needs go in at the end of that line, one insertion, so that another person's marks in the item
+  or the list are not taken into a replacement (#2368). A first task item whose own text holds
+  another person's mark, with no such line above it, has no write that keeps the mark: the key
+  asks to make the edit without tracking.
   In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
   Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
   so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
