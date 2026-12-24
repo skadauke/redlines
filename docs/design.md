@@ -384,7 +384,8 @@ The window, on the desktop:
   over the same selection made by hand writes. ⇧⌘A selects the whole document at once. Edit ›
   Select More (⌘A) and Select All (⇧⌘A) are the app's own items, and both are in the command
   palette; in a text field (a comment box, a reply box, the find bar, a field of Preferences)
-  either selects the field's text and keeps the focus there. In a
+  either selects the field's text and keeps the focus there; with a button, a checkbox, a radio
+  button or a list in front, outside the document, neither does anything (#2193). In a
   Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
 - **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
@@ -2371,7 +2372,9 @@ Export as PDF are built.
   browser, is left to the HTML.
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
   the same gap as a dropped file, in the list item under the pointer or between blocks, with the
-  same drop line. It is the project's own file, so it is
+  same drop line. In Plain, the source, it goes in as text at the text under the pointer, or at the
+  caret off the text, with no drop line, as a file dropped from Finder does there (#2193); with Track
+  Changes on, Plain takes no such drag. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
   insertion with Track Changes on, and is refused where an image may not go (in code, say). A
   picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop
