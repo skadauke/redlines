@@ -2125,10 +2125,13 @@ closer. Their mark follows the closer, live:
   order, neither throws nor leaves a line that is not its old or its new line.
 - With Track Changes off, the same change writes the plain prefix (`> 1. beta ` and the rest of the
   line as it was) and leaves their mark untouched.
-- The block's later lines are left as they are where they read in the new block anyway: a
-  paragraph's lazy continuation lines, or an item's indented lines under a quote put on the item.
-  Where a later line wouldn't read in the new block (a second item, a line that begins another
-  block), the form isn't used, and the change is written another way or asked about (§2.6).
+- The block's later lines are left as they are: lazy lines of the quote, a paragraph's continuation
+  lines or an item's indented lines. So the newest view's bytes differ from what Quote writes with
+  Track Changes off (no `>` on those lines) while it reads the same. The form is used only where
+  every later line of the block is such a lazy line, which the writer checks: the file it writes
+  must read as the change's plain write would. Where a later line wouldn't (a second item, a fence,
+  a heading, a line in a marker), it isn't used, and the change is written another way or asked
+  about (§2.6).
 - The form isn't used where the line's start is anything but a container's prefix (a substitution
   there would start mid-line), or where it would leave a marker at a line's start (`- ` alone in
   front of a word makes the item read otherwise). It is kept only where the file reads as its newest

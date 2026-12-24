@@ -21,7 +21,7 @@ import { scan } from './scan.ts';
 import { fuzzCount, fuzzTimeout, listDocument, randomDocument, seeded } from './random-docs.ts';
 import { ada, bodyOf, context, expectEachLineOldOrNew, file, thread } from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
-import { newestView } from './views.ts';
+import { newestView, originalView } from './views.ts';
 
 /** Ids enough for a write that tries several forms (#2423): a level deeper parted around three marks
  * of a paragraph tries its parts as the edits reach, then to the lines' ends, then the unit, and
@@ -615,22 +615,59 @@ const PLAIN_FIRST_LINE = /^ {0,3}(?![>#|`~<]|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t
  * level, and there are two or more. `doc` is the text the changes `untracked` are made in: `source`
  * itself, or its newest view where it holds marks.
  */
-/** Whether the one mark `written` adds is a line's prefix substituted alone (§3.3): a
- * substitution whose old text is on one line and whose opener stands alone on its line. */
-function prefixedAlone(source: string, written: string): boolean {
+/**
+ * Whether the one mark `written` adds is a quote's `> ` put on a line's prefix alone (§3.3, "A
+ * line's prefix, substituted alone"), by its shape: one substitution, its opener alone on its line,
+ * its old text on one line, its new text that old text with `> ` in front, and its closer at the
+ * end of the line or right before a marker of a mark that was there.
+ */
+function quotePrefixed(source: string, written: string): boolean {
   const before = new Set(parse(source).marks.map((mark) => mark.id));
-  const added = parse(written).marks.filter((mark) => !before.has(mark.id));
+  const read = parse(written);
+  const added = read.marks.filter((mark) => !before.has(mark.id));
   const [mark, ...more] = added;
-  if (!mark || more.length > 0 || mark.kind !== 'sub') return false;
-  const segment = mark.segments[0];
+  const segment = mark?.segments[0];
+  if (!mark || more.length > 0 || mark.kind !== 'sub' || mark.segments.length !== 1) return false;
+  if (!segment?.carrier || segment.payload === undefined || /[\r\n]/.test(segment.payload)) {
+    return false;
+  }
+  const lineStart = written.lastIndexOf('\n', segment.open.from - 1) + 1;
+  if (!/^[> \t]*$/.test(written.slice(lineStart, segment.open.from))) return false;
+  if (written.slice(segment.carrier.to, segment.content.to) !== `> ${segment.payload}`) {
+    return false;
+  }
+  const rest = written.slice(segment.close?.to ?? segment.content.to);
+  const theirs = read.marks.filter((one) => before.has(one.id));
+  const at = segment.close?.to ?? -1;
   return (
-    mark.segments.length === 1 &&
-    segment?.payload !== undefined &&
-    !/[\r\n]/.test(segment.payload) &&
-    /^[> \t]*$/.test(
-      written.slice(written.lastIndexOf('\n', segment.open.from - 1) + 1, segment.open.from),
-    ) &&
-    /^\r?\n/.test(written.slice(segment.open.to))
+    /^\r?\n|^$/.test(rest) ||
+    theirs.some((one) => one.segments.some((part) => part.open.from === at))
+  );
+}
+
+/**
+ * For a write in a line prefix's form (`quotePrefixed`), whose later lines are lazy lines of the
+ * quote: the newest view reads (micromark) as `wanted`, the plain edit's newest view, and its bytes
+ * are `wanted`'s but for lazy lines without their `> `; the old view reads as the file's did. Where
+ * no line is lazy this is the text comparison and more.
+ */
+function expectPrefixReadsAlike(label: string, doc: string, after: string, wanted: string): void {
+  const newest = newestView(after).text;
+  expect(readHtml(newest), `${label}: newest`).toBe(readHtml(wanted));
+  // Line by line, the bytes are the plain edit's, but for a lazy line, which lacks the `> ` the
+  // plain edit put after its container's prefix.
+  const got = shown(newest).split('\n');
+  const plain = shown(wanted).split('\n');
+  expect(got.length, `${label}: lines`).toBe(plain.length);
+  for (const [n, line] of got.entries()) {
+    const want = plain[n] ?? '';
+    if (line === want) continue;
+    const lead = /^(?:> ?)*/.exec(line)?.[0] ?? '';
+    const rest = line.slice(lead.length);
+    expect(want, `${label}: line ${n + 1}`).toBe(rest === '' ? `${lead}>` : `${lead}> ${rest}`);
+  }
+  expect(readHtml(originalView(after).text), `${label}: old`).toBe(
+    readHtml(originalView(doc).text),
   );
 }
 
@@ -850,6 +887,49 @@ describe('a quote level over random documents', () => {
     },
   );
 
+  // The check of a write in a line prefix's form reads the quote: a later line that is no lazy
+  // line of it fails.
+  describe('expectPrefixReadsAlike', () => {
+    const LEDGER = { qnxz: 'bo', k3x9: 'ada' };
+    const check = (body: string, written: string, wanted: string) => {
+      const doc = file(body, { qnxz: 'bo' });
+      const after = file(written, LEDGER);
+      expect(quotePrefixed(doc, after), written).toBe(true);
+      return () => expectPrefixReadsAlike(written, doc, after, wanted);
+    };
+    it('holds where the later line is lazy', () => {
+      expect(
+        check(
+          'One <!--hl qnxz-->two<!--/qnxz-->\nthree.',
+          '<!--sub k3x9 One -->\n\n> One <!--/k3x9--><!--hl qnxz-->two<!--/qnxz-->\nthree.',
+          '> One two\n> three.',
+        ),
+      ).not.toThrow();
+    });
+    it.each([
+      [
+        'a second paragraph',
+        'One <!--hl qnxz-->two<!--/qnxz-->.\n\nThree.',
+        '<!--sub k3x9 One -->\n\n> One <!--/k3x9--><!--hl qnxz-->two<!--/qnxz-->.\n\nThree.',
+        '> One two.\n>\n> Three.',
+      ],
+      [
+        "a list's second item",
+        '- a <!--hl qnxz-->x<!--/qnxz-->\n- b',
+        '<!--sub k3x9 - a -->\n\n> - a <!--/k3x9--><!--hl qnxz-->x<!--/qnxz-->\n- b',
+        '> - a x\n> - b',
+      ],
+      [
+        'a fenced line',
+        'One <!--hl qnxz-->x<!--/qnxz-->\n```\ncode\n```',
+        '<!--sub k3x9 One -->\n\n> One <!--/k3x9--><!--hl qnxz-->x<!--/qnxz-->\n```\ncode\n```',
+        '> One x\n> ```\n> code\n> ```',
+      ],
+    ])('fails where the later line is %s', (_name, body, written, wanted) => {
+      expect(check(body, written, wanted)).toThrow();
+    });
+  });
+
   // Seed 843 at 1,000 draws (#2175): Quote at a caret deep in a list right under indented code with
   // a blank line in it writes the replacement's opener between the code's two parts, so the file
   // reads the code as two blocks where its newest view has one. It fails until #2175 is fixed.
@@ -931,13 +1011,12 @@ describe('a quote level over random documents', () => {
           written++;
           const after = applyChanges(doc, changes);
           const apart = op === ON ? quotesApart(doc, view.text, edits, after) : undefined;
-          const newest = newestView(after).text;
           // A line's prefix substituted alone (§3.3) leaves the block's later lines lazy: the same
           // quote, read alike, with fewer `>`s.
-          if (op === ON && prefixedAlone(doc, after) && shown(newest) !== shown(wanted)) {
-            expect(readHtml(newest), label).toBe(readHtml(wanted));
+          if (op === ON && quotePrefixed(doc, after)) {
+            expectPrefixReadsAlike(label, doc, after, wanted);
           } else {
-            expect(shown(newest), label).toBe(shown(apart ?? wanted));
+            expect(shown(newestView(after).text), label).toBe(shown(apart ?? wanted));
           }
           expectHolds(label, doc, changes);
         }

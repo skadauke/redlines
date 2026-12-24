@@ -14,14 +14,54 @@ import { applyChanges } from './changes.ts';
 import { addPerson, commitEdit, eolOf, workingLedger } from './edit-support.ts';
 import { EditError } from './errors.ts';
 import { idsIn, newId } from './ids.ts';
+import { readHtml } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { encodePayload } from './payload.ts';
 import type { EditContext, MarkEntry, Parsed, TextChange } from './types.ts';
+import { newestView } from './views.ts';
 
 /** What a prefix substitution wrote: the changes, and the id of its mark. */
 export interface PrefixWrite {
   changes: TextChange[];
   id: string;
+}
+
+/**
+ * Whether the block's later lines, which the prefix form leaves as they are, are lazy lines of the
+ * block the change makes: the file after the write, newest, reads (micromark) as the same file with
+ * `insert` written at the start of every later line too, after the same container prefix `lead`.
+ * The block's later lines run to the first blank line (or the ledger); one that doesn't start with
+ * `lead`, or starts inside a marker, can't be read so, and isn't lazy. A block of one line has none.
+ */
+function laterLinesLazy(
+  text: string,
+  parsed: Parsed,
+  from: number,
+  insert: string,
+  lead: string,
+  written: string,
+): boolean {
+  const end = parsed.ledgerRange?.from ?? text.length;
+  const markers = parsed.marks.flatMap((mark) =>
+    mark.segments.flatMap((segment) => [segment.open, ...(segment.close ? [segment.close] : [])]),
+  );
+  const plain: TextChange[] = [{ from, to: from, insert }];
+  let at = text.indexOf('\n', from);
+  while (at >= 0 && at + 1 < end) {
+    const start = at + 1;
+    const next = text.indexOf('\n', start);
+    const line = text.slice(start, next < 0 || next > end ? end : next).replace(/\r$/, '');
+    if (line.slice(lead.length).trim() === '' && line.startsWith(lead.trimEnd())) break;
+    if (!line.startsWith(lead)) return false;
+    const after = start + lead.length;
+    if (markers.some((marker) => marker.from < after && after < marker.to)) return false;
+    plain.push({ from: after, to: after, insert });
+    at = next;
+  }
+  if (plain.length === 1) return true;
+  return (
+    readHtml(newestView(written).text) === readHtml(newestView(applyChanges(text, plain)).text)
+  );
 }
 
 /**
@@ -65,6 +105,7 @@ export function linePrefixWrite(
     const read = parse(applyChanges(text, changes));
     const mark = read.marks.find((one) => one.id === id);
     if (!mark || mark.segments.length !== 1 || read.warnings.length > 0) return null;
+    if (!laterLinesLazy(text, parsed, from, insert, lead, applyChanges(text, changes))) return null;
     return { changes, id };
   } catch (error) {
     if (error instanceof EditError) return null;

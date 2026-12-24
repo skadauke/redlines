@@ -46,6 +46,15 @@ describe("a line's prefix, substituted alone (§3.3)", () => {
       '> 1. beta café x',
     ],
     [
+      'a quote on a paragraph, its later line lazy',
+      'One <!--hl qnxz-->two<!--/qnxz-->\nthree.',
+      'One ',
+      '> ',
+      { qnxz: 'bo' },
+      '<!--sub k3x9 One -->\n\n> One <!--/k3x9--><!--hl qnxz-->two<!--/qnxz-->\nthree.',
+      '> One two\n> three.',
+    ],
+    [
       'a quote on a heading, its #s alone',
       '## gamma <!--ins m2bd-->new<!--/m2bd-->',
       '## ',
@@ -102,6 +111,9 @@ describe("a line's prefix, substituted alone (§3.3)", () => {
     ['the line starts with words, not a container', 'One <!--hl qnxz-->two<!--/qnxz-->', 'two'],
     ['the old text runs past its line', 'One\ntwo <!--hl qnxz-->x<!--/qnxz-->', 'One\ntwo '],
     ['the old text holds a marker', 'One <!--hl qnxz-->two<!--/qnxz-->', 'One <!--hl qnxz-->'],
+    ["a later line is a list's next item", '- a <!--hl qnxz-->x<!--/qnxz-->\n- b', '- a '],
+    ['a later line opens a fence', 'One <!--hl qnxz-->x<!--/qnxz-->\n```\ncode\n```', 'One '],
+    ['a later line opens a heading', 'One <!--hl qnxz-->x<!--/qnxz-->\n# Two', 'One '],
   ])('is not written where %s', (_name, body, old) => {
     expect(write(body, old, '> ', { qnxz: 'bo' }).done).toBeNull();
   });
