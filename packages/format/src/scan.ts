@@ -246,7 +246,9 @@ function indentedAfter(text: string, end: number, opened: FenceLead): number {
     if (quoted.depth > 0 && quoted.rest.trim() !== '') {
       const own = quoted.depth === opened.depth && lead >= item && lead < item + 4;
       const holder = open.filter((column) => column <= lead).at(-1);
-      const inside = own || (holder !== undefined && lead < holder + 4);
+      // (Left of every item, a quote that starts anew at the top level.)
+      const top = holder === undefined && lead < 4;
+      const inside = own || top || (holder !== undefined && lead < holder + 4);
       if (inside && columns(quoted.rest, quoted.base) >= (own ? opened.content : 0) + 4) {
         at = next;
         continue;
@@ -629,8 +631,13 @@ function scanText(
           continue;
         }
         // A quote at the left edge stands in no container: as an item's quote at column 0 (a fence
-        // four columns or more into it is indented code, read as a fence as before).
-        const edge = lead.depth > 0 && text[at] === '>' && lead.indent < 4 ? [0] : undefined;
+        // four columns or more into it is indented code, read as a fence as before). Where its
+        // markers stand apart (`>   > `), a list item in the quote may hold the inner one: read as
+        // before.
+        const edge =
+          lead.depth > 0 && lead.indent < 4 && /^>(?: ?>)*[ \t]*$/.test(fence[1] ?? '')
+            ? [0]
+            : undefined;
         const within = lead.within ?? above?.within ?? edge;
         const item = within?.at(-1);
         const opened = {
