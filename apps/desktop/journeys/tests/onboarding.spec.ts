@@ -365,14 +365,15 @@ test('the tour, by the keyboard alone: a change, the views and back, Bo’s chan
   await expect(card.locator('.rl-tour-tick.is-seen')).toHaveText(['Clean', 'Plain', 'Redlines']);
   await shot('4b-views-done');
 
-  // 3. Bo's change, pointed at: the next change from the top, accepted from its card.
+  // 3. Bo's change, pointed at: the first change from the top, accepted in Review Changes by A.
   await expect(card).toHaveAttribute('aria-label', 'Accept or reject');
   await expect(page.locator('.rl-tour-target')).toHaveCount(1);
   await shot('4c-decide');
   await page.keyboard.press('Meta+ArrowUp');
   await page.keyboard.press('Alt+Meta+BracketRight');
-  await page.keyboard.press('Meta+Shift+P');
-  await page.keyboard.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Review changes' });
+  await expect(review).toContainText('Replaced “every edit” with “each change”');
+  await page.keyboard.press('a');
   await expect(card.locator('.rl-tour-done')).toBeVisible();
 
   // 4. Done, in the middle of the window, takes the keys.
