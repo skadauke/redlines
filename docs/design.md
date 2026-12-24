@@ -1321,6 +1321,39 @@ mode has no counterpart in the desktop app.
     a space where its line breaks were. Preferences › Editor › Show line break marks (¶) shows a
     small ¶ at the break in its author's color (two breaks in a row read "¶¶"), and a struck ¶ for
     each line break deleted.
+- **A block moves by its handle, a selection or the keys** (#623, #2355). While the pointer is over
+  a block, the six-dot handle that a table and a picture have stands beside its first line, in the
+  margin left of the change bars, at their size (it follows the text, within their limits): a
+  paragraph's, a code block's, an item's (with what is nested in it, and a nested item alone), a
+  quote's, which takes the whole quote, and a heading's, which takes its section, the heading and
+  what is under it up to the next heading of its rank or higher. A click selects the block (⇧-click
+  adds it to the selection), and a drag moves it (where it has nowhere to go, an item alone in its
+  list, the handle's hint says only that a click selects it, and a drag does nothing): a room opens between blocks where it would land,
+  with the drop line in it, among its own siblings (format §3.14); a section lands only between
+  sections, before a heading of its rank or higher or at the end. A table and a picture keep their
+  own handles, and Plain has none. A press inside a selection of whole blocks drags them the same
+  way; a press inside any other selection drags its text, as a picture is dragged: a caret in the
+  drop line's blue stands where it would land among the words, its first words go with the
+  pointer, and letting go moves it there, selected, in one step to undo. That move is the text's
+  deletion where it was and its insertion where it lands, as a cut and a paste are, tracked with
+  Track Changes on by the rules every edit follows (it widens, or asks before going untracked,
+  and where no host can ask, as in an embed, it moves nothing and says why), and the text that
+  lands is its newest text. The marks in it go with it, each
+  still its author's, as a moved block's do: with Track Changes off the file's own text moves,
+  markers and all; with it on, text that holds another person's insertion, replacement or format
+  change would land as the mover's own words, so the move asks first, naming whose change it is,
+  and is made untracked, their change in it still pending; so does a tracked move that would take
+  another person's change beside the text into the mover's (a paragraph that starts with a
+  marker, whose tracked edit rewrites it whole). Another person's comment on the moved words goes
+  with them when Track Changes is off, and with it on stays on the deleted words where they were.
+  With Track Changes off nothing is asked: text with no marker in it, moved out of or into a
+  paragraph that starts with a marker, moves as the file has it. A piece that cuts a format or a mark in
+  two takes in the whole of it, so that it closes in both places (a paragraph that starts with a
+  marker is read for its formats and code as the format reads it, without its markers), and text with marks in it lands
+  after a mark it is dropped in, never in code. Plain has no text drag: there a press is the
+  editor's own, whose drag moves the file's text as it is. Letting go inside the selection, or
+  Escape, moves nothing, and a press that doesn't move puts the caret there. ⌥↑ and ⌥↓ move
+  blocks from the keys.
 - **Deleted blocks show as blocks.** In Redlines, a paragraph, heading, list item, quote or other
   block that was deleted whole is drawn where it was, as a block of its own, its text struck in its
   author's color, with the look of what it was (a heading at its level, an item with its bullet, a

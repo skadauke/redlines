@@ -83,6 +83,7 @@ import {
 import { blockAt, neighbours, type Block } from './structure.ts';
 import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.ts';
 import { blockDrag } from './drag.ts';
+import { blockHandle } from './handle.ts';
 import { moveBlocks } from './move.ts';
 import { planTab } from './tab.ts';
 import { picturesOn } from '../picture-line.ts';
@@ -1968,6 +1969,7 @@ export function blockKeys(): Extension {
     wrapCaret,
     keyCaret,
     blockDrag(),
+    blockHandle(),
     Prec.lowest(openLineSpaces),
     lastChange,
   ];
