@@ -6,7 +6,11 @@
 
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
+import { applyChanges } from './changes.ts';
+import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
+import { ada, context, file } from './test-helpers.ts';
+import { trackedEdits } from './track.ts';
 import { unitsOf, type Unit } from './widen-units.ts';
 
 const shape = (unit: Unit): string =>
@@ -44,6 +48,63 @@ describe('#2445: a lazy line in a list item stays one in the item', () => {
     ] as const) {
       expect(read(text), JSON.stringify(text)).toBe(blocks);
       expect(items(text), JSON.stringify(text)).toBe(blocks.split('item').length - 1);
+    }
+  });
+});
+
+describe('#2445: other lines that look like a block’s start, read as lazy lines in the item', () => {
+  it('`#`, `>`, a fence and a tag four columns in go on the paragraph', () => {
+    for (const line of ['# cd ef', '> cd ef', '``` cd', '<div> cd']) {
+      const text = `1.   pa ra\n    ${line}\n`;
+      expect(read(text), JSON.stringify(text)).toBe('list(item(block))');
+      expect(items(text), JSON.stringify(text)).toBe(1);
+    }
+  });
+
+  it('under a table’s row or a heading, no lazy line: read in the item as before', () => {
+    for (const [text, blocks] of [
+      [
+        '1.   | a | b |\n     | - | - |\n     | x | y |\n    - c\n',
+        'list(item(block list(item(block))))',
+      ],
+      ['1.   a\n     - # h\n    2. c\n', 'list(item(block list(item(block)) list(item(block))))'],
+    ] as const) {
+      expect(read(text), JSON.stringify(text)).toBe(blocks);
+    }
+  });
+});
+
+describe('#2445: a write on such a line takes no other person’s mark in', () => {
+  const write = (body: string, marks: Record<string, string>) => {
+    const text = file(body.replace('‸', ''), marks);
+    const at = body.indexOf('‸');
+    const { changes } = trackedEdits(
+      text,
+      [{ from: at, to: at, insert: 'x' }],
+      context(ada, ['zbb9', 'zcb9']),
+    );
+    return applyChanges(text, changes).split('\n<!-- redlines')[0];
+  };
+
+  it('the line alone is replaced, as before: Bo’s substitution above stays his', () => {
+    expect(write('1.   pa ra\n    ‸# cd ef\n', {})).toBe(
+      '1.   pa ra\n    <!--sub zbb9 # cd ef-->\n    x# cd ef<!--/zbb9-->\n\n',
+    );
+    expect(
+      write('1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    ‸# cd ef\n', { q7mt: 'bo' }),
+    ).toBe(
+      '1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    <!--sub zbb9 # cd ef-->\n    x# cd ef<!--/zbb9-->\n\n',
+    );
+  });
+
+  it('where only the paragraph’s replacement would do, and it holds Bo’s mark: refused', () => {
+    for (const [body, marks] of [
+      ['1.   pa ra\n    ‸1. cd <!--ins k3x9-->bo<!--/k3x9--> ef\n', { k3x9: 'bo' }],
+      ['1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    ‸1. cd ef\n', { q7mt: 'bo' }],
+      // At the top level too, where the line was read as the paragraph's before.
+      ['pa <!--sub q7mt old-->new<!--/q7mt--> ra\n‸2. cd ef\n', { q7mt: 'bo' }],
+    ] as const) {
+      expect(() => write(body, marks), body).toThrow(EditError);
     }
   });
 });

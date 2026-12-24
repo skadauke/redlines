@@ -45,7 +45,9 @@ import {
   payloadOfFile,
 } from './payload-marks.ts';
 import { decodePayload, encodePayload } from './payload.ts';
-import { shapeOf, unitsOf } from './widen-units.ts';
+import { asBeforeLazyItemLines, lazyStartIn, shapeOf, unitsOf } from './widen-units.ts';
+import { TAKES_IN } from './takes-in.ts';
+import { maxOf, minOf } from './many.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, Range, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
@@ -140,6 +142,77 @@ export function widen(
    * item may become blocks of another kind (a list parted around a quote). Every such write is kept
    * only where micromark reads its file as the newest view. */
   blocks?: Range,
+): Widened {
+  // On a lazy line of a paragraph that looks like the start of a block (`1.`, `#`, `-` four columns
+  // into an item, `2.` at the top), the replacement must not take another person's pending mark in:
+  // the line is read as the paragraph's, whose replacement would hold their mark in its old text.
+  // The write that the units before #2445 make (the line alone, where an item's lazy line was read
+  // as a block of its own) is tried first, then the paragraph's; where each holds their mark, the
+  // edit is refused for it, and the editor asks to make it without tracking (format §3.12).
+  if (!lazyLineEdited(text, edits)) return widenAsRead(text, edits, ctx, beside, blocks);
+  const theirs = new Set(
+    parse(text)
+      .marks.filter((mark) => mark.entry.by !== ctx.author.handle)
+      .map((mark) => mark.id),
+  );
+  const folds = (done: Widened) => done.held.some((id) => theirs.has(id));
+  const original = ctx.random;
+  const drawn: Uint8Array[] = [];
+  const recording: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  let refused: Untrackable | EditError | undefined;
+  // (A write not taken is no unit widened to, for the editor to tell of.)
+  const told = heard.length;
+  try {
+    const before = asBeforeLazyItemLines(() => widenAsRead(text, edits, recording, beside, blocks));
+    if (!folds(before)) return before;
+    heard.length = told;
+  } catch (error) {
+    if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
+    refused = error;
+  }
+  let next = 0;
+  const replay: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : original(n);
+        },
+      }
+    : ctx;
+  const done = widenAsRead(text, edits, replay, beside, blocks);
+  if (!folds(done)) return done;
+  heard.length = told;
+  if (refused) throw refused;
+  throw new EditError(TAKES_IN, 'no-legal-placement');
+}
+
+/** Whether `edits` (in the newest view's offsets) touch a lazy line of a paragraph that looks like
+ * the start of a block (`lazyStartIn`). */
+function lazyLineEdited(text: string, edits: readonly TextChange[]): boolean {
+  if (edits.length === 0 || !/\n[ \t>]*(?:\d{1,9}[.)]|[-*+#>`~<])/.test(text)) return false;
+  const view = newestView(text);
+  const from = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
+  const to = view.map.toSource(maxOf(edits.map((edit) => edit.to)), 1);
+  unitsOf(text, parse(text));
+  return lazyStartIn(from, to);
+}
+
+function widenAsRead(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  beside: boolean,
+  blocks: Range | undefined,
 ): Widened {
   const done = unlinkTakenMoves(
     text,
