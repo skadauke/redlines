@@ -2041,9 +2041,41 @@ function returnPlan(state: EditorState): KeyEdit | null {
       delete above.caretAt;
       return above;
     }
+    const lazy = beforeTheirLazyLine(state, block, end);
+    if (lazy) return lazy;
     return returnAtEnd(state, block);
   }
   return returnInMiddle(state, block, head);
+}
+
+/**
+ * Return at the end of a quote's paragraph whose next line, without the quote's `>`, starts with
+ * another person's insertion: the view reads that line as a lazy line of the paragraph (the markers
+ * hidden), though the parse of the file reads an HTML block. The new paragraph's start in the
+ * quote goes in front of it, as in front of any lazy line (#2092), and their insertion stays theirs,
+ * in the quote (#2416). Not in a list item, as there.
+ */
+function beforeTheirLazyLine(state: EditorState, block: Block, end: number): KeyEdit | null {
+  if (block.kind !== 'paragraph') return null;
+  if (!block.containers.some((c) => c.kind === 'quote')) return null;
+  if (block.containers.some((c) => c.kind === 'item')) return null;
+  const { doc } = state;
+  const line = doc.lineAt(end);
+  if (end !== line.to || line.number >= doc.lines) return null;
+  const next = doc.line(line.number + 1);
+  if (!/^<!--ins [a-z0-9]+-->\S/.test(next.text)) return null;
+  const cont = continuation(state, block);
+  const blank = blankOf(cont);
+  if (!/^(?:[ \t]*>)+[ \t]*$/.test(blank)) return null;
+  // The line break and the new paragraph's start as one change from the end of the text, `\n` to
+  // `\n>\n> `: written as the view reads it, the break stays Ada's and the insertion Bo's.
+  const insert = `\n${blank}\n${cont}`;
+  return {
+    changes: [{ from: end, to: next.from, insert }],
+    selection: EditorSelection.single(end + insert.length),
+    userEvent: 'input.break',
+    caretAt: end,
+  };
 }
 
 /** A row of cells typed on a line of its own: pipes round at least one cell. */
