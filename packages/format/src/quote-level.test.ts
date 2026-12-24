@@ -1235,3 +1235,79 @@ describe("#2423's round 3: no split in a paragraph, a `>` with no space, CRLF", 
     }
   }
 });
+
+describe("a quote level beside another person's insertion and grid tables (#2423, #2289's rows)", () => {
+  // The shapes where the parted write, for Quote on, left a mark of theirs that couldn't be
+  // decided, or a split at the end of a table's line: Tab deeper and Shift-Tab on a quoted
+  // paragraph inside Bo's insertion, and on a quote that holds a grid table or stands beside one.
+  // Written or asked, never a mark of theirs stuck, never a split, never a table's line changed.
+  const shapes: [string, string][] = [
+    [
+      'a quote inside their insertion',
+      'Intro.\n\n<!--ins b8wz-->New words.\n\n> Cotton wicks\n> burn slow today.\n\nMore new.<!--/b8wz-->\n\nEnd.\n',
+    ],
+    [
+      'their insertion is the quote',
+      '<!--ins b8wz-->> Cotton wicks\n> burn slow today.\n>\n> Oil lamps glow.<!--/b8wz-->\n\nEnd.\n',
+    ],
+    [
+      'their insertion across the quote’s paragraphs',
+      '> Cotton <!--ins b8wz-->wicks\n> burn\n>\n> Oil<!--/b8wz--> lamps glow.\n\nEnd.\n',
+    ],
+    [
+      'a quote that holds a grid table',
+      '> Cotton wicks burn <!--ins b8wz-->slow<!--/b8wz--> today.\n>\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n\nEnd.\n',
+    ],
+    [
+      'a quote whose grid table holds their insertion',
+      '> Cotton wicks burn today.\n>\n> | a | b |\n> | - | - |\n> | 1 | <!--ins b8wz-->2<!--/b8wz--> |\n\nEnd.\n',
+    ],
+    [
+      'a quote between grid tables',
+      '| a | b |\n| - | - |\n| 1 | <!--ins b8wz-->2<!--/b8wz--> |\n\n> Cotton wicks\n> burn <!--ins b9wz-->slow<!--/b9wz--> today.\n\n| c | d |\n| - | - |\n| 3 | 4 |\n',
+    ],
+    [
+      'two tables in the quote',
+      '> | a | b |\n> | - | - |\n> | 1 | <!--ins b8wz-->2<!--/b8wz--> |\n>\n> Mid <!--ins b9wz-->text<!--/b9wz--> here.\n>\n> | c | d |\n> | - | - |\n> | 3 | 4 |\n',
+    ],
+  ];
+  for (const [name, body] of shapes) {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [key, op] of [
+        ['Tab (deeper)', DEEPER],
+        ['Shift-Tab (off)', OFF],
+      ] as const) {
+        const label = `${name}, ${key}${eol === '\n' ? '' : ', CRLF'}`;
+        it(label, () => {
+          const doc = file(body, { b8wz: 'bo', b9wz: 'bo' }).replaceAll('\n', eol);
+          const tableLines = (text: string) =>
+            newestView(text)
+              .text.split(/\r?\n/)
+              .filter((line) => line.includes('|'))
+              .map((line) => line.replace(/^[> ]*/, ''));
+          for (const word of ['wicks', 'today', 'Mid', '1 |']) {
+            const at = doc.indexOf(word);
+            if (at < 0) continue;
+            let changes;
+            try {
+              changes = trackedFormat(doc, { from: at, to: at }, op, context(ada, IDS)).changes;
+            } catch (error) {
+              if (!(error instanceof EditError)) throw error;
+              expect(untrackedWhat(error.message), `${label} @${word}`).toBeDefined();
+              continue;
+            }
+            const after = applyChanges(doc, changes);
+            expect(bodyOf(after), `${label} @${word}`).not.toMatch(/<!--split /);
+            expect(tableLines(after), `${label} @${word}`).toEqual(tableLines(doc));
+            for (const mark of parse(after).marks) {
+              if (parse(after).ledger.marks[mark.id]?.by !== 'bo') continue;
+              applyChanges(after, accept(after, mark.id));
+              applyChanges(after, reject(after, mark.id));
+            }
+            expectHolds(`${label} @${word}`, doc, changes);
+          }
+        });
+      }
+    }
+  }
+});
