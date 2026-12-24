@@ -4916,10 +4916,15 @@ another write of the same edit leaves them out, the writer writes that one: a bl
 alone (#2411); a key's insertion placed further on or back where it gives the same text, as a line
 break and its prefix typed at a line's end, which repeat the ones already there, written as a split
 beside their mark; or a key's unit alone, as the item's first lines where a line break loosens a
-tight item (#2383, #2448). It is kept only where every mark stands outside a payload after it, it
-leaves the original view as it was, it reads as the first write's newest view, a reader reads the
-file as its newest view, and every order of deciding it and the marks around it gives one text
-that reads as its newest view; elsewhere the write below stands. The rest of this paragraph is what
+tight item (#2383, #2448); or, for an emphasis delimiter that rule 5 of §3.1 lets no form write
+next to a marker, the write a letter gets there, with the delimiter in the letter's place (#2087).
+It is kept only where every mark stands outside a payload after it, it leaves the original view as
+it was, it reads as the first write's newest view, a reader reads the file as its newest view, and
+every order of deciding it and the marks around it gives one text that reads as its newest view;
+elsewhere the write below stands. Where those marks are more than the orders are read for, another
+person's mark on one line whose texts and neighbours are letters, digits and spaces, after a word
+of its line and not next to the edit, is decided first: no block or span starts or ends at a
+letter, so it reads the same in every order. The rest of this paragraph is what
 is written. Marks in a payload are written in the payload's
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its

@@ -14,7 +14,8 @@ import { parse } from './parse.ts';
 import type { TrackedEdits } from './track.ts';
 import type { EditContext, MarkRange, Parsed, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
-import { Untrackable } from './widen.ts';
+import { accept } from './decide.ts';
+import { Untrackable, ordersDifferNear, ordersReadNear, readsOtherMicromark } from './widen.ts';
 
 /** Whether `changes` take a mark of another person's out of the file's marks: into the old text of
  * a replacement, where it is decided with it. */
@@ -195,7 +196,8 @@ function keptOutIn(
     if (originalView(file).text !== original) return false;
     if (!readAlike(file, first)) return false;
     return (
-      !takesTheirsIn(text, done.changes, ctx.author.handle) && keepsTheirsOut(text, done.changes)
+      !takesTheirsIn(text, done.changes, ctx.author.handle) &&
+      (keepsTheirsOut(text, done.changes) || keepsTheirsOutPlain(text, done.changes))
     );
   };
   const tries: (() => TrackedEdits | undefined)[] = [];
@@ -206,6 +208,12 @@ function keptOutIn(
       (x, y) => Math.abs(y.from - edit.from) - Math.abs(x.from - edit.from),
     );
     for (const slid of placed) tries.push(() => write(text, [slid], again()));
+    // An emphasis delimiter that no form may write next to a marker (format §3.1, rule 5) is
+    // written as a letter would be, and put back: kept only where every order reads alike, below.
+    const stand = standIn(edit.insert);
+    if (stand) {
+      tries.push(() => stand.back(write(text, [{ ...edit, insert: stand.insert }], again())));
+    }
   }
   tries.push(() => widenedAtOnce(text, edits, again(), false, false, true));
   for (const attempt of tries) {
@@ -217,6 +225,99 @@ function keptOutIn(
     }
   }
   return undefined;
+}
+
+/**
+ * `keepsTheirsOut`, read with other people's plain marks decided first (#2087): where the stretch
+ * has more marks than are read, an insertion, deletion or replacement on one line whose texts are
+ * letters, digits and spaces, with letters, digits or spaces next to its markers, after a word on its
+ * line and not next to the changes, reads the same however it is decided, and in any order
+ * with the others: no block or span starts or ends at a letter. Those are accepted, and the rest are
+ * read in every order as before. False where there are none such, or the rest read otherwise.
+ */
+function keepsTheirsOutPlain(text: string, changes: readonly TextChange[]): boolean {
+  let file = applyChanges(text, changes);
+  const standing = new Set(parse(file).marks.map((mark) => mark.id));
+  if (!parse(text).marks.every((mark) => standing.has(mark.id))) return false;
+  if (readsOtherMicromark(text, changes)) return false;
+  const end = parse(text).ledgerRange?.from ?? Infinity;
+  const body = changes.filter((change) => change.from < end);
+  if (body.length === 0) return true;
+  const at = minOf(body.map((change) => change.from));
+  let shift = 0;
+  for (const change of body) shift += change.insert.length - (change.to - change.from);
+  let to = maxOf(body.map((change) => change.to)) + shift;
+  let from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, at - 2)));
+  const before = new Set(parse(text).marks.map((mark) => mark.id));
+  const plain = (mark: MarkRange) => {
+    const segment = mark.segments[0];
+    if (!before.has(mark.id) || mark.segments.length !== 1 || !segment) return false;
+    if (mark.kind !== 'ins' && mark.kind !== 'del' && mark.kind !== 'sub') return false;
+    const a = segment.open.from;
+    const b = (segment.close ?? segment.open).to;
+    if (b < from || a > to) return false;
+    // Not next to the changes, and not at the start of a line's text, where digits or a letter
+    // after them could start a list item.
+    if (b >= at - 1 && a <= to + 1) return false;
+    const line = file.lastIndexOf('\n', a - 1) + 1;
+    if (!/[\p{L}\p{N}]/u.test(file.slice(line, a))) return false;
+    const words = `${file.slice(segment.content.from, segment.content.to)}${mark.payload ?? ''}`;
+    if (!/^[\p{L}\p{N} ]*$/u.test(words)) return false;
+    const sides = `${file[a - 1] ?? ''}${file[b] ?? ''}`;
+    return /^[\p{L}\p{N} ]*$/u.test(sides);
+  };
+  const settled = parse(file).marks.filter(plain);
+  if (settled.length === 0) return false;
+  for (const mark of settled) {
+    const decided = accept(file, mark.id);
+    const markFrom = minOf(decided.map((change) => change.from));
+    let moved = 0;
+    for (const change of decided) moved += change.insert.length - (change.to - change.from);
+    file = applyChanges(file, decided);
+    if (markFrom < from) from += moved;
+    to += moved;
+  }
+  return ordersReadNear(file, from, to) === 'alike' && !ordersDifferNear(file, from, to);
+}
+
+/**
+ * `insert` with each emphasis delimiter (`*`, `_`, `~`) a letter, and `back`, which puts the
+ * delimiters back in a write of it: where its text stands once outside the markers of the write,
+ * else undefined. Undefined where `insert` holds no delimiter, or the letter.
+ */
+function standIn(
+  insert: string,
+): { insert: string; back: (done: TrackedEdits) => TrackedEdits | undefined } | undefined {
+  if (!/[*_~]/.test(insert) || insert.includes('q')) return undefined;
+  const stood = insert.replace(/[*_~]/g, 'q');
+  const back = (done: TrackedEdits): TrackedEdits | undefined => {
+    const found: [number, number][] = [];
+    done.changes.forEach((change, i) => {
+      const comments = [...change.insert.matchAll(/<!--[\s\S]*?-->/g)].map(
+        (m) => [m.index, m.index + m[0].length] as const,
+      );
+      for (
+        let at = change.insert.indexOf(stood);
+        at !== -1;
+        at = change.insert.indexOf(stood, at + 1)
+      ) {
+        if (!comments.some(([a, b]) => a < at + stood.length && at < b)) found.push([i, at]);
+      }
+    });
+    const [only, more] = found;
+    if (!only || more) return undefined;
+    const [i, at] = only;
+    const changes = done.changes.map((change, j) =>
+      j === i
+        ? {
+            ...change,
+            insert: change.insert.slice(0, at) + insert + change.insert.slice(at + stood.length),
+          }
+        : change,
+    );
+    return { ...done, changes };
+  };
+  return { insert: stood, back };
 }
 
 /** A line that starts a block at the top level and no list, quote, fence, table or HTML: the text
