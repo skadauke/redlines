@@ -17,7 +17,7 @@ import { parse } from './parse.ts';
 import { readTables } from './table.ts';
 import type { TableAlign, TableRead } from './table.ts';
 import type { Segment } from './types.ts';
-import { forgetOnReadChange } from './read-change.ts';
+import { swapList, swapOnReadChange } from './read-change.ts';
 
 export type DeletedBlockKind =
   | { kind: 'paragraph' }
@@ -156,9 +156,7 @@ const DELIMITER_LINE = /^(?=.*\|)(?=.*-)[ \t|:-]+$/m;
 
 /** The tables the last payloads held, by payload: a keystroke elsewhere asks about them again. */
 const recent: { text: string; tables: TableRead[] }[] = [];
-forgetOnReadChange(() => {
-  recent.length = 0;
-});
+swapOnReadChange(swapList(recent));
 
 /**
  * The tables of a payload, as the rest of the format reads them (`readTables`). A payload is text

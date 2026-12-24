@@ -80,7 +80,7 @@ import type { UntrackedContext } from './untracked.ts';
 import { originalView } from './views.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, TextChange } from './types.ts';
 import { pushAll } from './many.ts';
-import { forgetOnReadChange } from './read-change.ts';
+import { swapOnReadChange } from './read-change.ts';
 
 /**
  * An operation on a table. `table` is the offset of the table's first character; `after` is the row
@@ -439,8 +439,9 @@ export function originalRowText(text: string, parsed: Parsed, row: TableRowRead)
 /** The original view of `text`, built once for all the rows of an operation on it (#273): the last
  * one is kept, since an operation reads many rows of one text and then moves on. */
 let lastOriginal: { text: string; view: ReturnType<typeof originalView> } | undefined;
-forgetOnReadChange(() => {
-  lastOriginal = undefined;
+let otherOriginal: typeof lastOriginal;
+swapOnReadChange(() => {
+  [lastOriginal, otherOriginal] = [otherOriginal, lastOriginal];
 });
 function originalViewOf(text: string): ReturnType<typeof originalView> {
   if (lastOriginal?.text !== text) lastOriginal = { text, view: originalView(text) };

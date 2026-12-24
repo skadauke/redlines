@@ -47,7 +47,7 @@ import type {
   Time,
 } from './types.ts';
 import { pushAll } from './many.ts';
-import { forgetOnReadChange } from './read-change.ts';
+import { swapMap, swapOnReadChange } from './read-change.ts';
 
 /** Text changes that don't overlap: outer ones win over the ones inside them. */
 function resolve<T extends TextChange>(changes: T[]): T[] {
@@ -226,12 +226,9 @@ function remembered(make: (text: string) => DocView, recent: Map<string, DocView
 }
 const longNewest = new Map<string, DocView>();
 const longOriginal = new Map<string, DocView>();
-forgetOnReadChange(() => {
-  recentNewest.clear();
-  recentOriginal.clear();
-  longNewest.clear();
-  longOriginal.clear();
-});
+for (const kept of [recentNewest, recentOriginal, longNewest, longOriginal]) {
+  swapOnReadChange(swapMap(kept));
+}
 
 /** Every change accepted: no markers, no deleted text and no ledger. */
 export const newestView = remembered((text) => newestViewOf(text), longNewest);

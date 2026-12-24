@@ -6492,37 +6492,21 @@ export function trackedEdits(
   // refused a key on the fence's opening line, it is refused still (format §3.5).
   const fresh = newFenceOf(text, edits);
   if (!fresh) return trackedEditsAsRead(text, edits, ctx);
-  const original = ctx.random;
-  const drawn: Uint8Array[] = [];
-  const recording: EditContext = original
-    ? {
-        ...ctx,
-        random: (n) => {
-          const bytes = original(n);
-          drawn.push(Uint8Array.from(bytes));
-          return bytes;
-        },
-      }
-    : ctx;
+  const recorded = recordIds(ctx);
   let before: TrackedEdits | undefined;
   try {
-    before = asBeforeQuotedItemFences(() => trackedEditsAsRead(text, edits, recording));
+    before = asBeforeQuotedItemFences(() => trackedEditsAsRead(text, edits, recorded.ctx));
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     if (fresh.opening) throw error;
   }
-  if (before && markersReadAlike(applyChanges(text, before.changes))) return before;
-  let next = 0;
-  const replay: EditContext = original
-    ? {
-        ...ctx,
-        random: (n) => {
-          const bytes = drawn[next++];
-          return bytes?.length === n ? bytes : original(n);
-        },
-      }
-    : ctx;
-  return trackedEditsAsRead(text, edits, replay);
+  // Only where the file reads its markers alike both ways before the key too: in a file whose code
+  // already holds a marker (the bug of #2293 wrote them), the write made as before reads that marker
+  // as a mark, and would take its text out of the code.
+  if (before && markersReadAlike(text) && markersReadAlike(applyChanges(text, before.changes))) {
+    return before;
+  }
+  return trackedEditsAsRead(text, edits, recorded.replay());
 }
 
 /**
@@ -6541,7 +6525,7 @@ function newFenceOf(text: string, edits: readonly TextChange[]): { opening: bool
   );
   if (!found) return undefined;
   const line = text.slice(found.from, lineEnd(text, found.from));
-  if (!/>/.test(line)) return undefined;
+  if (!/>/.test(line) || !inItemRun(text, found.from)) return undefined;
   const opening = hi <= lineEnd(text, found.from);
   // A fence read so before too is new only on its opening line, whose keys the writers of #2385
   // write otherwise (`codeBlockOf`): there they keep the bytes they had (format §3.5).
@@ -6550,6 +6534,21 @@ function newFenceOf(text: string, edits: readonly TextChange[]): { opening: bool
     return undefined;
   }
   return { opening };
+}
+
+/** Whether a line of the run of lines that `from`'s line ends (back to a blank line, at most 200
+ * lines) starts a list item: a fence in a quote reads otherwise since #2385 only in one. */
+function inItemRun(text: string, from: number): boolean {
+  let start = lineStart(text, from);
+  for (let lines = 0; lines < 200; lines++) {
+    const line = text.slice(start, lineEnd(text, start));
+    if (/^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line)) return true;
+    if (start === 0) return false;
+    const above = lineStart(text, start - 1);
+    if (/^[ \t>]*\r?$/.test(text.slice(above, lineEnd(text, above)))) return false;
+    start = above;
+  }
+  return true;
 }
 
 /** Whether the scan finds the same markers in `text` reading the fences in a quote that starts a

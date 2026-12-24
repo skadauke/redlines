@@ -8,7 +8,7 @@ import { bodyStart, lineEnd } from './blocks.ts';
 import { HTML_STARTS, indentColumns } from './block-read.ts';
 import { isAlignPayload } from './format-ops.ts';
 import type { MarkRange, Parsed, Range } from './types.ts';
-import { forgetOnReadChange } from './read-change.ts';
+import { swapList, swapOnReadChange } from './read-change.ts';
 
 export type TableAlign = '' | 'left' | 'center' | 'right';
 
@@ -623,9 +623,7 @@ export function tableAt(text: string, parsed: Parsed, pos: number): TableRead | 
  * same text again and again (the newest and the original view, before and after), and a file with an
  * inserted row reads its tables for each. */
 const recent: { text: string; tables: TableRead[] }[] = [];
-forgetOnReadChange(() => {
-  recent.length = 0;
-});
+swapOnReadChange(swapList(recent));
 
 export function tablesOfText(text: string, parsed: Parsed): TableRead[] {
   const known = recent.find((entry) => entry.text === text);

@@ -1,5 +1,5 @@
 import { pushAll } from './many.ts';
-import { forgetOnReadChange } from './read-change.ts';
+import { swapOnReadChange } from './read-change.ts';
 // Link reference definitions as CommonMark reads them: what ends one, for the rules that keep every
 // marker off a definition's lines (format §3.2) and keep formatting from touching them (§2.6).
 
@@ -216,8 +216,9 @@ export const definitionStats = { scans: 0 };
  * that writes it, and again as the text the next key starts from. */
 /** The places of `]:` in the last body read whole, with the key of the label before each. */
 let lastPlaces: { body: string; places: number[]; keys: string[] } | undefined;
-forgetOnReadChange(() => {
-  lastPlaces = undefined;
+let otherPlaces: typeof lastPlaces;
+swapOnReadChange(() => {
+  [lastPlaces, otherPlaces] = [otherPlaces, lastPlaces];
 });
 
 /**

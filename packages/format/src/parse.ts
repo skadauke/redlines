@@ -29,7 +29,7 @@ import type {
   Warning,
   WarningCode,
 } from './types.ts';
-import { forgetOnReadChange } from './read-change.ts';
+import { swapMap, swapOnReadChange } from './read-change.ts';
 
 /**
  * Whether a marker has no closing marker (format §2.2). `alone` is whether it is the only marker its id
@@ -494,7 +494,7 @@ export const parseStats = { long: 0, chars: 0 };
 
 /** The parses of long texts read lately, by text, the latest last. */
 const recent = new Map<string, Parsed>();
-forgetOnReadChange(() => recent.clear());
+swapOnReadChange(swapMap(recent));
 const RECENT_MOST = 4;
 /** Shorter texts parse in less time than it takes to look them up. */
 const RECENT_MIN = 20_000;

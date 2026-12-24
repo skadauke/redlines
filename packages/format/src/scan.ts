@@ -11,7 +11,7 @@ import { isId } from './ids.ts';
 import { decodePayload } from './payload.ts';
 import type { MarkKind, Range } from './types.ts';
 import { maxOf, minOf } from './many.ts';
-import { forgetOnReadChange, readsQuotedItemFences } from './read-change.ts';
+import { readsQuotedItemFences, swapList, swapOnReadChange } from './read-change.ts';
 
 const KINDS: readonly string[] = ['ins', 'del', 'sub', 'fmt', 'hl', 'cmt', 'split'];
 
@@ -577,10 +577,7 @@ function has(sorted: readonly number[], value: number): boolean {
  * every payload. A scan is read-only. */
 const recent: { text: string; scanned: Scan }[] = [];
 const RECENT = 4;
-forgetOnReadChange(() => {
-  recent.length = 0;
-  recentPayloads.length = 0;
-});
+swapOnReadChange(swapList(recent));
 
 /**
  * Finds the markers in a decoded payload: the old text of a substitution that holds other people's
@@ -596,6 +593,7 @@ export function scanPayload(text: string): Scan {
 }
 
 const recentPayloads: { text: string; scanned: Scan }[] = [];
+swapOnReadChange(swapList(recentPayloads));
 
 /** The kinds of mark whose payload can hold other people's marks (format §3.12): the old text of a
  * substitution, and the text of a deletion (a table's deletion, which holds the table). The line of

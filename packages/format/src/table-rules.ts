@@ -28,14 +28,15 @@ import type { TableCellRead, TableDeletionRead, TableRead, TableRowRead } from '
 import { beforeBackslash } from './table-backslash.ts';
 import { closersBelow, deletionLine } from './table-rows.ts';
 import type { MarkRange, Parsed, Person, Range, Segment, TextChange } from './types.ts';
-import { forgetOnReadChange } from './read-change.ts';
+import { swapOnReadChange } from './read-change.ts';
 
 const ONE_LINE_CELL = 'In a table, write a pipe as \\| and a line break as <br>.';
 
 /** The tables of the last text asked about: an edit asks of the same text again and again. */
 let last: { text: string; tables: TableRead[] } | undefined;
-forgetOnReadChange(() => {
-  last = undefined;
+let other: typeof last;
+swapOnReadChange(() => {
+  [last, other] = [other, last];
 });
 
 /** The tables of `text`, read once for the same text. */

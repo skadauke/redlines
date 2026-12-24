@@ -305,3 +305,63 @@ describe('#2385 round 3: a key on the opening line is written as before the scan
     ).toThrow("A line break at the end of this text can't be tracked.");
   });
 });
+
+describe('#2385 round 4: a file whose earlier write put Bo’s insertion in the code of such a fence', () => {
+  // Written before #2385 read the fence: the scan read Bo's markers in the code as a mark, and the
+  // write made as before took them into Ada's replacement, so the newest view lost `q`. Their
+  // markers don't read alike in the file, so the key is written as the scan reads it now: Bo's text
+  // stays what every renderer shows.
+  const pending = (crlf: boolean) => {
+    const lf = file(
+      '- - > ```\n    > let a = 1;\n    > let <!--ins k3x9-->q<!--/k3x9-->b = 2;\n    > let c = 3;\n    > ```',
+      { k3x9: 'bo' },
+    );
+    return crlf ? lf.replace(/\n/g, '\r\n') : lf;
+  };
+  const ids = Array.from({ length: 8 }, (_, i) => `m${i}bd`);
+  const ada4 = (t: string) => t.replace(/m\dbd/g, 'ID');
+  const OLD =
+    '<!--sub ID > \\x60\\x60\\x60\\n    > let a = 1;\\n    > let <!-\\-ins k3x9-\\->q<!-\\-/k3x9-\\->b = 2;\\n    > let c = 3;\\n    > \\x60\\x60\\x60-->';
+  for (const crlf of [false, true]) {
+    const nl = crlf ? '\r\n' : '\n';
+    const text = pending(crlf);
+    const after = (lines: string[]) =>
+      `- - ${OLD}${nl}${lines.map((l) => `    > ${l}`).join(nl)}${nl}    <!--/ID-->`;
+
+    it(`Return at the end of the opening line, ${crlf ? 'CRLF' : 'LF'}: Bo’s text stays in the newest view`, () => {
+      const end = text.indexOf('```') + 3;
+      const { changes } = trackedEdits(
+        text,
+        [{ from: end, to: end, insert: `${nl}    > ` }],
+        context(ada, ids),
+      );
+      const applied = expectWidened('Return', text, changes);
+      expect(ada4(bodyOf(applied))).toBe(
+        after([
+          '```',
+          '',
+          'let a = 1;',
+          'let <!--ins k3x9-->q<!--/k3x9-->b = 2;',
+          'let c = 3;',
+          '```',
+        ]),
+      );
+      expect(newestView(applied).text).toContain('let <!--ins k3x9-->q<!--/k3x9-->b = 2;');
+    });
+
+    it(`a letter in the code, ${crlf ? 'CRLF' : 'LF'}: likewise`, () => {
+      const from = text.indexOf('let a') + 4;
+      const { changes } = trackedEdits(text, [{ from, to: from, insert: 'x' }], context(ada, ids));
+      const applied = expectWidened('letter', text, changes);
+      expect(ada4(bodyOf(applied))).toBe(
+        after([
+          '```',
+          'let xa = 1;',
+          'let <!--ins k3x9-->q<!--/k3x9-->b = 2;',
+          'let c = 3;',
+          '```',
+        ]),
+      );
+    });
+  }
+});
