@@ -196,12 +196,9 @@ export interface ReviewOptions extends RailOptions {
 const NO_CHANGE = 'Put the caret in a change first.';
 const NO_CHANGES = 'There are no changes to review.';
 
-/** Why Add Comment can't run where the selection is, or undefined: Plain shows markers as text, and
- * front matter has no text to anchor in (format §3.8). */
+/** Why Add Comment can't run where the selection is, or undefined: front matter has no text to
+ * anchor in (format §3.8). (In Plain no such command runs: the registry says so, #2356.) */
 function commentDisabledReason(state: EditorState): string | undefined {
-  if (state.field(viewModeField, false) === 'raw') {
-    return "A comment can't be made in Plain. Switch to Clean or Redlines.";
-  }
   if (inFrontMatter(state))
     return "A comment can't be anchored in front matter. Select text in the body.";
   return undefined;
@@ -295,22 +292,28 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       id: HIGHLIGHT_COMMAND,
       title: highlightTitle,
       shortcut: 'Mod-Shift-h',
-      menu: 'format',
+      // In Review, beside Add Comment, where the palette has it (#2358).
+      menu: 'review',
       group: 'comment',
       disabledReason: highlightDisabledReason,
       run: () => toggleHighlight(ctx),
       isActive: (state) => highlightsAt(state).length > 0,
     },
-    // The toolbar's Review menu: decide the change at the selection, and go through all of them.
+    // The Review menu's, the menu bar's and the toolbar's (#2358): decide the change at the selection,
+    // and go through all of them.
     {
       id: 'change.accept',
-      title: 'Accept',
+      title: 'Accept Change',
+      menu: 'review',
+      group: 'decide',
       disabledReason: (state) => (changeAtSelection(state) ? undefined : NO_CHANGE),
       run: () => decideAtSelection('accept'),
     },
     {
       id: 'change.reject',
-      title: 'Reject',
+      title: 'Reject Change',
+      menu: 'review',
+      group: 'decide',
       disabledReason: (state) => {
         const found = changeAtSelection(state);
         if (!found) return NO_CHANGE;

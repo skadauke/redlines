@@ -161,23 +161,33 @@ async function underTheBar(sheet: Locator): Promise<string[]> {
 
 /** Goes through setup's cards from the first, with `check` on each: a long name, then each card. */
 async function throughTheCards(sheet: Locator, check: (card: string) => Promise<void>) {
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Welcome to Redlines');
+  await check('Welcome');
+  await sheet.getByRole('button', { name: 'Get Started' }).press('Enter');
   await expect(sheet).toContainText('Filled in from this Mac’s account.');
-  await check('Who are you?');
+  await check('Sign your changes');
   // A name longer than the field: the field keeps its width, and the card stays in the window.
   await sheet.getByLabel('Name').fill('Augusta Ada King, Countess of Lovelace and of Ockham');
   await check('a long name');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet).toContainText('Your agent');
-  await check('Your agent');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
+  await expect(
+    sheet.getByRole('button', { name: 'Continue' }),
+    'Continue waits until the agents are found (#2351)',
+  ).toBeEnabled();
+  await check('Your agents');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
-  await check('Extras');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
+  await check('Finder and Terminal');
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
-  await check('Extras, installed');
+  await expect(sheet.locator('.rl-onb-install-result').nth(1)).toContainText('Installed');
+  await check('Finder and Terminal, installed');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Try it in a real document');
+  await check('Try it');
 }
 
-test("setup's cards fit the Preferences window they are shown in, at its own size (#2232)", async ({
+test("the first run's screens fit a window of Preferences' size (#2232, #2351)", async ({
   page,
 }) => {
   await page.setViewportSize(windowSize('preferences'));
@@ -185,7 +195,7 @@ test("setup's cards fit the Preferences window they are shown in, at its own siz
   // As the walk of build 25 saw it: a Mac that shows scroll bars always, and the first start's
   // guess with the line that says where it came from, a row more.
   await classicScrollBars(page);
-  await page.goto('/preferences.html?welcome&identity-from=account');
+  await page.goto('/welcome.html?identity-from=account');
   const sheet = page.locator('.rl-onb');
   // Each card is whole in the window, scrolls not at all, and nothing of it is under a bar.
   await throughTheCards(sheet, async (card) => {
@@ -207,14 +217,14 @@ for (const [screen, height] of [
   ['with room for it', windowSize('preferences').height],
   ['held to a 1280 by 800 screen', 388],
 ] as const) {
-  test(`setup's cards at a window zoom of 200%, ${screen}: in the window, nothing under a bar (#2232)`, async ({
+  test(`the first run's screens at a window zoom of 200%, ${screen}: in the window, nothing under a bar (#2232, #2351)`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: windowSize('preferences').width, height });
     await look(page);
     await classicScrollBars(page);
     await page.addInitScript(() => Object.assign(window, { __REDLINES_ZOOM__: 2 }));
-    await page.goto('/preferences.html?welcome&identity-from=account');
+    await page.goto('/welcome.html?identity-from=account');
     expect(
       await page.evaluate(() =>
         getComputedStyle(document.documentElement).getPropertyValue('--rl-zoom'),
@@ -237,25 +247,29 @@ for (const [screen, height] of [
   });
 }
 
-test('a card that does scroll keeps a gutter for a classic bar, and nothing under it (#2232)', async ({
+test('a screen that does scroll shows its bar, and nothing under it (#2232, #2351)', async ({
   page,
 }) => {
-  // A window shorter than Preferences ever is, so that the first card must scroll.
-  await page.setViewportSize({ width: windowSize('preferences').width, height: 300 });
+  // A window shorter than a Mac's screen ever is, so that the first question must scroll.
+  await page.setViewportSize({ width: 480, height: 300 });
   await look(page);
-  await classicScrollBars(page);
-  await page.goto('/preferences.html?welcome&identity-from=mixed');
+  await page.goto('/welcome.html?identity-from=mixed');
   const sheet = page.locator('.rl-onb');
-  await expect(sheet).toContainText('Who are you?');
+  await sheet.getByRole('button', { name: 'Get Started' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Sign your changes');
+  await expect(page.locator('body.rl-welcome-cut')).toHaveCount(1);
   expect(await scrolling(page)).toContainEqual(expect.stringMatching(/^rl-onb-content/));
-  // The box that scrolls keeps a gutter for a classic bar, so that the words are laid out beside
-  // it from the start. Headless WebKit reserves none for a bar styled by `::-webkit-scrollbar`
-  // (its bars are overlay bars), so what is held here is the rule; that it removes the clipping
-  // seen in the built app on a Mac with bars always shown is for the next walk (#2232).
+  // The bar is drawn all the time, not only while the words move: it takes its width beside them,
+  // so that the words are laid out beside it, and never under it.
   expect(
-    await sheet.locator('.rl-onb-content').evaluate((box) => getComputedStyle(box).scrollbarGutter),
-  ).toBe('stable');
+    await sheet
+      .locator('.rl-onb-content')
+      .evaluate((box) => (box as HTMLElement).offsetWidth - box.clientWidth),
+  ).toBeGreaterThan(0);
   expect(await underTheBar(sheet)).toEqual([]);
   // The card itself is in the window; what it scrolls is below it until scrolled to.
   await expect(sheet).toBeInViewport({ ratio: 1 });
+  await page.screenshot({
+    path: test.info().outputPath(`shots/welcome-scrolls-${test.info().project.name}.png`),
+  });
 });

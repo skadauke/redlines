@@ -159,6 +159,12 @@ describe('themes', () => {
     expect(derived.get('--rl-margin')).toBe('calc(24px * var(--rl-note-scale))');
   });
 
+  it("works out the handles' scale there: the text size held between 75% and 150% (#2357)", () => {
+    expect(rule('[data-rl-theme]').get('--rl-mark-scale')).toBe(
+      'clamp(0.75, var(--rl-text-scale, 1), 1.5)',
+    );
+  });
+
   it('author colors meet 4.5:1', () => {
     for (const { name } of THEMES) {
       for (const appearance of APPEARANCES) {

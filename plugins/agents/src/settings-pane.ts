@@ -200,8 +200,9 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     const agent = deps.agents.find((other) => other.id === id);
     const chosen = deps.settings().agentModels?.[id];
     const model = agent?.models?.find((one) => one.id === chosen);
-    // With no model chosen, the agent's own program chooses, as OpenClaw's Gateway does (#1887).
-    return model ? model.name : `Set by ${agent?.name ?? 'the agent'}`;
+    // With no model chosen, the agent's own settings choose, as OpenClaw's Gateway does (#1887):
+    // that is the Default of the Model field (#2347).
+    return model ? model.name : 'Default';
   }
 
   function providerEntry(id: string, name: string, card: AgentCard): Entry {
@@ -259,7 +260,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         name: agent.name,
         subtitle: [`@${agent.name.toLowerCase()}`, where].join(' · '),
         chip: null,
-        model: 'Set by OpenClaw',
+        model: 'Default',
         ...(isDefault ? { tag: DEFAULT_AGENT } : {}),
         open: () => showSheet(commandEntry(agent)),
       }),
@@ -361,7 +362,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         name: connection.name,
         subtitle: [`@${connection.name.toLowerCase()}`, where].join(' · '),
         chip: chip(),
-        model: 'Set by OpenClaw',
+        model: 'Default',
         ...(isDefault ? { tag: DEFAULT_AGENT } : {}),
         open: () => showSheet(connectionEntry(connection)),
       }),
@@ -467,8 +468,9 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   yoursHead.id = uniqueId();
   yours.setAttribute('aria-labelledby', yoursHead.id);
   // Add Agent… adds what isn't listed already (#1887): the agents Redlines runs always have their
-  // rows, which say how to install a program that isn't there, so it adds an OpenClaw agent, on
-  // this Mac or on another computer. Without the guided setup there is nothing to add.
+  // rows, which say how to install a program that isn't there. Its menu starts from the kind of
+  // agent (#2348): today OpenClaw alone, on this Mac or on another computer; another kind is one
+  // more entry. Without the guided setup there is nothing to add.
   const add = guided
     ? addAgent(
         () => [{ label: 'OpenClaw…', run: () => guided.openSetup() }],

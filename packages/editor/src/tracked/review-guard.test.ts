@@ -279,7 +279,7 @@ describe('in the editor', () => {
     const editor = mount();
     editor.view.dispatch({ selection: { anchor: 0 } });
     editor.setTracking(true, { inFile: false });
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     expect(editor.getUiState()).toMatchObject({ tracking: false, acceptAllCount: 0 });
     editor.undo();
     expect(editor.getDoc()).toBe(doc);

@@ -128,6 +128,26 @@ describe('the sample of a line of text', () => {
     expect(oracle.heightForLine(980)).toBe(LINE);
   });
 
+  it('counts a gap of lines not drawn as its lines, one by one (#1972)', () => {
+    // CodeMirror counted a gap as if every line were half a row and the rest of its letters filled
+    // rows: three lines of 80 letters in a row of 100 were four rows.
+    steadyTextSize(view);
+    const oracle = (view as unknown as { viewState: { heightOracle: Oracle } }).viewState
+      .heightOracle as Oracle & {
+      heightForGap(from: number, to: number): number;
+      setDoc(doc: EditorState['doc']): void;
+    };
+    const line = 'x'.repeat(80);
+    oracle.setDoc(EditorState.create({ doc: `${line}\n${line}\n${line}` }).doc);
+    oracle.lineWrapping = true;
+    oracle.lineLength = 100;
+    oracle.lineHeight = LINE;
+    expect(oracle.heightForGap(0, 3 * 81 - 1)).toBeCloseTo(3 * expectedRows(80, 100) * LINE, 6);
+    expect(oracle.heightForGap(81, 2 * 81 - 1)).toBeCloseTo(expectedRows(80, 100) * LINE, 6);
+    oracle.lineWrapping = false;
+    expect(oracle.heightForGap(0, 3 * 81 - 1)).toBe(3 * LINE);
+  });
+
   it('leaves nothing in the content, and the editor reads no edit from taking it', () => {
     steadyTextSize(view);
     const before = view.contentDOM.innerHTML;

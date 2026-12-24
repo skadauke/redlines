@@ -543,8 +543,15 @@ export function requestedLine(tr: Transaction, request: OpenRequest): Line {
     // line at the run's edge. The line the key planned is the one at its place in the run.
     return tr.newDoc.line(line.number - at.index + request.locate.index);
   }
-  // A blank line the mapping found stays (the tracked layer's markers round it change its context).
-  if (BLANK_LINE.test(line.text) || sameLocate(at, request.locate)) return line;
+  if (sameLocate(at, request.locate)) return line;
+  // A blank line the mapping found stays (the tracked layer's markers round it change its context),
+  // but for one past the text the key planned round it, where the write replaced that text whole
+  // and the mapping put the line after it (⌘↩ in an item of a list with text after it, #2230):
+  // there, the line that reads as the planned one, if the write has one.
+  if (BLANK_LINE.test(line.text)) {
+    const past = at && at.above !== request.locate.above && at.above === request.locate.below;
+    return (past && locatedLine(tr, request.locate, line.number)) || line;
+  }
   return locatedLine(tr, request.locate, line.number) ?? line;
 }
 
@@ -902,7 +909,10 @@ function splitRejection(state: EditorState, line: Line, id: string): ChangeSet {
 function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
   const { doc } = state;
   if (line.number < 2 || !removableLine(doc, line)) return null;
-  const above = doc.line(line.number - 1);
+  // The breaks Shift-Return wrote again on the line (#2338): lines of only a backslash, which go
+  // with it, up to the line whose break the first one was.
+  let above = doc.line(line.number - 1);
+  while (above.number > 1 && /^[ \t>]*\\$/.test(above.text)) above = doc.line(above.number - 1);
   const parsed = state.field(parsedField, false);
   // The insertion of the author's own that holds the break and the line, whole: its rejection
   // takes the split and the ledger's entries with it. Only markers stand between its opener and
@@ -1156,7 +1166,7 @@ export function takeBack(
   view: EditorView,
   userEvent = 'delete.backward.block',
   place?: (state: EditorState) => number | null,
-  isolate: 'full' | 'before' = 'full',
+  isolate: 'full' | 'before' | 'none' = 'full',
 ): boolean {
   const { state } = view;
   const record = state.field(recordField, false) ?? [];
@@ -1180,7 +1190,8 @@ export function takeBack(
     annotations: [
       trackedEditAnnotation.of(true),
       takeBackAnnotation.of(true),
-      isolateHistory.of(isolate),
+      // ('none': joins the step before it, a take-back that goes on one already made.)
+      ...(isolate === 'none' ? [] : [isolateHistory.of(isolate)]),
     ],
     userEvent,
     scrollIntoView: true,

@@ -77,12 +77,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/image-crop.ts',
-    'CROP_RAW',
-    'disable',
-    "Crop… is disabled in Raw, with this reason as the menu item's hint (#624)",
-  ],
-  [
-    'packages/editor/src/image-crop.ts',
     'CROP_MOVED',
     'info',
     'the cropped copy is written, and the image it was made from is gone from the text meanwhile: there is nothing to point, and the notice says so (#624)',
@@ -130,8 +124,20 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
+  [
+    'packages/editor/src/blocks/edits.ts',
+    'breakTakesTheirs(state, block.lines.from, block.lines.to)',
+    'alert',
+    "the words of the question `planOrAsk` asks before a line break, or Return, in a paragraph with a hard break, whose replacement would take another person's change into its old text and where no narrower write (through the next line's first letter) keeps it outside: whose change it is, and accept it first or make it with Track Changes off; for a comment or a highlight, that it stays as it is (#2408, #2432's review). It replaces a silent fold",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
+  [
+    'packages/editor/src/blocks/edits.ts',
+    'TAKES_IN',
+    'alert',
+    "Return at the start of a list's first task item whose text holds another person's mark, with no line of text above it, where the tracked layer writes the new line as a replacement that takes the mark in (a `*` list's typed bullet read as a delimiter, #2393): the key asks to make the edit without tracking, which keeps every mark (#2368)",
+  ],
   ['packages/editor/src/blocks/joins.ts', 'ABSORBED', 'widen', 'inventory #8'],
   ['packages/editor/src/blocks/joins.ts', 'BELOW_CHANGES', 'widen', 'inventory #7'],
   ['packages/editor/src/blocks/joins.ts', 'SETEXT_JOIN', 'widen', 'inventory #11'],
@@ -284,12 +290,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
-    'RAW_FORMAT',
-    'disable',
-    'format and block commands are grayed in Plain while edits are tracked (R6a)',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
     'NOT_IN_CELL_HINT',
     'disable',
     'a block command run past its gray in a table cell says the gray reason and writes nothing (#1784)',
@@ -298,7 +298,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/images.ts',
     'RAW_READ_ONLY',
     'disable',
-    'an image file pasted or dropped in Plain while edits are tracked holds no text to ask about: it says why',
+    'a spot the host asks for in Plain while edits are tracked (no edit to ask about yet) says why; a pasted or dropped picture there no longer refuses: it asks as a paste of text does, then goes in at the caret (#2326)',
   ],
   [
     'packages/editor/src/tracked/typing.ts',
@@ -617,6 +617,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'IN_CODE_SPAN', 'disable', 'inventory #136'],
   [
     'packages/format/src/formatting.ts',
+    'CODE_PICTURE',
+    'disable',
+    '#2083: Code on a picture would show its Markdown in place of the picture; the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'CODE_LINK',
+    'disable',
+    '#2083: Code on an autolink would show its Markdown in place of the link (it has no text apart from its address; a link with text takes Code in its text); the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'TAKES_IN',
+    'alert',
+    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
+    'packages/format/src/formatting.ts',
     'IN_PARAGRAPH',
     'widen',
     "inventory #146: with Track Changes off the syntax is written beside the other person's change, the untracked write's walk trying every order; tracked, where no unit holds it, the editor asks to make it without tracking (`untrackedWhat`, #1601)",
@@ -698,6 +716,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'TAKES_IN',
     'alert',
     "#2202: Backspace at an item's start under a code fence, whose fine write SYNTAX_ONLY refused (its marker on the closing fence's line), with a mark in what the item's replacement would take in, which it would fold into its old text: the same ask as before, in words that say why, and the editor asks to make it without tracking, which keeps every mark; with no mark there the item is replaced",
+  ],
+  [
+    'packages/format/src/track.ts',
+    'TAKES_IN',
+    'alert',
+    "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced",
+  ],
+  [
+    'packages/editor/src/blocks/joins.ts',
+    'TAKES_IN',
+    'alert',
+    "#2405, #2413: Backspace at an item's start or in a quote whose tracked write would take another person's mark or comment into the author's old text, and no replacement that leaves it outside reads alike: the editor asks to make it without tracking, which keeps every mark; it wrote the fold before. Also Backspace in front of a heading's `#` in a quote or an item (lang-markdown's key, `inFrontOfText`, #2451), which on the file's first line has no such replacement: the format writes only the heading's text, which reads otherwise, or the whole quote or list",
   ],
   [
     'packages/format/src/table-widen.ts',
@@ -1258,9 +1288,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/ask/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Ask is grayed in Plain, with this as its hint (#1601)',
+    'Ask is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/ask/index.ts',
@@ -1276,9 +1306,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
-    'RAW',
+    'IN_PLAIN',
     'disable',
-    'Edit Image Alt Text is grayed in Plain, with this as its hint (#1601)',
+    'Edit Image Alt Text is grayed in Plain with the one Plain reason (#1601, #2356); a run past the gray says it',
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
@@ -1345,12 +1375,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
-    'RAW_READ_ONLY',
-    'disable',
-    'a format or block command in Plain is grayed with its reason (R6a); this is what its key says if it runs past that',
-  ],
-  [
-    'plugins/formatting/src/index.ts',
     'TAGS_NOT_A_PAIR',
     'widen',
     'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
@@ -1414,18 +1438,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'IN_FRONT_MATTER_HINT',
     'disable',
     'Highlight is grayed in front matter, format §3.8 (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'IN_RAW_HINT',
-    'disable',
-    'Highlight is grayed in Plain, where its markers are text (R6a)',
-  ],
-  [
-    'plugins/review/src/highlight.ts',
-    'REFUSED_IN_RAW',
-    'disable',
-    'a comment is a mark, so it is never made untracked: Add Comment is grayed in Plain with its reason (R6a)',
   ],
   [
     'plugins/review/src/highlight.ts',
@@ -1519,6 +1531,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/grid-table.ts',
+    'GRID_LOADING',
+    'disable',
+    'GRID_NO_PLUGIN’s case while the host is loading the fitting (#2237, the review of #2430): the same edits are refused, in words that say it is coming. The words are a draft until they are seen in place',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
     'GRID_NO_PLUGIN',
     'disable',
     'no fitting of edits to grid tables is registered (the Quarto plugin’s, #2237): an edit in a table is written as it is, with Track Changes on as a replacement of the whole table (format §9.7), where it changes one line and the table keeps its cells, or takes or puts whole lines and leaves a grid table; refused where it would not. With Track Changes off the same edit is refused, so the editor never asks. The words are a draft until they are seen in place',
@@ -1536,6 +1554,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a grid table holds no markers, so a tracked edit in one is a replacement of the table (§3.12, §9.7); these are the words where that replacement is not written (the fine forms alone were asked for, or another person’s mark ends at the table’s edge), and the editor asks whether to make the edit without tracking',
   ],
   ['packages/format/src/track.ts', 'GRID_TRACK', 'widen', 'the place that says it (format §9.7)'],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_TRACK',
+    'widen',
+    'beside a grid table (#2289), a tracked edit or format change whose replacement would take another person’s pending change into its old text, where no replacement written around their mark holds it; before #2289 it was written, and accepting it decided theirs. The editor asks to make it without tracking, which keeps their work as it is (where it would not, the entry below names what it does, and `GRID_THEIRS` asks to accept theirs)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    '${GRID_TRACK} ${harm.words}',
+    'widen',
+    'beside a grid table (#2289), `GRID_TRACK` where making the edit without tracking keeps another person’s pending changes but removes their highlight or comment, or changes the text of one of their pending changes: the question offers it in words that name them and say what it does (the review of #2396)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_THEIRS',
+    'widen',
+    'beside a grid table (#2289), the same edit where making it without tracking would lose another person’s pending change or part it in two: theirs to accept first, never an edit made without tracking (`pendingInTheWay`, as #1601). The editor asks whether to accept it, naming whose it is',
+  ],
   [
     'packages/format/src/untracked.ts',
     "Text in this grid table can't be edited with Tra",

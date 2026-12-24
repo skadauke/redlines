@@ -6,7 +6,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
-  type ChangeSet,
+  ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
@@ -17,8 +17,10 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
+import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
+  authorFacet,
   bodyEnd,
   holdViewAnnotation,
   markupViewFacet,
@@ -78,7 +80,7 @@ import {
   planParagraphMotion,
   transposeCrosses,
 } from './motion.ts';
-import { blockAt, neighbours } from './structure.ts';
+import { blockAt, neighbours, type Block } from './structure.ts';
 import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.ts';
 import { blockDrag } from './drag.ts';
 import { moveBlocks } from './move.ts';
@@ -93,6 +95,7 @@ import {
   type ParseClock,
   pastedItems,
   planListPaste,
+  outermostList,
   planRest,
 } from './paste.ts';
 import {
@@ -566,6 +569,9 @@ function planOrAsk<T extends unknown[]>(
     const accepted = acceptable(choices);
     return accepted ? { ...edit, accepted } : edit;
   }
+  // A plan refused for taking another person's change in, that names its own edit without
+  // tracking (`untracked`), asks that, never to accept their change first (#2202, #2368).
+  if (edit.untracked && edit.refusal === TAKES_IN) return edit;
   const accepted = acceptable(acceptChoices(state));
   if (accepted) return { ...edit, accepted };
   if (!state.field(trackingField, false)) return edit;
@@ -695,12 +701,26 @@ export function pasteListItems(
   const rest = (): void => {
     const trailing = pasted.at(-1)?.trailing;
     if (!trailing) return;
-    const planned = planRest(view.state, pasted, clock);
-    if (planned && step({ ...planned, joinsNewest: true })) return;
-    // After the line of the last pasted item. With Track Changes off the caret is after it, where
-    // the items' step put it; with it on, the caret the tracked layer leaves can stand on another
-    // line (#2123), and the item is found in what the step wrote.
+    // The end of the last pasted item. With Track Changes off the caret is after it, where the
+    // items' step put it; with it on, the caret the tracked layer leaves can stand on another line
+    // (#2123), and the item is found in what the step wrote.
     const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
+    const itemEnd = at ?? view.state.selection.main.head;
+    // Where the tracked layer widened the items' step to the list's replacement beside another
+    // person's mark, what followed goes after the whole list, as before (#2395 review).
+    const widened =
+      !!written &&
+      written.after === view.state &&
+      mySubs(written.after) > mySubs(written.before) &&
+      othersMarkIn(written.before, 0, written.before.doc.length);
+    const planned = widened
+      ? planRest(view.state, pasted, clock, itemEnd, 'list')
+      : planRestPlaced(view.state, pasted, clock, itemEnd);
+    if (planned && step({ ...planned, joinsNewest: true })) {
+      caretAfterItems(view, pasted, trailing);
+      return;
+    }
+    // Where that isn't made, after the line of the last pasted item.
     const end = view.state.doc.lineAt(at ?? view.state.selection.main.head).to;
     step({
       changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
@@ -755,6 +775,19 @@ export function pasteListItems(
     if (!planned) return false;
     const first = probe(state, planned);
     if (first === 'refused' || (tasks && unfineInTasks(state, planned))) return false;
+    // With Track Changes on, the items and what followed them in one insertion where that is made as
+    // it is: the rest written as a step after the items' own insertion may have none.
+    const trailing = pasted.at(-1)?.trailing;
+    const whole =
+      first === 'made' && trailing && state.field(trackingField, false)
+        ? planItemsWithRest(state, planned, pasted, clock)
+        : null;
+    if (whole) {
+      if (!applyKeyEdit(view, whole)) return false;
+      if (view.state.doc.eq(state.doc)) return true;
+      caretAfterItems(view, pasted, trailing!);
+      return finish(state.doc);
+    }
     if (!applyKeyEdit(view, planned)) return false;
     // Asked about: the question writes it, or nothing.
     if (first === 'asked' || view.state.doc.eq(state.doc)) return true;
@@ -799,9 +832,191 @@ export function pasteListItems(
   // join); the step keeps the name of the first, Paste. The plan was made on the text without the
   // selection above; where it is gone after the real deletion, or isn't made, the text goes in.
   const items = planListPaste(view.state, pasted, clock);
-  if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
+  // With Track Changes on, the items and what followed them as one insertion, as at a caret.
+  const trailing = pasted.at(-1)?.trailing;
+  const whole =
+    items && trailing && view.state.field(trackingField, false)
+      ? planItemsWithRest(view.state, items, pasted, clock)
+      : null;
+  if (whole && step({ ...whole, userEvent: 'delete.selection', join: true })) {
+    caretAfterItems(view, pasted, trailing!);
+  } else if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
   else asText();
   return finish(deleted);
+}
+
+/**
+ * What followed a pasted list, right after the last pasted item (`planRest`, #2342), with Track
+ * Changes on or off: there, else right after the item's text, wherever the edit is made as it is and
+ * lies in no other person's change; else after the whole list, as before, which the base wrote
+ * soundly beside their changes.
+ */
+function planRestPlaced(
+  state: EditorState,
+  pasted: PastedItem[],
+  clock: ParseClock,
+  at: number,
+): KeyEdit | null {
+  for (const where of ['item', 'inside'] as const) {
+    const edit = planRest(state, pasted, clock, at, where);
+    if (!edit) return null;
+    if (!inOthersChange(state, edit) && !unfine(state, edit)) return edit;
+  }
+  // Beside another person's change, after the whole list, as before; else the tracked layer widens
+  // the split to the list's replacement, which reads as Track Changes off does.
+  const list = outermostList(state, at, clock);
+  if (list && othersMarkIn(state, list.from, list.to)) {
+    return planRest(state, pasted, clock, at, 'list');
+  }
+  return planRest(state, pasted, clock, at, 'item');
+}
+
+/** How many replacements of the author's own the text holds. */
+function mySubs(state: EditorState): number {
+  const me = state.facet(authorFacet)?.handle;
+  return state
+    .field(parsedField)
+    .marks.filter((mark) => mark.kind === 'sub' && mark.entry.by === me).length;
+}
+
+/** Whether a mark of another person has a marker in `from`–`to`. */
+function othersMarkIn(state: EditorState, from: number, to: number): boolean {
+  const me = state.facet(authorFacet)?.handle;
+  return state
+    .field(parsedField)
+    .marks.some(
+      (mark) =>
+        mark.entry.by !== me &&
+        mark.segments.some(
+          ({ open, close }) =>
+            (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+        ),
+    );
+}
+
+/**
+ * The items and what followed them as one edit (#2342), where the items' plan is a plain one: the
+ * tracked layer writes it as one insertion, where the rest written after the items' own insertion
+ * as a second step has no fine form (at an item's start or in its middle). Null where it isn't
+ * made as it is, or lies in another person's change.
+ */
+function planItemsWithRest(
+  state: EditorState,
+  planned: KeyEdit,
+  pasted: PastedItem[],
+  clock: ParseClock,
+): KeyEdit | null {
+  const plain = ['changes', 'selection', 'userEvent', 'caretAfterText'];
+  if (Object.keys(planned).some((key) => !plain.includes(key))) {
+    return null;
+  }
+  const items = ChangeSet.of(planned.changes, state.doc.length);
+  const mid = state.update({ changes: items, selection: planned.selection, filter: false }).state;
+  // The end of the last pasted item, in what the items' plan wrote: the caret it leaves can be on
+  // the line after it, where the item it was pasted in the middle of goes on.
+  const text = lastPastedText(pasted);
+  let at = -1;
+  items.iterChanges((_fromA, _toA, fromB, toB, inserted) => {
+    const found = inserted.toString().lastIndexOf(text);
+    if (text && found >= 0 && toB > fromB) at = fromB + found + text.length;
+  });
+  if (at < 0) return null;
+  const rest = planRest(mid, pasted, clock, at, 'item');
+  if (!rest) return null;
+  const restSet = ChangeSet.of(rest.changes, mid.doc.length);
+  const both = items.compose(restSet);
+  const changes: { from: number; to: number; insert: string }[] = [];
+  both.iterChanges((from, to, _fromB, _toB, inserted) => {
+    const last = changes.at(-1);
+    if (last && from - last.to <= 1) {
+      last.insert += state.sliceDoc(last.to, from) + inserted.toString();
+      last.to = to;
+    } else changes.push({ from, to, insert: inserted.toString() });
+  });
+  const edit: KeyEdit = {
+    changes,
+    selection: planned.selection.map(restSet, -1),
+    userEvent: planned.userEvent,
+    ...(planned.caretAfterText ? { caretAfterText: planned.caretAfterText } : {}),
+  };
+  if (inOthersChange(mid, rest)) return null;
+  // After code, the blank line in front of the next item is the closer's own line, which the
+  // tracked layer puts it on: written again, the insertion would leave two once accepted (#2395).
+  // The blank line goes after the closing fence, whatever follows it: at the end of the insertion, or
+  // in front of the marker of the item the paste split.
+  const [only] = changes;
+  const closer = /(\n[ \t>]*(?:```|~~~)[^\n]*)\n[ \t>]*(?=\n[^\n]*$|$)/;
+  if (changes.length === 1 && only && closer.test(only.insert)) {
+    const shorter: KeyEdit = {
+      ...edit,
+      changes: [{ ...only, insert: only.insert.replace(closer, '$1') }],
+    };
+    if (!unfine(state, shorter)) return shorter;
+  }
+  return unfine(state, edit) ? null : edit;
+}
+
+/** Whether an edit's first change lies strictly inside another person's change, from its opener
+ * to its closer (a comment over a list too), or right in front of one that starts on the next line
+ * (a comment on the item below): a split there has no order that decides it (#2395). */
+function inOthersChange(state: EditorState, edit: KeyEdit): boolean {
+  const first = ChangeSet.of(edit.changes, state.doc.length);
+  let at = -1;
+  first.iterChangedRanges((from) => {
+    if (at < 0) at = from;
+  });
+  if (at < 0) return false;
+  const me = state.facet(authorFacet)?.handle;
+  const line = state.doc.lineAt(at);
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).to : line.to;
+  return state.field(parsedField).marks.some((mark) => {
+    if (mark.entry.by === me) return false;
+    const start = mark.segments[0]?.open.from;
+    const last = mark.segments.at(-1);
+    const end = last ? (last.close ?? last.content).to : undefined;
+    if (start === undefined || end === undefined) return false;
+    return (at > start && at < end) || (start >= at && start <= next);
+  });
+}
+
+/** Whether the tracked layer has no fine form for `edit`: it would widen it, refuse it or ask. */
+function unfine(state: EditorState, edit: KeyEdit): boolean {
+  return state
+    .update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      annotations: probeAnnotation.of(true),
+    })
+    .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+}
+
+/**
+ * The caret after the last pasted item once what followed it went in: where the tracked layer
+ * wrote the list's replacement, the caret it leaves is at the replacement's edge. Found in the
+ * text the step wrote: the last pasted item's text, the last one in front of what followed.
+ */
+function caretAfterItems(
+  view: EditorView,
+  pasted: readonly PastedItem[],
+  trailing: string[],
+): void {
+  const last = view.state.field(lastChange, false);
+  const text = lastPastedText(pasted);
+  const rest = trailing.find((line) => line.trim() !== '')?.trim();
+  if (!last || !text || !rest) return;
+  let from = -1;
+  last.changes.iterChangedRanges((_fromA, _toA, fromB) => {
+    if (from < 0) from = fromB;
+  });
+  const doc = view.state.doc.toString();
+  const restAt = doc.indexOf(rest, Math.max(0, from));
+  if (restAt < 0) return;
+  const textAt = doc.lastIndexOf(text, restAt);
+  if (textAt < 0 || textAt < from - text.length - 1) return;
+  const caret = textAt + text.length;
+  if (view.state.selection.main.head === caret) return;
+  view.dispatch({ selection: EditorSelection.cursor(caret), userEvent: 'select' });
 }
 
 /** The last change to the text: the text it was made to, and its changes. */
@@ -893,6 +1108,13 @@ function leaveNestedItem(view: EditorView): boolean {
   return true;
 }
 
+/** Whether the caret is on the open empty line Shift-Return left. */
+function onOpenLine(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -906,6 +1128,11 @@ const returnKey = blockKey((view) => {
     // paragraph below the block (two steps: replacing the line break in one edit would leave the
     // split pending).
     if (!takeBackEmptyLine(view)) return true;
+    // After Shift-Return again on it (#2338), the line it was held on before is open again: every
+    // one is taken back, so that Return starts the item as after one Shift-Return.
+    for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
+      if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
+    }
     const again = planReturn(view.state);
     return again
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
@@ -922,6 +1149,27 @@ const returnKey = blockKey((view) => {
       : true;
   }
   if (leaveNestedItem(view)) return true;
+  // In the paragraph ⌘↩ opened in a list item (its indent alone on its line, under the item's
+  // paragraph): that is taken back, and Return makes the new item it makes at the end of the item's
+  // text, as Return did there before ⌘↩ opened paragraphs (#2315's review: the new item written into
+  // the paragraph's lines was refused with Track Changes on, at a loose list's last item).
+  if (open && !open.item && !open.line && open.pressedIn && main.empty) {
+    const line = view.state.sliceDoc(open.empty.from, open.empty.to);
+    const pressed = blockAt(view.state, open.pressedIn.from);
+    if (
+      main.head >= open.empty.from &&
+      main.head <= open.empty.to &&
+      /^[ \t]+$/.test(line.replace(/^(?:[ \t]*> ?)+/, '')) &&
+      pressed?.kind === 'paragraph' &&
+      pressed.containers.at(-1)?.kind === 'item' &&
+      takeBack(view, 'delete.selection', undefined, 'before')
+    ) {
+      const again = planReturn(view.state);
+      return again
+        ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
+        : true;
+    }
+  }
   // Return again in the empty paragraph: `&nbsp;` is typed into it, a line of room (format §3.4;
   // with Track Changes on, the paragraph is the author's insertion), and Return opens the next
   // empty paragraph below it: one step to undo.
@@ -966,6 +1214,34 @@ const nothingAt = (state: EditorState): KeyEdit => ({
   userEvent: 'input.break.line',
 });
 
+/**
+ * Shift-Return on the empty line Shift-Return opened at a paragraph's end (#2338): one more hard
+ * break, a line of only a backslash where the empty line was, and the empty line under it. Kept in
+ * the record of Returns with the first: leaving the line with nothing typed takes them all back,
+ * since breaks at a paragraph's end read as none.
+ */
+function breakAgainOnLine(view: EditorView): boolean {
+  const { state } = view;
+  const open = openBlock(state);
+  const { head } = state.selection.main;
+  if (!open?.line || head < open.empty.from || head > open.empty.to) return false;
+  const line = state.doc.lineAt(head);
+  const lead = state.sliceDoc(line.from, head);
+  if (!/^[ \t>]*$/.test(lead)) return false;
+  const insert = `\\\n${lead}`;
+  return applyKeyEdit(view, {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length),
+    userEvent: 'input.break.line',
+    open: { at: head, assoc: 1, down: 1, line: true },
+    caretInOpen: true,
+    record: true,
+    // With Track Changes on, the line and its break are the author's own insertion already, which
+    // this line break goes into as it is (#2338).
+    plain: true,
+  });
+}
+
 const shiftReturnKey = blockKey((view) => {
   const { main } = view.state.selection;
   if (!main.empty) {
@@ -1004,6 +1280,7 @@ const shiftReturnKey = blockKey((view) => {
     return true;
   }
   if (leaveNestedItem(view)) return true;
+  if (breakAgainOnLine(view)) return true;
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
@@ -1078,7 +1355,7 @@ const paragraphKey = (forward: boolean, extend: boolean) =>
   });
 
 /**
- * ⌥← and ⌥→ (with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
+ * ⌥← and ⌥→ (Ctrl off the Mac; with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
  * line break in other Mac apps: the word move goes on from the end of the text above, or the start
  * of the text below, never resting in the hidden lines between. Inside the text it is CodeMirror's.
  */
@@ -1180,27 +1457,212 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
   return planOpenAround(state, where) !== null || onBlankLine(state);
 }
 
-/** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */
-const returnAtEndKey = blockKey((view) => {
+/**
+ * An empty paragraph after `block`, out of its item but in the containers round the item (a quote's
+ * marks, an outer item's indent): Return at its end, one level out. Its blank line below, where the
+ * next block is right under it, is in the same insertion.
+ */
+function outOfItem(state: EditorState, block: Block): KeyEdit {
+  const { doc } = state;
+  const last = doc.lineAt(block.lines.to);
+  const end = block.containers.at(-2)?.prefix.to ?? block.lines.from;
+  const cont = state
+    .sliceDoc(block.lines.from, Math.max(block.lines.from, end))
+    .replace(/([-*+]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) => ' '.repeat(marker.length));
+  const blank = cont.replace(/[ \t]+$/, '');
+  const at = last.to;
+  const insert = `\n${blank}\n${cont}`;
+  const next = last.number < doc.lines ? doc.line(last.number + 1) : null;
+  const glued = next !== null && !/^[\s>]*$/.test(next.text);
+  return {
+    changes: [{ from: at, insert: glued ? `${insert}\n${blank}` : insert }],
+    selection: EditorSelection.single(at + insert.length),
+    userEvent: 'input.break',
+    ...(glued ? { caretAfterText: { from: at, text: insert } } : {}),
+    open: {
+      at,
+      assoc: 1,
+      ...(glued ? { up: 1 } : {}),
+      pressedIn: { from: block.lines.from, to: block.lines.to },
+    },
+  };
+}
+
+/**
+ * A new paragraph at the end of a list item's paragraph (`returnAtEnd`), its blank lines one
+ * insertion at the end of the paragraph's line: the paragraph below, the item's or the next item's,
+ * set apart with it. With Track Changes on a tight list turning loose is written as a replacement
+ * of the list, as a new item over a list is (format §3.12).
+ */
+function paragraphInItem(state: EditorState, block: Block): KeyEdit {
+  const opened = returnAtEnd(state, block);
+  const [first] = opened.changes as { from: number; insert: string }[];
+  // The empty paragraph alone, with no blank line under it: the next item follows its text, so that
+  // with Track Changes on it is one insertion in the item, which the list reads loose while it is
+  // pending and tight again once it is rejected (#2230).
+  const edit: KeyEdit = first
+    ? { ...opened, changes: [first], open: opened.open && { ...opened.open, up: 0 } }
+    : opened;
+  if (!state.field(trackingField, false)) return edit;
+  // In a quote the empty paragraph's lines hold `>`, which an insertion of them alone ends its
+  // closer on: it goes in as it is, which the file never gets, and is written with the first
+  // letter typed in it, one insertion in the item (#2315's review).
+  if (first && /[^\s]/.test(first.insert)) return { ...edit, plain: true };
+  // Where the format can't write it as it is, the list is replaced whole (format §3.12).
+  return { ...edit, fallback: { ...edit, widenFirst: true } };
+}
+
+/** An item's marker and its task box, after any quote marks: what an item with no text holds. */
+const ITEM_PREFIX = /^(?:[ \t]*>)*[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*/;
+
+/**
+ * Whether ⌘↩ opens a paragraph in the item at the end of `block`: a paragraph of an item, in a list
+ * that holds no other person's change, with no nested list right under it. Over a nested list the
+ * blank lines would end at that list's line, where Track Changes can't write them as they are.
+ * Elsewhere ⌘↩ makes a new item, as Return does.
+ */
+function opensInItem(state: EditorState, block: Block | null): block is Block {
+  if (!block || block.kind !== 'paragraph' || block.containers.at(-1)?.kind !== 'item')
+    return false;
+  // An item with no text: Return's (a new item, or out of the list), as before.
+  const first = state.doc.lineAt(block.lines.from);
+  if (state.sliceDoc(block.lines.from, block.lines.to).replace(ITEM_PREFIX, '').trim() === '') {
+    return false;
+  }
+  // A lazy line in the paragraph (one not indented to the item's text): the format can't write the
+  // new paragraph after it as it is, and would replace the list. A new item, as Return makes.
+  const cont = state
+    .sliceDoc(first.from, block.containers.at(-1)?.prefix.to ?? first.from)
+    .replace(/\[[ xX]\][ \t]*$/, '')
+    .replace(/[-+*]|\d{1,9}[.)]/, (marker) => ' '.repeat(marker.length));
+  const lastLine = state.doc.lineAt(block.lines.to).number;
+  for (let n = first.number + 1; n <= lastLine; n++) {
+    if (!state.doc.line(n).text.startsWith(cont)) return false;
+  }
+  // A tab after the item's marker: the new paragraph's indent would be read otherwise (#2230).
+  if (/^(?:[ \t]*>)*[ \t]*(?:[-+*]|\d{1,9}[.)])\t/.test(first.text)) return false;
+  // Where another person's change is in the list (or in the quote round it), turning the list loose
+  // would replace it whole, their change in it, or move their marker: a new item, with Track
+  // Changes on or off.
+  if (othersInBlock(state, block.lines.from)) return false;
+  const { next } = neighbours(state, block);
+  if (!next || next.containers.length <= block.containers.length) return true;
+  return state.doc.lineAt(next.lines.from).number !== state.doc.lineAt(block.lines.to).number + 1;
+}
+
+/**
+ * Whether a pending change, or a comment, of someone other than the author lies in the top-level
+ * block that holds `pos`, or round it: read from the parse the editor keeps.
+ */
+function othersInBlock(state: EditorState, pos: number): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return true;
+  const { doc } = state;
+  // The start: the top-level block that holds `pos`, and the block before it. The tree is read only
+  // where it is parsed; elsewhere from the document's start.
+  let from = 0;
+  if (syntaxTreeAvailable(state, pos)) {
+    let top = syntaxTree(state).resolveInner(pos, 1);
+    while (top.parent && top.parent.parent) top = top.parent;
+    if (top.parent) from = (top.prevSibling ?? top).from;
+  }
+  // The end, from the text, never from a tree that may stop short (#2230): past the lines the list
+  // can hold (blank, indented, an item's, a quote's or a lazy line after text), then the block after
+  // it, which a replacement may take in. More than the list is read, never less.
+  let line = doc.lineAt(pos);
+  let blank = false;
+  let past = false;
+  while (line.number < doc.lines) {
+    const next = doc.line(line.number + 1);
+    const text = next.text;
+    const empty = text.trim() === '';
+    if (past && empty) break;
+    if (!past && !empty && blank && !/^(?:[ \t]|>|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))/.test(text)) {
+      past = true;
+    }
+    blank = empty;
+    line = next;
+  }
+  const to = line.to;
+  const author = state.facet(authorFacet)?.handle;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (segment) => segment.open.from <= to && (segment.close ?? segment.content).to >= from,
+      ),
+  );
+}
+
+/**
+ * ⌘Return: Return at the end of the block (Word's page break has no Markdown form), and in a list
+ * item a new paragraph of the item.
+ */
+const richReturnAtEnd = blockKey((view) => {
   // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
   // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
   const open = openBlock(view.state);
   const { main } = view.state.selection;
-  if (
+  const inOpen =
     open &&
     !open.item &&
     !open.line &&
     main.empty &&
     main.head >= open.empty.from &&
-    main.head <= open.empty.to &&
-    /^[ \t]*>/.test(view.state.sliceDoc(open.empty.from, open.empty.to))
-  ) {
-    return returnKey(view);
+    main.head <= open.empty.to;
+  const emptyLine = inOpen ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
+  // An item's paragraph in a quote: its indent after the quote's marks.
+  const itemLine = /^[ \t]+$/.test(emptyLine.replace(/^(?:[ \t]*> ?)+/, ''));
+  if (inOpen && !itemLine && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
+  // In the empty paragraph ⌘↩ opened in a list item, its indent alone on its line, ⌘↩ again
+  // leaves the list, as ⌘↩ twice did before (a new item, then out of it): the paragraph is taken
+  // back and one is opened after the item, out of the list, in one step to undo (#2230).
+  if (inOpen && itemLine && takeBack(view, 'delete.selection', undefined, 'before')) {
+    const item = blockAt(view.state, view.state.selection.main.head);
+    // In an item nested in another, what ⌘↩ twice did before: a new item one level out, which
+    // Return makes in the empty item it opens (#2315's review: the paragraph out of the inner
+    // item would leave the insertion's closer alone at the outer item's indent, ending the list).
+    if (item?.containers.at(-2)?.kind === 'item') {
+      const again = planReturn(view.state);
+      if (again) {
+        applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true });
+        const out = planReturn(view.state);
+        if (out) {
+          applyKeyEdit(view, {
+            ...out,
+            userEvent: 'delete.selection',
+            join: true,
+            joinsNewest: true,
+            record: true,
+          });
+        }
+      }
+      return true;
+    }
+    const out =
+      item && item.containers.at(-1)?.kind === 'item' ? outOfItem(view.state, item) : null;
+    // It goes in as it is, which the file never gets, and is written with what is typed in it.
+    return out
+      ? applyKeyEdit(view, {
+          ...out,
+          userEvent: 'delete.selection',
+          join: true,
+          record: true,
+          plain: true,
+        })
+      : true;
   }
   const atEnd = atBlockEnd(view.state);
-  const edit = atEnd && planReturn(atEnd);
+  // At the end of a list item's paragraph, its last too: a new paragraph in the item, never a new
+  // item, which Return makes (#2230). A picture pasted next is the item's.
+  const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
+  const inItem = atEnd && opensInItem(atEnd, block);
+  // With Track Changes on, the list that turns loose is replaced whole, as a new item over a list is.
+  const edit = atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd));
   return edit ? applyKeyEdit(view, edit) : false;
 });
+
+const returnAtEndKey: Command = richReturnAtEnd;
 
 /**
  * ↓ from the last line of the last block of the document, when it is a block with nothing after it
@@ -1472,8 +1934,11 @@ export function blockKeys(): Extension {
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },
         { key: 'Shift-Alt-ArrowDown', run: paragraphKey(true, true) },
-        { key: 'Alt-ArrowLeft', run: groupKey(false, false) },
-        { key: 'Alt-ArrowRight', run: groupKey(true, false) },
+        // The word move: ⌥ on the Mac, Ctrl elsewhere, as CodeMirror's own (#2309): a caret that
+        // CodeMirror's word-left put at column 0 would be put back by the resting filter. A word
+        // selection is no caret, which the filter leaves be: its ⇧ forms stay as they were.
+        { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', run: groupKey(false, false) },
+        { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', run: groupKey(true, false) },
         { key: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
         { key: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
         { key: 'Tab', run: tabKey(false) },

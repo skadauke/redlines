@@ -63,7 +63,7 @@ describe('the menu bar and the command palette (#1192)', () => {
     const missing = placedRows(model, state())
       .filter(
         ({ key, row }) =>
-          !row.id?.startsWith('command:') && !HAND_WRITTEN.has(key) && !(key in LEFT_OUT),
+          !row.id?.startsWith('command:') && !(key in HAND_WRITTEN) && !(key in LEFT_OUT),
       )
       .filter(({ key }) => !ids.has(`menu.${key}`))
       .map(({ key }) => key);
@@ -75,7 +75,7 @@ describe('the menu bar and the command palette (#1192)', () => {
 
   it('names no row in its lists that the menu bar doesn’t have', () => {
     const keys = new Set(placedRows(model, state()).map(({ key }) => key));
-    for (const key of [...HAND_WRITTEN, ...Object.keys(LEFT_OUT)]) {
+    for (const key of [...Object.keys(HAND_WRITTEN), ...Object.keys(LEFT_OUT)]) {
       expect(keys.has(key), key).toBe(true);
     }
   });
@@ -122,5 +122,54 @@ describe('the menu bar and the command palette (#1192)', () => {
     expect(line(state({ canGoForward: true }), 'Forward')?.available?.()).toBe(true);
     // Found by the menu's word too, as every row of the menu bar is.
     expect(line(state(), 'Back')?.synonyms).toContain('File');
+  });
+
+  it('names where Back and Forward go, as the menu does, and finds them by history (#2341)', () => {
+    const now = state({
+      canGoBack: true,
+      backTo: 'Build 25.md',
+      canGoForward: true,
+      forwardTo: 'Long document.md',
+    });
+    const titles = palette(now).map(({ title }) => title);
+    expect(titles).toContain('Back to “Build 25.md”');
+    expect(titles).toContain('Forward to “Long document.md”');
+    const found = (word: string) =>
+      palette(now)
+        .filter((entry) =>
+          [entry.title, ...(entry.synonyms ?? [])].join(' ').toLowerCase().includes(word),
+        )
+        .map(({ title }) => title);
+    for (const word of ['back', 'previous', 'history']) {
+      expect(found(word), word).toContain('Back to “Build 25.md”');
+    }
+    for (const word of ['forward', 'history']) {
+      expect(found(word), word).toContain('Forward to “Long document.md”');
+    }
+    expect(found('previous')).not.toContain('Forward to “Long document.md”');
+  });
+
+  it('has Select More and Select All, as the Edit menu does (#2354)', () => {
+    const selectMore = vi.fn();
+    const selectAll = vi.fn();
+    const spied = new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          name === 'selectMore' ? selectMore : name === 'selectAll' ? selectAll : vi.fn(),
+      },
+    ) as unknown as MenuCommands;
+    const lines = menuPaletteCommands(
+      appMenuModel(spied, registry),
+      () => state(),
+      () => undefined,
+    ).filter(({ title }) => /^Select (More|All)$/.test(title));
+    expect(lines.map(({ title }) => title)).toEqual(['Select More', 'Select All']);
+    for (const line of lines) {
+      expect(line.synonyms).toContain('Edit');
+      line.run?.();
+    }
+    expect(selectMore).toHaveBeenCalledOnce();
+    expect(selectAll).toHaveBeenCalledOnce();
   });
 });

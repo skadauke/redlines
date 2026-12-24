@@ -4,12 +4,15 @@
 import { forceParsing } from '@codemirror/language';
 import {
   acceptAll,
+  acceptMarks,
   applyChanges,
   newestView,
   originalView,
   parse,
   rejectAll,
+  rejectMarks,
 } from '@redlines/format';
+import { readAs } from '@redlines/format/oracle';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerImageWidths, type Script, runScript, scriptRows } from './blocks/script.ts';
 import { undo } from './history/index.ts';
@@ -233,6 +236,66 @@ describe('the commands of an image', () => {
     // An image among words is not placed: no alignment is its own.
     const among = load('Words ![](cat.png) more.', 8).getUiState().activeCommands;
     expect(among.filter((id) => id.startsWith('image.align.'))).toEqual([]);
+  });
+
+  // A picture that is all of a list item's line is on a line of its own (#2332): the only content of
+  // an item, or the line after a line break in one, in a task, a numbered and a nested item, and in
+  // a quote. It takes Align Left, Center and Right, with Track Changes off and on.
+  describe('a picture that is all of an item’s line (#2332)', () => {
+    const shapes: [string, string][] = [
+      ['the only content of an item', '- Glass chimneys\n- ![](cat.png)\n- Two cans of oil\n'],
+      ['after a line break in an item', '- Cotton wicks\\\n  ![](cat.png)\n- Two cans of oil\n'],
+      ['a task', '- [ ] ![](cat.png)\n'],
+      ['a numbered item', '1. Glass chimneys\n2. ![](cat.png)\n'],
+      ['a nested item', '- Glass chimneys\n  - ![](cat.png)\n'],
+      ['an item in a quote', '> - ![](cat.png)\n'],
+      ['a quote', '> ![](cat.png)\n'],
+      // (the review of #2366: under a callout's opener, and after a line break in a quote)
+      ['under a callout’s opener', '> [!NOTE]\n> ![](cat.png)\n'],
+      ['after a line break in a quote', '> Cotton wicks\\\n> ![](cat.png)\n'],
+    ];
+    for (const [shape, doc] of shapes) {
+      for (const tracking of [false, true]) {
+        it(`${shape}, ${tracking ? 'tracked' : 'untracked'}`, () => {
+          const at = doc.indexOf('![');
+          const editor = load(doc, at + 1);
+          if (tracking) editor.setTracking(true, { inFile: false });
+          const state = editor.getUiState();
+          for (const align of ['left', 'center', 'right']) {
+            expect(state.disabledReasons[`image.align.${align}`]).toBeUndefined();
+          }
+          expect(state.activeCommands).toContain('image.align.left');
+          expect(editor.commands.run('image.align.center')).toBe(true);
+          const text = editor.view.state.doc.toString();
+          const shown = tracking ? newestView(text).text : text;
+          expect(shown).toBe(doc.replace('![](cat.png)', '<img src="cat.png" align="center">'));
+          if (tracking) expect(originalView(text).text).toBe(doc);
+          expect(editor.getUiState().activeCommands).toContain('image.align.center');
+          expect(editor.commands.run('image.align.right')).toBe(true);
+          expect(editor.getUiState().activeCommands).toContain('image.align.right');
+        });
+      }
+    }
+
+    it('keeps a picture beside an item’s words in its line', () => {
+      for (const doc of [
+        '- Wicks ![](cat.png)\n',
+        '- ![](cat.png) wicks\n',
+        '> Wicks ![](cat.png)\n',
+        // (a line that only looks like an item's, in a paragraph: a `2.` can't interrupt one)
+        'Text here\n2. ![](cat.png)\n',
+        // (a soft break in a quote: the picture runs on in the words' line)
+        '> Cotton wicks\n> ![](cat.png)\n',
+        // (a hard break, then a line that only looks like an item's)
+        'Text here\\\n2. ![](cat.png)\n',
+        '> text\n> 3. ![](cat.png)\n',
+      ]) {
+        const editor = load(doc, doc.indexOf('![') + 1);
+        expect(editor.getUiState().disabledReasons['image.align.center']).toMatch(
+          /line of its own/,
+        );
+      }
+    });
   });
 
   it('is disabled where there is no image, and the original size where there is no size', () => {
@@ -672,4 +735,183 @@ describe('the commands on a reference-style picture (#1849)', () => {
     expect(drawn(INLINE).pictures).toBe(1);
     expect(drawn(INLINE).handles).toBeGreaterThan(0);
   });
+});
+
+// A picture with a line of text right under it (a caption), another person's mark in that line:
+// sizing it with Track Changes on replaces the picture's line, and the caption keeps the mark live
+// and theirs (#2374). It was written as a replacement of the whole paragraph, the mark in its old
+// text.
+describe('sizing a picture with a caption under it, another person’s mark in the caption (#2374)', () => {
+  const people = 'version: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n';
+  const ledger = (kind: string) =>
+    kind === 'comment'
+      ? `\n<!-- redlines\n${people}comments:\n  q7c2:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: Which?\n-->\n`
+      : `\n<!-- redlines\n${people}marks:\n  q7c2: {by: bo, at: 2026-10-31T09:00Z}\n-->\n`;
+  const captions: [string, string][] = [
+    ['comment', 'caption <!--cmt q7c2-->words<!--/q7c2--> here'],
+    ['insertion', 'caption <!--ins q7c2-->words<!--/q7c2--> here'],
+    ['deletion', 'caption <!--del q7c2 gone-->words here'],
+    ['split', 'caption words<!--split q7c2-->\n{P}here'],
+  ];
+  const shapes: [string, string, string][] = [
+    ['an item', '- one two\n\n', '  '],
+    ['a paragraph', 'Intro.\n\n', ''],
+    ['an ordered item', '1. one two\n\n', '   '],
+    ['a quote', '> one two\n>\n', '> '],
+  ];
+  for (const [shape, head, prefix] of shapes) {
+    for (const [kind, caption] of captions) {
+      for (const crlf of [false, true]) {
+        it(`in ${shape}, Bo's ${kind}${crlf ? ', CRLF' : ''}`, () => {
+          const lf = `${head}${prefix}![a](b.png)\n${prefix}${caption.replace('{P}', prefix)}\n${ledger(kind)}`;
+          const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+          const editor = load(doc, doc.indexOf('![a]') + 1);
+          editor.setTracking(true, { inFile: false });
+          expect(setImageLook(editor.view, { width: 360 })).toBe(true);
+          const text = editor.getDoc();
+          const read = parse(text);
+          // Bo's mark is live and his, in no payload, and the caption is no part of Ada's change.
+          expect(read.marks.some((mark) => mark.id === 'q7c2')).toBe(true);
+          expect(text).not.toContain('<!-\\-');
+          const ada = read.marks.find((mark) => mark.id !== 'q7c2')!;
+          expect(
+            text.slice(ada.segments[0]!.open.from, ada.segments.at(-1)!.close!.to),
+          ).not.toContain('caption');
+          expect(originalView(text).text).toBe(originalView(doc).text);
+          expect(newestView(text).text).toContain('<img src="b.png" alt="a" width="360">');
+          // Accepting and rejecting all give the sized picture and the picture as it was, with
+          // the caption under it.
+          expect(applyChanges(text, rejectAll(text))).toContain(`![a](b.png)`);
+          expect(applyChanges(text, acceptAll(text))).toContain('width="360"');
+        });
+      }
+    }
+  }
+});
+
+// The review of #2455: the caption's line under the closer's line is held to the container's own
+// prefix, never the caption line's extra indent, and accepting reads as the file sized with Track
+// Changes off.
+describe('sizing a picture with a caption: decisions read as Track Changes off (the review of #2455)', () => {
+  const people = 'version: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n';
+  const marks = `\n<!-- redlines\n${people}marks:\n  q7c2: {by: bo, at: 2026-10-31T09:00Z}\n-->\n`;
+  const plain = `\n<!-- redlines\n${people}-->\n`;
+  const commented = `\n<!-- redlines\n${people}comments:\n  q7c2:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: Which?\n-->\n`;
+  const rows: [string, string, string][] = [
+    ['a quote in an item', '- > ![a](b.png)\n  > caption words here\n', plain],
+    ['a caption indented four', '![a](b.png)\n    caption\n', plain],
+    ['a caption indented with a tab', '![a](b.png)\n\tcaption\n', plain],
+    ['an item’s caption indented six', '- ![a](b.png)\n      caption\n', plain],
+    [
+      'a caption with Bo’s insertion',
+      'Intro.\n\n![a](b.png)\ncaption <!--ins q7c2-->words<!--/q7c2-->\n',
+      marks,
+    ],
+    [
+      'a quote’s caption that is Bo’s deletion',
+      '> ![a](b.png)\n> <!--del q7c2 caption words-->\n',
+      marks,
+    ],
+    // (a caption line led by his comment, which decides no text: the tag alone)
+    [
+      'a caption led by Bo’s comment',
+      'Intro.\n\n![a](b.png)\n<!--cmt q7c2-->caption<!--/q7c2--> words\n',
+      commented,
+    ],
+    [
+      'an item’s caption led by Bo’s comment',
+      '- ![a](b.png)\n  <!--cmt q7c2-->caption words<!--/q7c2-->\n',
+      commented,
+    ],
+  ];
+  const sized = (doc: string, tracking: boolean, notices: string[] = []) => {
+    const editor = load(doc, doc.indexOf('![a]') + 1, []);
+    if (tracking) editor.setTracking(true, { inFile: false });
+    const made = setImageLook(editor.view, { width: 360 }, undefined, (m) => notices.push(m));
+    return { made, text: editor.getDoc() };
+  };
+  const html = (text: string) =>
+    readAs(text)
+      .replace(/<!--(?:(?!-->)[^])*-->/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/ ?(<[^>]*>) ?/g, '$1');
+  const bodyOf = (file: string) => file.split('\n<!-- redlines')[0]!.trimEnd();
+  const decided = (file: string, accepted: string[], rejected: string[]) => {
+    let out = file;
+    if (rejected.length) out = applyChanges(out, rejectMarks(out, rejected));
+    if (accepted.length) out = applyChanges(out, acceptMarks(out, accepted));
+    return out;
+  };
+  for (const [shape, body, ledger] of rows) {
+    it(shape, () => {
+      const doc = `${body}${ledger}`;
+      const off = sized(doc, false).text;
+      const { made, text } = sized(doc, true);
+      expect(made).toBe(true);
+      // No stray line of white space, and Bo's mark live and his, in no payload.
+      expect(text).not.toMatch(/\n[ \t>]*[ \t]\n/);
+      expect(text).not.toContain('<!-\\-');
+      const bo = ledger === marks ? ['q7c2'] : [];
+      if (ledger === commented) {
+        expect(parse(text).marks.some((mark) => mark.id === 'q7c2')).toBe(true);
+      }
+      for (const id of bo) expect(parse(text).marks.some((mark) => mark.id === id)).toBe(true);
+      expect(originalView(text).text).toBe(originalView(doc).text);
+      const ada = parse(text)
+        .marks.filter((mark) => mark.entry.by === 'ada')
+        .map((mark) => mark.id);
+      // Each decision reads as the file sized with Track Changes off and decided alike: Ada's
+      // accepted, Bo's pending, accepted or rejected (in either order); Ada's rejected gives the
+      // file back.
+      expect(html(decided(text, ada, []))).toBe(html(off));
+      expect(html(decided(text, [...ada, ...bo], []))).toBe(html(decided(off, bo, [])));
+      expect(html(decided(text, ada, bo))).toBe(html(decided(off, [], bo)));
+      expect(html(decided(decided(text, [], bo), ada, []))).toBe(html(decided(off, [], bo)));
+      expect(bodyOf(decided(text, [], ada))).toBe(bodyOf(doc));
+    });
+  }
+
+  // A caption line that starts with Bo's opener, outside a quote: no tracked write keeps his mark
+  // outside and reads alike once it is decided, so he decides first, as for a change right after
+  // the picture; nothing is changed. With Track Changes off the picture is sized.
+  const led: [string, string][] = [
+    ['a paragraph', 'Intro.\n\n'],
+    ['an item', '- one\n\n'],
+    ['an ordered item', '1. one\n\n'],
+    ['a nested item', '- one\n  - two\n\n'],
+    ['a quote', '> one\n>\n'],
+  ];
+  const leads: [string, string][] = [
+    ['his insertion of the line', '<!--ins q7c2-->caption words<!--/q7c2-->'],
+    ['his insertion leading it', '<!--ins q7c2-->caption<!--/q7c2--> words'],
+    ['his deletion leading it', '<!--del q7c2 old -->caption words'],
+    ['his deletion of the line', '<!--del q7c2 caption words-->'],
+  ];
+  for (const [where, head] of led) {
+    const prefix = head.startsWith('>')
+      ? '> '
+      : head.startsWith('- one\n  - ')
+        ? '    '
+        : head.startsWith('1.')
+          ? '   '
+          : head.startsWith('-')
+            ? '  '
+            : '';
+    for (const [lead, caption] of leads) {
+      // (a quote's caption that is his deletion of the whole line is parted: written, above)
+      if (where === 'a quote' && lead === 'his deletion of the line') continue;
+      for (const crlf of [false, true]) {
+        it(`in ${where}, a caption led by ${lead}${crlf ? ', CRLF' : ''}: decided first`, () => {
+          const lf = `${head}${prefix}![a](b.png)\n${prefix}${caption}\n${marks}`;
+          const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+          const notices: string[] = [];
+          const { made, text } = sized(doc, true, notices);
+          expect(made).toBe(false);
+          expect(text).toBe(doc);
+          expect(notices).toEqual([IMAGE_PARTS_PARAGRAPH]);
+          expect(sized(doc, false).made).toBe(true);
+        });
+      }
+    }
+  }
 });

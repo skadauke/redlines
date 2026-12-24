@@ -144,6 +144,15 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   '.rl-note-old': { color: 'var(--rl-ink-2)', textDecoration: 'line-through' },
   '.rl-note-change + .rl-note-text': { marginTop: notePx(2), color: 'var(--rl-ink-2)' },
+  // Other people's pending changes that the change holds, which accepting it settles (#2325).
+  '.rl-note-held': {
+    marginTop: notePx(4),
+    padding: `${notePx(2)} ${notePx(6)}`,
+    borderRadius: notePx(4),
+    background: 'color-mix(in srgb, var(--rl-pressed) 55%, transparent)',
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+  },
 
   // A compact card (#1377): the comment's first two lines, and in place of its replies a line with
   // the newest one's first line and how many there are.
@@ -333,6 +342,9 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     color: 'inherit',
     font: 'inherit',
     resize: 'none',
+    // The text wraps, so the field never scrolls across: at a fractional width (a window zoom, a
+    // text size) the browser's own overflow would show a bar under one line (#2337).
+    overflowX: 'hidden',
   },
   '.rl-note-box textarea:focus': { borderColor: 'var(--rl-ink-3)' },
   '.rl-note-box textarea::placeholder': { color: 'var(--rl-ink-2)' },
@@ -645,6 +657,8 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     font: 'inherit',
     userSelect: 'text',
     WebkitUserSelect: 'text',
+    // It wraps: never a bar across (#2337).
+    overflowX: 'hidden',
   },
   '.rl-rp-field:focus': { outline: '2px solid var(--rl-ink-3)', outlineOffset: '-1px' },
   // Two rows on one grid (#665): Accept, Reject and Comment on one line, never wrapping; Previous

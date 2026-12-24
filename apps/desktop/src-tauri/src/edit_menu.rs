@@ -1,4 +1,4 @@
-//! Undo, Redo and Paste in a text field. The Edit menu's undo items are the app's own (`src/menu-model.ts`),
+//! Undo, Redo, Select All and Paste in a text field. The Edit menu's undo items are the app's own (`src/menu-model.ts`),
 //! so that they can say what the document's history takes back; in the document they call the
 //! editor. With the keys in a text field, a comment box, the find bar or a Preferences field, they
 //! send what the Mac's own items send: `undo:` or `redo:` to the first responder of the window
@@ -15,8 +15,8 @@ fn action_name(redo: bool) -> &'static str {
 }
 
 /// Whether the window `caller`, whose page owns the menu bar's items, may send Undo to the window
-/// that has the keys, `key`: its own, or Preferences' or the OpenClaw setup's, which have no menu bar
-/// of their own. Never
+/// that has the keys, `key`: its own, or Preferences', the OpenClaw setup's or the first run's, which
+/// have no menu bar of their own. Never
 /// another document's: a window that is new and has no menu yet leaves the last window's menu bar
 /// in place, and its Undo must not reach the key window's typing.
 fn may_undo(caller: &str, key: Option<&str>) -> bool {
@@ -24,6 +24,7 @@ fn may_undo(caller: &str, key: Option<&str>) -> bool {
         key == caller
             || key == crate::windows::PREFERENCES_WINDOW
             || key == crate::windows::OPENCLAW_SETUP_WINDOW
+            || key == crate::windows::WELCOME_WINDOW
     })
 }
 
@@ -69,7 +70,7 @@ async fn send_action(
                 }
                 let action =
                     Sel::register(&std::ffi::CString::new(action).expect("a name without a NUL"));
-                // SAFETY: `undo:`, `redo:` and `paste:` take a sender, and nil is one.
+                // SAFETY: `undo:`, `redo:`, `selectAll:` and `paste:` take a sender, and nil is one.
                 unsafe {
                     NSApplication::sharedApplication(main).sendAction_to_from(action, None, None)
                 }
@@ -100,6 +101,24 @@ pub async fn undo_in_field(
         return Ok(false);
     }
     send_action(&app, action_name(redo), false).await
+}
+
+/// The action a Mac's Select All item sends to the first responder.
+const SELECT_ALL: &str = "selectAll:";
+
+/// Select All in a text field of the window that has the keys, as the Mac's own item did before the
+/// Edit menu's Select More and Select All became the app's (#2354): a field of Preferences, the
+/// OpenClaw setup's or the first run's, which the document's page that owns the menu bar can't
+/// reach. The same windows as Undo's, and never another document's.
+#[tauri::command]
+pub async fn select_all_in_field(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<bool, String> {
+    if !may_undo(window.label(), key_window(&app).as_deref()) {
+        return Ok(false);
+    }
+    send_action(&app, SELECT_ALL, false).await
 }
 
 /// The action a Mac's Paste item sends to the first responder.

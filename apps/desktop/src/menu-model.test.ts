@@ -4,6 +4,7 @@ import {
   acceleratorFor,
   appMenuModel,
   drawnCommandsCheck,
+  GOES_TO_MOST,
   type ActionRow,
   type MenuCommands,
   type MenuModel,
@@ -42,6 +43,8 @@ function commands() {
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
     pastePlain: vi.fn(),
+    selectMore: vi.fn(),
+    selectAll: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     zoomIn: vi.fn(),
@@ -56,6 +59,7 @@ function commands() {
     openAbout: vi.fn(),
     openPreferences: vi.fn(),
     showAgentLogs: vi.fn(),
+    welcomeDocument: vi.fn(),
     reportProblem: vi.fn(),
     revealCrashLog: vi.fn(),
   } satisfies MenuCommands;
@@ -186,6 +190,16 @@ describe('Open Recent', () => {
   });
 });
 
+describe('File › Close (#2350)', () => {
+  it('is the system’s Close Window, never turned off, for whichever window is in front', () => {
+    // Preferences and the first run's window have no window buttons: a person who only points closes
+    // them here. The system's item closes the key window, buttons hidden or not, as ⌘W does.
+    const rows = rowsOf(appMenuModel(commands(), registryOf()), 'File');
+    const close = rows.filter((row) => 'item' in row && row.item === 'CloseWindow');
+    expect(close).toEqual([{ item: 'CloseWindow', text: 'Close' }]);
+  });
+});
+
 describe('Simple Look (#330)', () => {
   const row = () => actionRow(appMenuModel(commands(), registryOf()), 'View', 'Simple Look');
 
@@ -247,7 +261,9 @@ describe('the menu model', () => {
       'Copy',
       'Paste',
       ['Paste as Plain Text', 'Shift+CmdOrCtrl+V'],
-      'SelectAll',
+      // ⌘A grows the selection by steps, ⇧⌘A takes everything (#2354).
+      ['Select More', 'CmdOrCtrl+A'],
+      ['Select All', 'Shift+CmdOrCtrl+A'],
     ]);
     // Simple Look is Redlines' simple look, a switch below the three views (#330).
     expect(readsAll(model, 'View')).toEqual([
@@ -300,6 +316,8 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Window')).toEqual(['Minimize', 'Zoom', '---', 'BringAllToFront']);
     expect(model.menus.find((menu) => menu.title === 'Window')?.windowsMenu).toBe(true);
     expect(readsAll(model, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -314,6 +332,8 @@ describe('the menu model', () => {
     const writeToLog = vi.fn();
     const dev = appMenuModel({ ...commands(), writeToLog, revealDevLog: vi.fn() }, registryOf());
     expect(readsAll(dev, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -332,6 +352,10 @@ describe('the menu model', () => {
     actionRow(again, 'Help', 'Replay Onboarding').action();
     expect(replay).toHaveBeenCalledOnce();
     expect(readsAll(release, 'Help').flat().join()).not.toMatch(/Onboarding/);
+    // Welcome to Redlines is in every build (#2351).
+    const welcome = commands();
+    actionRow(appMenuModel(welcome, registryOf()), 'Help', 'Welcome to Redlines').action();
+    expect(welcome.welcomeDocument).toHaveBeenCalledOnce();
     actionRow(dev, 'Help', 'Write to Log…').action();
     expect(writeToLog).toHaveBeenCalledOnce();
   });
@@ -490,6 +514,27 @@ describe('the menu model', () => {
     expect(back.enabled?.(state({ canGoBack: true }))).toBe(true);
     expect(forward.enabled?.(state({ canGoBack: true }))).toBe(false);
     expect(forward.enabled?.(state({ canGoForward: true }))).toBe(true);
+    // Each names the file it goes to, as the title bar does, and is plain with nowhere to go (#2341).
+    expect(back.textFor?.(state())).toBe('Back');
+    expect(forward.textFor?.(state())).toBe('Forward');
+    expect(back.textFor?.(state({ canGoBack: true, backTo: 'Build 25.md' }))).toBe(
+      'Back to “Build 25.md”',
+    );
+    expect(forward.textFor?.(state({ canGoForward: true, forwardTo: 'Long document.md' }))).toBe(
+      'Forward to “Long document.md”',
+    );
+    // A name left over from a step that is gone isn't shown.
+    expect(back.textFor?.(state({ canGoBack: false, backTo: 'Build 25.md' }))).toBe('Back');
+    // A long name loses its middle, and keeps its start and its extension.
+    const long = `${'Quarterly planning notes for the harbor office '.repeat(3)}final.md`;
+    const named = back.textFor?.(state({ canGoBack: true, backTo: long })) ?? '';
+    expect(named).toMatch(/^Back to “Quarterly planning .*….*final\.md”$/);
+    expect(Array.from(named).length).toBe('Back to “”'.length + GOES_TO_MOST);
+    // An emoji is never cut in two.
+    const emoji = `${'🌊'.repeat(60)}.md`;
+    const cut = back.textFor?.(state({ canGoBack: true, backTo: emoji })) ?? '';
+    expect(Array.from(cut).length).toBe(Array.from('Back to “”').length + GOES_TO_MOST);
+    expect(cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 
     // One name for the sidebar, which holds the files and the chat (#1892).
     const sidebar = actionRow(model, 'View', 'Show Sidebar');
@@ -615,7 +660,7 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Table')).toEqual([['Insert Row Below', 'CmdOrCtrl+Enter']]);
     // After what the menu already holds, set apart from it.
     expect(readsAll(model, 'Edit').slice(-3)).toEqual([
-      'SelectAll',
+      ['Select All', 'Shift+CmdOrCtrl+A'],
       '---',
       ['Find', 'CmdOrCtrl+F'],
     ]);

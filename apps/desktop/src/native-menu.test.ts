@@ -2,7 +2,13 @@
 import type { CommandRegistry, EditorCommand } from '@redlines/editor';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appMenuModel, type MenuCommands, type MenuState } from './menu-model.ts';
-import { createNativeMenu, installPlusKeys, installShortcuts } from './native-menu.ts';
+import {
+  createNativeMenu,
+  installPlusKeys,
+  installShortcuts,
+  installTextSystemKeys,
+} from './native-menu.ts';
+import { createShortcutBook } from './shortcut-book.ts';
 
 // The menu bar is the Mac's, built through Tauri. These stand in for its items and keep what the
 // app sets on them, so that what the app does to the menu can be checked without a window.
@@ -146,6 +152,8 @@ function commands() {
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
     pastePlain: vi.fn(),
+    selectMore: vi.fn(),
+    selectAll: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     zoomIn: vi.fn(),
@@ -160,6 +168,7 @@ function commands() {
     openAbout: vi.fn(),
     openPreferences: vi.fn(),
     showAgentLogs: vi.fn(),
+    welcomeDocument: vi.fn(),
     reportProblem: vi.fn(),
     revealCrashLog: vi.fn(),
   } satisfies MenuCommands;
@@ -348,6 +357,14 @@ describe('the menu bar', () => {
       expect(c.openRecent).toHaveBeenCalledWith('/notes/old.md');
     });
 
+    it('shows an & in a file’s name, which the menu library reads as a mnemonic (#2341)', async () => {
+      const menu = await createNativeMenu(modelOf(commands()));
+      menu.update(documentState({ recent: ['/docs/Q&A notes.md', '/docs/R&&D.md'] }));
+      await settle();
+      // Doubled for the native menu, which shows `&&` as one `&`.
+      expect(labels()).toEqual(['Q&&A notes.md', 'R&&&&D.md', undefined, 'Clear Menu']);
+    });
+
     it('greys out Clear Menu when there is nothing to clear', async () => {
       const menu = await createNativeMenu(modelOf(commands()));
       menu.update(documentState({ recent: [] }));
@@ -392,6 +409,26 @@ describe('the menu bar', () => {
     expect(files.text).toBe('Hide Sidebar');
     menu.update(documentState({ sidebarOpen: false }));
     expect(files.text).toBe('Show Sidebar');
+  });
+
+  it('names the file Back and Forward go to, with an & shown as an & (#2341)', async () => {
+    const menu = await createNativeMenu(modelOf(commands()));
+    const back = itemWith('item', 'Back');
+    const forward = itemWith('item', 'Forward');
+    menu.update(
+      documentState({
+        canGoBack: true,
+        backTo: 'Q&A notes.md',
+        canGoForward: true,
+        forwardTo: 'Plan.md',
+      }),
+    );
+    // The menu library reads one & as a mnemonic and drops it; && is an &.
+    expect(back.text).toBe('Back to “Q&&A notes.md”');
+    expect(forward.text).toBe('Forward to “Plan.md”');
+    menu.update(documentState({ canGoBack: false, canGoForward: false }));
+    expect(back.text).toBe('Back');
+    expect(forward.text).toBe('Forward');
   });
 
   it('takes over the Mac’s menu bar and Window menu only when asked, each time', async () => {
@@ -744,6 +781,79 @@ describe('+ typed as a key', () => {
     expect(c.zoomIn).toHaveBeenCalledTimes(2);
     box.remove();
     find.remove();
+    stop();
+  });
+});
+
+// The Mac's text system binds ⌃⌘← and ⌃⌘→ (the paragraph's writing direction), and the key went
+// to it as well as to the menu bar's Back and Forward: the likeliest cause of the alert sound they
+// played though Back ran (#2341), unproven until heard in the built app. The page runs those rows
+// itself and takes the key, so nothing after the page hears of it.
+describe('keys the text system takes first', () => {
+  const type = (init: KeyboardEventInit, target: EventTarget = window) => {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const left = { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, ctrlKey: true };
+  const right = { key: 'ArrowRight', code: 'ArrowRight', metaKey: true, ctrlKey: true };
+
+  it('runs Back for ⌃⌘← and Forward for ⌃⌘→, from the text or a comment box', () => {
+    const c = commands();
+    const stop = installTextSystemKeys(modelOf(c), () =>
+      documentState({ canGoBack: true, canGoForward: true }),
+    );
+    expect(type(left)).toBe(true);
+    expect(c.goBack).toHaveBeenCalledOnce();
+    const box = document.body.appendChild(document.createElement('textarea'));
+    expect(type(right, box)).toBe(true);
+    expect(c.goForward).toHaveBeenCalledOnce();
+    box.remove();
+    stop();
+    expect(type(left)).toBe(false);
+    expect(c.goBack).toHaveBeenCalledOnce();
+  });
+
+  it('takes the key while the row is disabled, and runs nothing', () => {
+    const c = commands();
+    const stop = installTextSystemKeys(modelOf(c), () => documentState());
+    // Taken, so that the paragraph's direction doesn't change either.
+    expect(type(left)).toBe(true);
+    expect(type(right)).toBe(true);
+    expect(c.goBack).not.toHaveBeenCalled();
+    expect(c.goForward).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('leaves the menu bar its other keys, and what is taken already', () => {
+    const c = commands();
+    const stop = installTextSystemKeys(modelOf(c), () =>
+      documentState({ canGoBack: true, canGoForward: true }),
+    );
+    // ⌘S is the menu bar's: the text system has no command for it.
+    expect(type({ key: 's', code: 'KeyS', metaKey: true })).toBe(false);
+    expect(c.save).not.toHaveBeenCalled();
+    // ⌘← alone, and ⌥⌃⌘←, are no row's.
+    expect(type({ ...left, ctrlKey: false })).toBe(false);
+    expect(type({ ...left, altKey: true })).toBe(false);
+    expect(c.goBack).not.toHaveBeenCalled();
+    stop();
+    // Something nearer the key takes it first, as the editor's keymap would.
+    const taken = (event: Event) => event.preventDefault();
+    window.addEventListener('keydown', taken);
+    const again = installTextSystemKeys(modelOf(c), () => documentState({ canGoBack: true }));
+    type(left);
+    expect(c.goBack).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', taken);
+    again();
+  });
+
+  it('follows a key the person gave Back', () => {
+    const c = commands();
+    const book = createShortcutBook({ 'File/Back': 'Ctrl-Mod-ArrowDown' }, () => {});
+    const stop = installTextSystemKeys(modelOf(c), () => documentState({ canGoBack: true }), book);
+    expect(type({ key: 'ArrowDown', code: 'ArrowDown', metaKey: true, ctrlKey: true })).toBe(true);
+    expect(c.goBack).toHaveBeenCalledOnce();
     stop();
   });
 });

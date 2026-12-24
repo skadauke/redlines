@@ -33,6 +33,14 @@ const keyOfRow = (row: ActionRow, book?: ShortcutBook) =>
   book ? book.acceleratorOf(row) : row.accelerator;
 
 /**
+ * A title as the native menu is to show it. The menu library reads `&` as the mark of a mnemonic
+ * and drops it (`&&` is one `&`), on the Mac too, so a file named `Q&A notes.md` read `QA notes.md`
+ * in Back to “…” and in Open Recent (#2341). Only the native menu's titles: the palette is the
+ * page's own text, and shows the name as it is.
+ */
+export const menuText = (title: string): string => title.replaceAll('&', '&&');
+
+/**
  * Builds this window's menu bar. With `book`, its rows have the person's own keys, and follow them
  * when they change.
  */
@@ -58,7 +66,8 @@ export async function createNativeMenu(model: MenuModel, book?: ShortcutBook): P
   // Tauri takes the actions out of the options it is given, so a row is never handed over itself:
   // the table goes on to serve the key handling.
   const drawAction = async (row: ActionRow): Promise<DrawnRow> => {
-    const { text, action, checked, enabled, textFor } = row;
+    const { action, checked, enabled, textFor } = row;
+    const text = menuText(row.text);
     const accelerator = keyOfRow(row, book);
     // Without the shortcuts, a row with nothing to follow is handed over as it is.
     if (!checked && !enabled && !textFor && !book) return { text, accelerator, action };
@@ -81,7 +90,7 @@ export async function createNativeMenu(model: MenuModel, book?: ShortcutBook): P
       ? await drawCheck(checked)
       : await MenuItem.new({ text, accelerator, action });
     follow(enabled, (value) => void item.setEnabled(value));
-    follow(textFor, (value) => void item.setText(value));
+    follow(textFor, (value) => void item.setText(menuText(value)));
     if (!checked) keyed.push({ row, item });
     return item;
   };
@@ -92,7 +101,7 @@ export async function createNativeMenu(model: MenuModel, book?: ShortcutBook): P
    * meets the half-done first.
    */
   const drawDynamic = async (row: SubmenuRow & Required<Pick<SubmenuRow, 'dynamic'>>) => {
-    const submenu = await Submenu.new({ text: row.text, items: [] });
+    const submenu = await Submenu.new({ text: menuText(row.text), items: [] });
     let drawn: string | undefined;
     let queue: Promise<void> = Promise.resolve();
     const redraw = async (next: MenuState) => {
@@ -104,7 +113,8 @@ export async function createNativeMenu(model: MenuModel, book?: ShortcutBook): P
       // with their actions.
       for (const entry of row.dynamic.rows(next)) {
         if ('action' in entry) {
-          const { text, action, disabled } = entry;
+          const { action, disabled } = entry;
+          const text = menuText(entry.text);
           await submenu.append(await MenuItem.new({ text, action, enabled: !disabled }));
         } else if ('item' in entry && entry.item === 'Separator') {
           await submenu.append(await PredefinedMenuItem.new({ item: 'Separator' }));
@@ -127,13 +137,15 @@ export async function createNativeMenu(model: MenuModel, book?: ShortcutBook): P
   const drawRow = async (row: MenuRow): Promise<DrawnRow> => {
     if ('item' in row) return { ...row };
     if ('rows' in row && row.dynamic) return drawDynamic({ ...row, dynamic: row.dynamic });
-    if ('rows' in row) return Submenu.new({ text: row.text, items: await drawRows(row.rows) });
+    if ('rows' in row) {
+      return Submenu.new({ text: menuText(row.text), items: await drawRows(row.rows) });
+    }
     return drawAction(row);
   };
 
   const submenus = await Promise.all(
     model.menus.map(async ({ title, rows }) =>
-      Submenu.new({ text: title, items: await drawRows(rows) }),
+      Submenu.new({ text: menuText(title), items: await drawRows(rows) }),
     ),
   );
   const windowsMenu = submenus[model.menus.findIndex((entry) => entry.windowsMenu)];
@@ -277,6 +289,65 @@ export function installPlusKeys(
     const current = state();
     if (current && row.enabled && !row.enabled(current)) return;
     event.preventDefault();
+    row.action();
+  };
+  window.addEventListener('keydown', onKey);
+  return () => window.removeEventListener('keydown', onKey);
+}
+
+/**
+ * The keys with ⌘ that the Mac's text system binds for itself (AppKit's StandardKeyBinding.dict),
+ * as modifiers in alphabetical order and the key: ⌃⌘← and ⌃⌘→ set the paragraph's writing
+ * direction, ⌘← goes to the line's start. A key the page leaves goes on to the text system as well
+ * as to the menu bar: the likeliest cause of the alert sound that Back and Forward (⌃⌘← and ⌃⌘→)
+ * played though they ran (#2341), unproven until heard in the built app.
+ */
+const TEXT_SYSTEM_KEYS: ReadonlySet<string> = new Set(
+  [
+    ...['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].flatMap((key) => [
+      `Cmd+${key}`,
+      `Cmd+Shift+${key}`,
+    ]),
+    ...['ArrowDown', 'ArrowLeft', 'ArrowRight'].flatMap((key) => [
+      `Cmd+Ctrl+${key}`,
+      `Alt+Cmd+Ctrl+${key}`,
+    ]),
+    'Cmd+Backspace',
+    'Cmd+.',
+  ].map((key) => key.toLowerCase()),
+);
+
+/** An accelerator on the Mac as `TEXT_SYSTEM_KEYS` writes it. */
+function macKey(accelerator: string): string {
+  const parts = accelerator.split('+');
+  const key = parts.pop() ?? '';
+  const modifiers = parts.map((part) => (part === 'CmdOrCtrl' ? 'Cmd' : part)).sort();
+  return [...modifiers, key].join('+').toLowerCase();
+}
+
+/**
+ * The menu bar's rows whose keys the Mac's text system takes first (`TEXT_SYSTEM_KEYS`), run from
+ * the page: a key press nothing nearer took (the editor's keymap takes ⌘← for itself) runs its row,
+ * while the row is enabled, and goes no further, so that neither the text's direction nor the menu
+ * bar hears of it. Only in the app on the Mac. Returns a function that stops it.
+ */
+export function installTextSystemKeys(
+  model: MenuModel,
+  state: () => MenuState | null,
+  book?: ShortcutBook,
+): () => void {
+  const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !event.metaKey) return;
+    const row = model.menus
+      .flatMap(({ rows }) => keyedRows(rows, book))
+      .find((candidate) => {
+        const key = keyOfRow(candidate, book) ?? '';
+        return TEXT_SYSTEM_KEYS.has(macKey(key)) && matcher(key, 'mac')(event);
+      });
+    if (!row) return;
+    event.preventDefault();
+    const current = state();
+    if (current && row.enabled && !row.enabled(current)) return;
     row.action();
   };
   window.addEventListener('keydown', onKey);

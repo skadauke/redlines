@@ -52,6 +52,8 @@ import {
 } from '@redlines/editor';
 import {
   type BlockType,
+  CODE_LINK,
+  CODE_PICTURE,
   EditError,
   GITHUB_TYPES,
   type FormatOp,
@@ -87,12 +89,6 @@ export interface FormattingOptions {
   refuse?(message: string): void;
 }
 
-const RAW_READ_ONLY =
-  'Plain is read-only while Track Changes is on. Turn Track Changes off to edit the source.';
-/** Why a format or block command is disabled in Plain while edits are tracked (Plain shows the file's
- * own text, where nothing can be marked; typing there is asked about, a command is not). */
-const RAW_FORMAT =
-  "Plain shows the file's own text, where Redlines can't mark changes. Switch to Clean or Redlines, or turn off Track Changes.";
 /** What is said where a command is disabled (design §4.1: the hint says what the thing is, then what to do). */
 const FRONT_MATTER_HINT = 'Front matter is YAML, not text to format. Select text in the body.';
 const IN_CODE_HINT = "Formatting doesn't apply inside code. Select text outside it.";
@@ -314,11 +310,6 @@ function computeActiveBlocks(state: EditorState): Set<string> {
     on.add('block.body');
   }
   return on;
-}
-
-/** Whether edits are tracked in Plain, which shows the file's own text and marks nothing. */
-function rawTracked(state: EditorState): boolean {
-  return state.field(trackingField, false) === true && state.field(viewModeField, false) === 'raw';
 }
 
 /** The selection, or with none the word under the caret: what a format command acts on. */
@@ -714,6 +705,54 @@ function inlineReason(state: EditorState): string | undefined {
 }
 
 /**
+ * Why Code is off: the selection is a picture (linked or not) or an autolink and nothing else, whose
+ * Markdown Code would show in place of it (#2083). Text beside one takes the code, and the picture
+ * or the link is skipped (the format's own rule). Read from the syntax tree alone, in time linear in
+ * the selection, and stopped at the first text: the menus ask it on every selection change, where
+ * a write of the format would cost seconds on a large file (#2322's review).
+ */
+function codeReason(state: EditorState): string | undefined {
+  const reason = inlineReason(state);
+  if (reason !== undefined) return reason;
+  const range = formatTarget(state);
+  if (!range || range.from >= range.to) return undefined;
+  // Code on already: the command takes it off, which shows no Markdown.
+  if (atSelection(state).some(({ name }) => name === INLINE_NODE.code)) return undefined;
+  const textIn = (from: number, to: number) =>
+    from < to && /\S/.test(state.sliceDoc(from, to).replace(/<!--[^]*?-->/g, ''));
+  let at = range.from;
+  let found: string | undefined;
+  let text = false;
+  ensureSyntaxTree(state, range.to, 50)?.iterate({
+    from: range.from,
+    to: range.to,
+    enter: (node) => {
+      if (text) return false;
+      if (node.to <= range.from || range.to <= node.from) return undefined;
+      // The text between the nodes is read as the walk goes, once: it stops at the first.
+      if (node.from > at) {
+        if (textIn(at, node.from)) {
+          text = true;
+          return false;
+        }
+        at = node.from;
+      }
+      const picture =
+        node.name === 'Image' || (node.name === 'Link' && !!node.node.getChild('Image'));
+      if (!picture && node.name !== 'Autolink') return undefined;
+      if (node.from < range.from || range.to < node.to) {
+        text = true;
+        return false;
+      }
+      found = picture ? CODE_PICTURE : (found ?? CODE_LINK);
+      at = node.to;
+      return false;
+    },
+  });
+  return !text && found && !textIn(at, range.to) ? found : undefined;
+}
+
+/**
  * The text of the change whose marker holds `range`, which a format command takes in its place
  * (#1601): a selection of a marker is an accident of selecting. Undefined where the change has no
  * text there, as a deletion's marker holds its text in the comment.
@@ -865,15 +904,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     else options.notice(message);
   };
   const removeTheme = editor.addExtension(linkTheme);
-
-  /** Whether the selection can be edited at all: Plain is read-only while edits are tracked. */
-  const editable = (): boolean => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      notice(RAW_READ_ONLY);
-      return false;
-    }
-    return true;
-  };
 
   /** The selection, or with none the word under the caret. Null when there is neither. */
   const target = (): Range | null => {
@@ -1119,7 +1149,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
   ): boolean => {
-    if (!editable()) return false;
     const text = view.state.doc.toString();
     const person = personOf(options.author);
     try {
@@ -1149,9 +1178,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * nothing and tells no one: no notice, and ids from a source of its own, so that the ids the editor
    * draws are not spent. */
   const whyNot = (range: Range, op: FormatOp): string | undefined => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      return RAW_READ_ONLY;
-    }
     try {
       writeFormat(view.state.doc.toString(), {
         tracking: view.state.field(trackingField),
@@ -1264,8 +1290,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const givenLast = new Map<string, string | undefined>();
 
   /** Inserts text as typing: an insertion with Track Changes on, plain text with it off. */
-  const insert = (changes: readonly TextChange[]): boolean =>
-    editable() && put(changes, 'input.format', false);
+  const insert = (changes: readonly TextChange[]): boolean => put(changes, 'input.format', false);
 
   /**
    * Makes `op` on each of `ranges` (in the document's order) as one change and one step to undo:
@@ -1277,7 +1302,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
   ): boolean => {
-    if (!editable()) return false;
     if (ranges.length === 0) return false;
     const person = personOf(options.author);
     const tracked = view.state.field(trackingField);
@@ -1548,7 +1572,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   };
 
   const calloutBlock = (): boolean => {
-    if (!editable()) return false;
     if (view.state.selection.main.empty || wrapRange() === null) {
       return insertBlock(
         ALERT,
@@ -1635,7 +1658,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const inserting = plan.kind === 'insert';
     const itemRange = plan.kind === 'items' ? plan.range : null;
     if (inserting) {
-      if (!editable()) return false;
       return insertBlock('```\n\n```', '```\n', 4, 0, true, insertAt(!empty));
     }
     let first = doc.lineAt(from);
@@ -1744,8 +1766,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return fields.run(...args);
     },
     disabledReason: (state: EditorState) => {
-      // Plain shows the file's own text: nothing in it can be marked (typing there is asked about).
-      if (rawTracked(state)) return RAW_FORMAT;
       // A table's cell holds inline text: the Paragraph menu's block commands are not for it.
       if (
         menu !== 'format' &&
@@ -1770,7 +1790,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title,
       shortcut,
       run: inline(format_),
-      disabledReason: inlineReason,
+      disabledReason: format_ === 'code' ? codeReason : inlineReason,
       isActive: (state) => atSelection(state).some(({ name }) => name === INLINE_NODE[format_]),
     });
 
@@ -1855,7 +1875,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * undo. An item with no text has no box to change.
    */
   const checkItems = (): boolean => {
-    if (!editable()) return false;
     const { state } = view;
     const { from, to } = state.selection.main;
     const items = taskItemsIn(state, from, to);
@@ -2039,18 +2058,23 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // Cancel on the Mac, so these take ⌥ too.
     inlineCommand('format.sub', 'Subscript', 'Mod-Alt-,', 'sub'),
     inlineCommand('format.sup', 'Superscript', 'Mod-Alt-.', 'sup'),
-    command('format', 'link', {
-      id: 'format.link',
-      title: 'Link…',
-      shortcut: 'Mod-k',
-      // Cells selected have no one range to link.
-      disabledReason: (state) =>
-        rectOf(state)
-          ? 'Cells selected have no one range to link. Select text in one cell.'
-          : undefined,
-      run: openLink,
-      isActive: (state) => linkAt(state) !== null,
-    }),
+    // In Insert, where the palette has it (#2358); still a format command, so it works in a cell.
+    {
+      ...command('format', 'link', {
+        id: 'format.link',
+        title: 'Link…',
+        shortcut: 'Mod-k',
+        // Cells selected have no one range to link.
+        disabledReason: (state) =>
+          rectOf(state)
+            ? 'Cells selected have no one range to link. Select text in one cell.'
+            : undefined,
+        run: openLink,
+        isActive: (state) => linkAt(state) !== null,
+      }),
+      menu: 'insert',
+      group: 'insert',
+    },
     command('format', 'clear', {
       id: 'format.clear',
       title: 'Clear Formatting',
@@ -2068,7 +2092,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     ),
     // One command for a quote (#1882), in the Paragraph menu, the toolbar and its search: checked
     // where a quote holds the selection, which it then takes off its blocks.
-    command('paragraph', 'list', {
+    command('paragraph', 'type', {
       id: 'block.quote',
       title: 'Quote',
       shortcut: 'Mod-Alt-q',
@@ -2078,7 +2102,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }),
     blockCommand('block.ul', 'Bulleted List', 'Mod-Alt-u', 'ul', 'list'),
     blockCommand('block.ol', 'Numbered List', 'Mod-Alt-o', 'ol', 'list'),
-    blockCommand('block.task', 'Task List', 'Mod-Alt-x', 'task', 'list'),
+    blockCommand('block.task', 'Checklist', 'Mod-Alt-x', 'task', 'list'),
     command('paragraph', 'list', {
       id: 'block.check',
       title: 'Check Item',
@@ -2116,7 +2140,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }),
     command('insert', 'insert', {
       id: 'block.alert',
-      title: 'Alert',
+      title: 'Callout',
       // A new alert by the placement rule (#555), with its body's text selected, where the type is
       // changed from the menu in its title; selected blocks are wrapped in one instead.
       run: calloutBlock,
@@ -2133,7 +2157,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['list'],
       disabledReason: (state) => indentReason(state, false),
       run: () => {
-        if (!editable()) return false;
         if (indentItems(view, false)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: 1 }, 'format.indent');
@@ -2146,7 +2169,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['list'],
       disabledReason: (state) => indentReason(state, true),
       run: () => {
-        if (!editable()) return false;
         if (indentItems(view, true)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: -1 }, 'format.indent');
@@ -2195,12 +2217,12 @@ export const plugin: Plugin = {
         { id: 'block.quote', title: 'Quote', shortcut: 'Mod-Alt-q' },
         { id: 'block.ul', title: 'Bulleted List', shortcut: 'Mod-Alt-u' },
         { id: 'block.ol', title: 'Numbered List', shortcut: 'Mod-Alt-o' },
-        { id: 'block.task', title: 'Task List', shortcut: 'Mod-Alt-x' },
+        { id: 'block.task', title: 'Checklist', shortcut: 'Mod-Alt-x' },
         { id: 'block.check', title: 'Check Item', shortcut: 'Mod-Shift-u' },
         { id: 'block.code', title: 'Code Block', shortcut: 'Mod-Alt-c' },
         { id: 'block.table', title: 'Table', shortcut: 'Mod-Alt-t' },
         { id: 'block.details', title: 'Collapsible Section' },
-        { id: 'block.alert', title: 'Alert' },
+        { id: 'block.alert', title: 'Callout' },
         { id: 'block.rule', title: 'Horizontal Rule' },
         { id: 'block.indent', title: 'Indent', shortcut: 'Mod-]' },
         { id: 'block.outdent', title: 'Outdent', shortcut: 'Mod-[' },

@@ -128,6 +128,15 @@ export function againInOwnSub(
   if (payloadMarksOf(parsed).some((found) => found.chain[0]?.owner === sub.id)) {
     return first;
   }
+  // A write that nests no substitution of the author's, and closes no replacement after a lone
+  // tag, is kept before anything is rejected or read (a Return's split inside it): the cost of the
+  // key stays the writers'.
+  const wrong = (from: string, changes: readonly TextChange[]) =>
+    LONE_TAG_CLOSED.test(applyChanges(from, changes)) && readsOther(from, changes);
+  const kept = () =>
+    !nestsOwn(applyChanges(text, first.changes), sub.id, ctx.author.handle) &&
+    !wrong(text, first.changes);
+  if (!back && kept()) return first;
   const target = newestView(applyChanges(text, edits)).text;
   let rejected: TextChange[];
   try {
@@ -150,16 +159,9 @@ export function againInOwnSub(
     return { changes: changesBetween(text, dropped), markIds: [], extendedIds: [] };
   }
   const written = first;
-  // A write that closes a replacement right after a tag alone on its line, which a reader of the
-  // file reads as an HTML block holding the closer, and the newest view as the tag (format §3.5).
-  const wrong = (from: string, changes: readonly TextChange[]) =>
-    LONE_TAG_CLOSED.test(applyChanges(from, changes)) && readsOther(from, changes);
-  if (
-    !nestsOwn(applyChanges(text, written.changes), sub.id, ctx.author.handle) &&
-    !wrong(text, written.changes)
-  ) {
-    return written;
-  }
+  // (`wrong`: a write that closes a replacement right after a tag alone on its line, which a reader
+  // of the file reads as an HTML block holding the closer, and the newest view as the tag, §3.5.)
+  if (back && kept()) return written;
   // Written afresh, as the first edit was: one substitution of the old text by the new.
   const change = oldTextReplaced(text, edits, sub, rejected, dropped) ?? viewChange(before, target);
   let again: Written;
