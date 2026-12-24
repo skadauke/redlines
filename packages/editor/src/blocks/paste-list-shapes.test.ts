@@ -508,14 +508,16 @@ describe('a list from Word', () => {
 // The caret at every place of lists with line breaks, later paragraphs and quotes, with the pastes
 // above that are read as items now: whatever the paste writes reads as its newest view and agrees
 // in every order of decisions (the suite's invariants), with Track Changes on and off.
-describe('a list and what follows it in the paste: the items are items, and what follows goes after the list, which stays tight', () => {
+// What follows the items goes right after the last pasted item, outside the list, and the items below
+// the caret go on after it as a list (#2342): the two lists stay tight.
+describe('a list and what follows it in the paste: the items are items, and what follows goes right after them', () => {
   shapes([
     {
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc⏎',
-      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- three⏎',
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
       tight: true,
     },
     {
@@ -530,24 +532,26 @@ describe('a list and what follows it in the paste: the items are items, and what
       name: 'at the start of an item',
       doc: '- one⏎- ‸two⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- pqa⏎- pqb‸⏎- two⏎⏎pqc⏎',
-      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb</ins><split>⏎- ‸two<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- two⏎',
+      // The items and the sentence as one insertion (#2395), never the list's replacement.
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins><split>⏎⏎- two',
       tight: true,
     },
     {
       name: "in the middle of an item's text",
       doc: '- one⏎- t‸wo⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- t⏎- pqa⏎- pqb‸⏎- wo⏎- three⏎⏎pqc⏎',
-      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb</ins><split>⏎- ‸wo⏎- three<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎- t⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- wo⏎- three⏎',
+      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins><split>⏎⏎- wo⏎- three',
       tight: true,
     },
     {
       name: 'into a numbered list',
       doc: '1. one⏎2. ‸⏎3. three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '1. one⏎2. pqa⏎3. pqb‸⏎3. three⏎⏎pqc⏎',
-      on: '1. one⏎2. <ins>⏎   pqa<split>⏎3. pqb‸</ins>⏎3. three<ins><split>⏎⏎pqc</ins>',
+      // The list after the sentence goes on from the last pasted number (#2395).
+      off: '1. one⏎2. pqa⏎3. pqb‸⏎⏎pqc⏎⏎4. three⏎',
+      on: '1. one⏎2. <sub ⏎3. three>⏎   pqa<split>⏎3. pqb‸<split>⏎⏎pqc<split>⏎⏎4. three</sub>',
       tight: true,
     },
     {
@@ -562,16 +566,16 @@ describe('a list and what follows it in the paste: the items are items, and what
       name: 'into an item in a quote',
       doc: '> - one⏎> - ‸⏎> - three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '> - one⏎> - pqa⏎> - pqb‸⏎> - three⏎>⏎> pqc⏎',
-      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸</ins>⏎> - three<ins><split>⏎>⏎> pqc</ins>',
+      off: '> - one⏎> - pqa⏎> - pqb‸⏎>⏎> pqc⏎>⏎> - three⏎',
+      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸<split>⏎>⏎> pqc⏎></ins>⏎> - three',
       tight: true,
     },
     {
       name: 'into a nested item',
       doc: '- one⏎  - ‸⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎  - pqa⏎  - pqb‸⏎- three⏎⏎pqc⏎',
-      on: '- one<sub ⏎  - ><split>⏎  - pqa<split>⏎  - pqb‸</sub>⏎- three<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎  - pqa⏎  - pqb‸⏎⏎pqc⏎⏎- three⏎',
+      on: '- one<sub ⏎  - ><split>⏎  - pqa<split>⏎  - pqb‸<split>⏎⏎pqc⏎</sub>⏎- three',
       tight: true,
     },
   ]);
@@ -583,8 +587,8 @@ describe('a list, a heading and more bullets after it', () => {
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎⏎## pqb⏎⏎- pqc',
-      off: '- one⏎- pqa‸⏎- three⏎⏎## pqb⏎⏎- pqc⏎',
-      on: '- one⏎- <ins>⏎  pqa‸</ins>⏎- three<ins><split>⏎⏎## pqb<split>⏎⏎- pqc</ins>',
+      off: '- one⏎- pqa‸⏎⏎## pqb⏎⏎- pqc⏎⏎- three⏎',
+      on: '<sub - one⏎- ⏎- three>⏎- one⏎- pqa‸⏎⏎## pqb⏎⏎- pqc⏎⏎- three</sub>',
     },
     {
       name: 'at the end of an item',
@@ -673,9 +677,9 @@ describe("nested items and a sentence beside another person's mark: items, never
       doc: '- one<ins><split>⏎- bob‸</ins>⏎- three⏎',
       others: 'bo',
       paste: '- pqa⏎  - pqb⏎⏎pqc',
-      off: '- one<ins><split>⏎- bob</ins>⏎- pqa⏎  - pqb‸⏎- three⏎⏎pqc',
-      on: '- one<ins><split>⏎- bob</ins><ins><split>⏎- pqa<split>⏎  - pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
-      newest: '- one⏎- bob⏎- pqa⏎  - pqb⏎- three⏎⏎pqc⏎',
+      off: '- one<ins><split>⏎- bob</ins>⏎- pqa⏎  - pqb‸⏎⏎pqc⏎⏎- three',
+      on: '- one<ins><split>⏎- bob</ins><ins><split>⏎- pqa<split>⏎  - pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
+      newest: '- one⏎- bob⏎- pqa⏎  - pqb⏎⏎pqc⏎⏎- three⏎',
       tight: true,
     },
     {
@@ -684,9 +688,9 @@ describe("nested items and a sentence beside another person's mark: items, never
       others: 'bo',
       paste: '- pqa⏎- pqb⏎⏎pqc',
       // (His opener, in the older form, gets its line: format §3.3, #1974.)
-      off: '- <ins>⏎  bob</ins>one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc',
-      on: '- <ins>⏎  bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
-      newest: '- bobone⏎- pqa⏎- pqb⏎- three⏎⏎pqc⏎',
+      off: '- <ins>⏎  bob</ins>one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- three',
+      on: '- <ins>bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
+      newest: '- bobone⏎- pqa⏎- pqb⏎⏎pqc⏎⏎- three⏎',
       tight: true,
     },
     {
@@ -702,14 +706,14 @@ describe("nested items and a sentence beside another person's mark: items, never
   ]);
 });
 
-describe('what follows the list in a quote: after the list, in the quote', () => {
+describe('what follows the list in a quote: after the items, in the quote', () => {
   shapes([
     {
       name: 'a sentence, with a paragraph after the quote',
       doc: '> - one⏎> - ‸⏎> - three⏎⏎after⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '> - one⏎> - pqa⏎> - pqb‸⏎> - three⏎>⏎> pqc⏎⏎after⏎',
-      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸</ins>⏎> - three<ins><split>⏎>⏎> pqc</ins>⏎⏎after',
+      off: '> - one⏎> - pqa⏎> - pqb‸⏎>⏎> pqc⏎>⏎> - three⏎⏎after⏎',
+      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸<split>⏎>⏎> pqc⏎></ins>⏎> - three⏎⏎after',
       tight: true,
     },
   ]);
