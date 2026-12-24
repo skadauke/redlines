@@ -766,6 +766,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced",
   ],
   [
+    'packages/format/src/track.ts',
+    'apartWords(text, whole.changes, ctx.author.handle)',
+    'alert',
+    "#2410, #2439: a list marker typed at the start of a sub-item's text, beside another person's pending change in its parent or a sibling, where neither the sub-item's replacement nor, for a task's box, the item's change of type keeps their change outside and reads alike (`2. `, a box in a quote): the editor asks to make it without tracking, naming whose change, which stays pending",
+  ],
+  [
     'packages/editor/src/blocks/joins.ts',
     'TAKES_IN',
     'alert',
