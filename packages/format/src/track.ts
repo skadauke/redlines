@@ -151,6 +151,7 @@ import {
   atBlockBoundary,
   atDelimiter,
   breakAfterIndent,
+  breakAfterLineIndent,
   delimiterBesideBreak,
   heardAsTables,
   indentAfterQuote,
@@ -166,6 +167,7 @@ import { againInOwnSub } from './own-sub-again.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
+import { TAKES_IN } from './takes-in.ts';
 import { scopeOf } from './widen-scope.ts';
 import { atWrappedLine, wrappedLineStart } from './wrapped-line.ts';
 import type {
@@ -6864,6 +6866,17 @@ function editsWideningIn(
               changesReadOtherwiseInOrders(text, list, written.changes)
             )
           ) {
+            // A line break after a container line's indentation (#2291) was a wrong write before
+            // it was read: where the unit's replacement would take in another person's change, the
+            // edit is asked about, not written over it.
+            if (
+              breakAfterLineIndent(text, asked) &&
+              holdsTheirs(text, whole.changes, ctx.author.handle)
+            ) {
+              const question = new EditError(TAKES_IN, 'no-legal-placement');
+              takesInAsked.add(question);
+              throw question;
+            }
             return whole;
           }
           // The escaped pipe is never written wrong: the base refused it.
@@ -6975,8 +6988,9 @@ function editsWideningIn(
     }
   }
   if (written) return written;
-  // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12).
-  if (!widening) throw error;
+  // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12),
+  // but where that replacement was already found to take in another person's change (#2291).
+  if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
@@ -7003,6 +7017,10 @@ function editsWideningIn(
   if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
   throw error;
 }
+
+/** The questions `editsWidening` asks where the replacement of the unit would take in another
+ * person's change, which no later rung writes over (#2291). */
+const takesInAsked = new WeakSet<Error>();
 
 /** Whether another person's pending change (not a comment or a highlight) lies whole in the lines
  * `edits` take, with the line breaks beside them that `sameDeletions` may move the ends over: the
@@ -7538,6 +7556,9 @@ export function readsOtherAtBoundary(
   ) {
     return true;
   }
+  // A line break typed right after a container line's indentation (#2291): the split alone on the
+  // line is a block of the item, and the text after it can end the list.
+  if (breakAfterLineIndent(text, edits) && readsOtherMicromark(text, changes)) return true;
   // A deletion from inside a moved block's copy past its end (#1831): the unit that holds the whole
   // move is replaced.
   if (runsOutOfCopy(text, edits)) return true;
