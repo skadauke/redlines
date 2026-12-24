@@ -312,6 +312,9 @@ describe('⌘A in a table', () => {
     expect(selectAllInCell(editor.view)).toBe(false);
     const outside = load(2);
     expect(selectAllInCell(outside.view)).toBe(false);
+    // Outside a table ⌘A goes by steps (#2354, select-steps.ts): the paragraph, then the document.
+    expect(press(outside)).toBe(true);
+    expect(selection(outside)).toEqual([0, 'Intro.'.length]);
     expect(press(outside)).toBe(true);
     expect(selection(outside)).toEqual([0, doc.length]);
   });
