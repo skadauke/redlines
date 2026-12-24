@@ -149,3 +149,42 @@ describe('lines pasted into Bo’s pending item (#2024)', () => {
     }
   }
 });
+
+// Round 2 of #2502's review: Shift-Return in an item nested under an item whose line follows a
+// pending split (another person's or the author's own). The break goes on under the nested item,
+// whose own line it reads its prefix from, not its parent's: the hard break is written, as Track
+// Changes off writes it, and no new bullet.
+describe('Shift-Return in a nested item under an item after a pending split: a hard break', () => {
+  const ledger = (by: string) =>
+    `⏎⏎<!-- redlines⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  m2bd: {by: ${by}, at: 2026-11-01T10:00Z}⏎  n8fx: {by: ${by}, at: 2026-11-01T10:00Z}⏎-->`;
+  for (const [shape, body] of [
+    [
+      'text<!--ins m2bd--><!--split n8fx-->⏎⏎- ab<!--/m2bd-->⏎  - cd‸',
+      'text<!--ins m2bd--><!--split n8fx-->⏎⏎- ab<!--/m2bd-->⏎  - cd<!--ins zbb9--><!--split zcb9-->\\⏎    x<!--/zbb9-->',
+    ],
+    [
+      '- one<!--ins m2bd--><!--split n8fx-->⏎  - two<!--/m2bd-->⏎    - th‸',
+      '- one<!--ins m2bd--><!--split n8fx-->⏎  - two<!--/m2bd-->⏎    - th<!--ins zbb9--><!--split zcb9-->\\⏎      x<!--/zbb9-->',
+    ],
+  ] as const) {
+    for (const by of ['bo', 'ada'] as const) {
+      for (const eol of ['LF', 'CRLF'] as const) {
+        it(`${shape}, ${by === 'bo' ? 'Bo’s' : 'Ada’s own'} split, ${eol}`, () => {
+          const nl = eol === 'CRLF' ? '\r\n' : '\n';
+          const doc = (shape + ledger(by)).replaceAll('⏎', eol === 'CRLF' ? '\r⏎' : '⏎');
+          const keys = ['Shift-Enter' as const, { type: 'x' }];
+          const on = runScript({ name: doc, doc, keys, tc: true, expect: {} });
+          const off = runScript({ name: doc, doc, keys, tc: false, expect: {} });
+          expect(on.refusals).toEqual([]);
+          expect(on.file.split(`${nl}${nl}<!-- redlines`)[0]).toBe(body.replaceAll('⏎', nl));
+          // The pending item's marks are live, and their author's.
+          const live = parse(on.file).marks.filter((mark) => ['m2bd', 'n8fx'].includes(mark.id));
+          expect(live.map((mark) => mark.entry.by)).toEqual([by, by]);
+          expectSound(doc, on.file);
+          checkInvariants(on);
+          expect(newestView(on.file).text).toBe(newestView(off.file).text);
+        });
+      }
+    }
+  }
+});

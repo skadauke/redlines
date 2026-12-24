@@ -416,7 +416,12 @@ function breakDependsOn(
   // another person's insertion), rejecting that change takes the item away, and the indentation of
   // the line after the break is then no prefix but text (#2024).
   if (/^[ \t]/.test(text.slice(line, Math.min(lineEnd(text, line), limit)))) {
-    const holder = itemLineAbove(text, home, linePrefixAt(text, from).length);
+    // (Where the split's own line starts an item, that line is the holder: an item nested under
+    // another, whose own line, not its parent's, the break goes on from.)
+    const ownItem = ITEM_LINE.test(
+      withoutMarkers(text.slice(home, Math.min(lineEnd(text, home), limit))),
+    );
+    const holder = ownItem ? home : itemLineAbove(text, home, linePrefixAt(text, from).length);
     if (holder !== undefined) {
       const start = inPrefix(holder, Math.min(lineEnd(text, holder), limit));
       const change = start === undefined ? undefined : other(start);
@@ -427,9 +432,10 @@ function breakDependsOn(
       // a paragraph, `te<!--split n8fx-->⏎⏎- xt`): rejecting it takes the marker away as well.
       // (Only where the line after the break is text: a nested item there reads as one either way.)
       const next = withoutMarkers(text.slice(line, Math.min(lineEnd(text, line), limit)));
-      const split = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(next)
-        ? undefined
-        : splitEndingAt(text, holder, markerAt);
+      // (Nor where the split's own line is the item's: the break goes on under that item, which a
+      // split above it leaves where it is.)
+      const split =
+        ownItem || ITEM_LINE.test(next) ? undefined : splitEndingAt(text, holder, markerAt);
       if (split !== undefined && split !== id) return split;
     }
   }
@@ -450,6 +456,9 @@ function breakDependsOn(
   }
   return undefined;
 }
+
+/** A line that starts a list item, once markers are left out (a quote's marks may stand before). */
+const ITEM_LINE = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 
 /**
  * The id of the split whose break ends on the line at `holder`, behind blank lines above it: the
