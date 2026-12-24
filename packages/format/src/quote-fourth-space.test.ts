@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { expectSound, readAs } from './oracle.ts';
-import { context, ada, file } from './test-helpers.ts';
+import { parse } from './parse.ts';
+import { context, ada, file, problemsOf } from './test-helpers.ts';
 import { trackedEdit } from './track.ts';
 import { newestView } from './views.ts';
 
@@ -116,4 +117,61 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of the fourth space (#2
     const large = time(500_000);
     expect(large).toBeLessThan(small * 4 + 50);
   }, 300_000);
+});
+
+// Bo's marks far from the edit, a block before the quote and one after it, keep their bytes and
+// their ledger entries, in a short file and in a long one written on the blocks around the edit
+// (the rule of #2598: the oracle doesn't read the parse's problems).
+describe('the fourth space beside Bo’s marks in other blocks (#2323)', () => {
+  const BEFORE = 'Intro <!--ins b2b2-->bo<!--/b2b2-->.';
+  const AFTER = 'After <!--del b3b3 bo-->.';
+  const typeBeside = (body: string, eol: string, ids: readonly string[]) => {
+    let text = file(body.replace(/\n/g, eol), { b2b2: 'bo', b3b3: 'bo' });
+    let left = ids;
+    for (let n = 0; n < 4; n++) {
+      const at = text.lastIndexOf('alpha');
+      text = applyChanges(
+        text,
+        trackedEdit(text, { from: at, to: at, insert: ' ' }, context(ada, left)),
+      );
+      left = left.slice(4);
+    }
+    return text;
+  };
+  const filler = Array.from({ length: 1000 }, (_, n) => `Para ${n} of the filler text.`).join(
+    '\n\n',
+  );
+  for (const [name, around] of [
+    ['a short file', (quote: string) => `${BEFORE}\n\n${quote}\n\n${AFTER}\n`],
+    [
+      'a file of 30 KB',
+      (quote: string) => `${filler}\n\n${BEFORE}\n\n${quote}\n\n${AFTER}\n\n${filler}\n`,
+    ],
+  ] as const)
+    for (const quote of ['> alpha more', '> Para.\n>\n> alpha more', '> > alpha more'])
+      for (const eol of ['\n', '\r\n'])
+        it(`${name}, ${JSON.stringify(quote)}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+          const body = around(quote);
+          const before = file(body.replace(/\n/g, eol), { b2b2: 'bo', b3b3: 'bo' });
+          const text = typeBeside(body, eol, IDS);
+          const start = parse(before);
+          const now = parse(text);
+          // No new problem (a mark without its entry reads as `by: unknown`).
+          expect(problemsOf(now)).toEqual(problemsOf(start));
+          for (const id of ['b2b2', 'b3b3']) {
+            const bytes = (p: typeof start, t: string) =>
+              p.marks
+                .find((m) => m.id === id)
+                ?.segments.map((g) => t.slice(g.open.from, (g.close ?? g.open).to))
+                .join('|');
+            expect(bytes(now, text)).toBe(bytes(start, before));
+            expect(now.ledger.marks[id]).toEqual(start.ledger.marks[id]);
+          }
+          // Ada's one substitution, the quote's text as indented code.
+          expect(now.marks.filter((m) => m.entry.by === 'ada').map((m) => m.kind)).toEqual(['sub']);
+          const view = newestView(text).text.split(`${eol}${eol}<!-- redlines`)[0]!;
+          expect(readAs(view.replace(/\r\n/g, '\n'))).toBe(
+            readAs(around(quote.replace(/alpha more$/, '    alpha more'))),
+          );
+        });
 });

@@ -113,19 +113,11 @@ export function againInOwnSub(
     if (afresh) return afresh;
     throw error;
   }
-  // A write that reads otherwise than the edit (a letter typed in front of a `>` that is the new
-  // text's own, put after it, the review of #2542): written afresh, where that reads right. Only a
-  // letter: a space typed there is put after the marker, as the writers put it in any quote, which
-  // reads as typed up to a fourth one.
-  if (
-    first.changes.length > 0 &&
-    // (a letter: spaces in front of a container's marker are the writers' to place)
-    edits.some((edit) => /\S/.test(edit.insert)) &&
-    !sameText(
-      newestView(applyChanges(text, first.changes)).text,
-      newestView(applyChanges(text, edits)).text,
-    )
-  ) {
+  // A letter typed in front of a `>` that is the new text's own, which the writers put after it
+  // (the review of #2542): written afresh, where that reads right. Not a space, which the writers
+  // put after a quote's marker as in any quote, nor a letter put after an item's indent, as after a
+  // split.
+  if (first.changes.length > 0 && putPastQuote(text, edits, first.changes)) {
     const afresh = writtenAfresh(text, edits, sub, ctx, fresh, readsOther);
     if (afresh) return afresh;
   }
@@ -391,6 +383,26 @@ function replaying(ctx: EditContext, drawn: readonly Uint8Array[]): EditContext 
       return original(n);
     },
   };
+}
+
+/**
+ * Whether the writers put a letter typed in front of a `>` after it: one edit that types text
+ * other than white space, whose newest view, written, has a `>` where the edit typed the text.
+ */
+function putPastQuote(
+  text: string,
+  edits: readonly TextChange[],
+  written: readonly TextChange[],
+): boolean {
+  const [edit] = edits;
+  if (edits.length !== 1 || !edit || !/\S/.test(edit.insert)) return false;
+  const got = newestView(applyChanges(text, written)).text;
+  const meant = newestView(applyChanges(text, edits)).text;
+  if (sameText(got, meant)) return false;
+  let at = 0;
+  while (at < got.length && got[at] === meant[at]) at++;
+  const typed = got.indexOf(edit.insert, at);
+  return typed > at && got.slice(at, typed).includes('>');
 }
 
 /**
