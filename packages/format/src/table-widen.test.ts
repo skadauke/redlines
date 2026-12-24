@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { reject } from './decide.ts';
 import { EditError } from './errors.ts';
+import { THEIRS_FIRST } from './takes-in.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { parse } from './parse.ts';
 import { readTables } from './table.ts';
@@ -198,7 +199,20 @@ describe('two ranges that lie in one mark (#1093)', () => {
         { from: text.indexOf('three'), to: text.indexOf('three') + 5 },
       ];
       const op = { kind: 'inline', format: 'bold', on: false } as const;
-      const made = trackedFormatRanges(text, ranges, op, context(ada, ['m2np', 'q3rs', 'z4tt']));
+      const ids = ['m2np', 'q3rs', 'z4tt', 'b5vv', 'c6ww', 'd7xx', 'f8yy', 'g9zz', 'h2bb', 'j3cc'];
+      // In another person's mark the write beside theirs plans the same delimiters twice: the person
+      // is asked, never a replacement that holds their change (#2527). Their mark is never written
+      // twice over (#1093).
+      let made;
+      try {
+        made = trackedFormatRanges(text, ranges, op, context(ada, ids));
+      } catch (error) {
+        expect(name).toBe('a bold run in a mark of another person');
+        expect(error).toBeInstanceOf(EditError);
+        expect((error as Error).message).toBe(THEIRS_FIRST);
+        return;
+      }
+      expect(name).toBe("a person's own insertion");
       const after = applyChanges(text, made.changes);
       expect(newestView(after).text.trim(), name).toBe('one two three end');
       if (made.markIds.length > 0) expectEveryOrderRead(name, after);

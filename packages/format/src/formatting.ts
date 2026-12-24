@@ -2646,7 +2646,9 @@ function besideTheirsIn(
   try {
     done = formatTracked(text, ranges, op, replay(), LEAVING_MARKS_APART);
   } catch (error) {
-    if (error instanceof EditError || error instanceof Untrackable) {
+    // (Ranges in one mark of theirs, let be, plan the same delimiters twice, which no write can
+    // make, #1093: then there is no fine write beside theirs, and the person is asked.)
+    if (error instanceof EditError || error instanceof Untrackable || error instanceof RangeError) {
       forgetWidenings(heard);
       return undefined;
     }
