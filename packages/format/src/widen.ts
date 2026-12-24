@@ -308,6 +308,12 @@ export function forgetWidenings(count: number): void {
   heard.splice(count);
 }
 
+/** Forgets the units heard from `from` up to `to` (`widenedSoFar` counts): a write tried and
+ * written, then given up for one tried after it. */
+export function forgetWideningsBetween(from: number, to: number): void {
+  heard.splice(from, Math.max(0, to - from));
+}
+
 /**
  * Names the units heard while `write` ran as tables: a grid table of pandoc is a paragraph to the
  * parser, and a table to the person who is told what was replaced (format §9.7).
@@ -1056,6 +1062,18 @@ function tryRung(
   if (text.slice(rung.to, bodyEnd).trim() === '') {
     viewTo = Math.max(viewTo, view.text.replace(/\s+$/, '').length);
   }
+  // Items written past a list's blank lines, made from the list's end (`itemsFromListAbove`,
+  // #2215): the unit takes in the blank lines the edit replaces, in the view and in the file. No
+  // other edit does.
+  let rungTo = rung.to;
+  for (const edit of edits) {
+    if (!(edit as ListAboveEdit).listAbove || edit.from > viewTo || edit.to <= viewTo) continue;
+    if (view.text.slice(viewTo, edit.to).trim() !== '') continue;
+    const sourceTo = view.map.toSource(edit.to, -1);
+    if (sourceTo < rungTo || text.slice(rungTo, sourceTo).trim() !== '') continue;
+    viewTo = edit.to;
+    rungTo = sourceTo;
+  }
   if (edits.some((edit) => edit.from < viewFrom || edit.to > viewTo)) return giveUp('span');
   let now = applyChanges(
     view.text.slice(viewFrom, viewTo),
@@ -1063,7 +1081,7 @@ function tryRung(
   );
   // Nothing left of the unit is a deletion of it, not a replacement.
   if (now.trim() === '') return giveUp('empty');
-  const range = { from: rung.lineFrom, to: rung.to };
+  const range = { from: rung.lineFrom, to: rungTo };
   // The new text is one unit of the kind the old one was: an edit that makes an item two, or takes
   // a block of it out of its container, is a change of the unit around it.
   // A list at the top of the document may become several lists: nothing around it holds them (an
@@ -1091,7 +1109,7 @@ function tryRung(
       !encloses(mark, region),
   );
   const from = rung.from;
-  const to = rung.to;
+  const to = rungTo;
   let old = text.slice(from, to);
   if (own.length > 0) {
     // The unit holds its marks whole, so they are decided in it as a file of its own, with the
@@ -1348,7 +1366,9 @@ function tryRung(
     text: done,
     id,
     unit: {
-      kind: rung.kind,
+      // An item's text that takes in the items written below its list (#2215) is told as the list
+      // item it is, not as a paragraph.
+      kind: rungTo !== rung.to && rung.kind === 'block' ? 'item' : rung.kind,
       rung: index,
       from: rung.from,
       to: rung.to,
@@ -2086,6 +2106,9 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
       .slice(start, edit.from)
       .replace(/<!--[^]*?-->/g, '')
       .replace(/^[ \t]*(?:>[ \t]*)*/, '');
+    // Items written on an empty line below a list, past a blank line (#2215): the insertion's opener
+    // alone on its line between them would end the list, which the newest view goes on.
+    if (itemsBelowList(text, edit, start)) return true;
     // A key typed into an empty line (a block start typed into an empty paragraph or item) is the
     // typed-syntax code's, not this check's.
     const typed =
@@ -2125,6 +2148,134 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
     }
     return false;
   });
+}
+
+/**
+ * Whether `edit` writes lines that start with a list marker on an empty line (quote markers aside)
+ * whose nearest line with text above it, past blank lines, is a list's line: an item, or an item's
+ * indented later line. Only the blank lines between are read.
+ */
+function itemsBelowList(text: string, edit: TextChange, start: number): boolean {
+  if (edit.from !== edit.to || !edit.insert.includes('\n') || !LIST_LINE.test(edit.insert)) {
+    return false;
+  }
+  // (Items that end in a line break, or a run of blank lines above them, keep what they had.)
+  if (/\n$/.test(edit.insert)) return false;
+  if (!/^[ \t>]*$/.test(text.slice(start, edit.from))) return false;
+  if (!/^[ \t>]*(?:\r?\n|$)/.test(text.slice(edit.from))) return false;
+  if (start < 2) return false;
+  const blank = lineStart(text, start - 1);
+  if (/[^ \t>\r\n]/.test(text.slice(blank, start)) || blank < 1) return false;
+  const line = text.slice(lineStart(text, blank - 1), blank - 1).replace(/\r$/, '');
+  if (!LIST_LINE.test(line) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(line)) return false;
+  // A change's marker in the list keeps the write it had: the list's replacement would hold that
+  // change in its old text. Only the list's lines are read, up to its first.
+  // A list's item must be above: lines indented under code are no list's.
+  let firstItem: string | undefined;
+  for (let end = blank - 1; end > 0;) {
+    const from = lineStart(text, end);
+    const here = text.slice(from, end);
+    if (here.includes('<!--')) return false;
+    if (/^[ \t>]*\r?$/.test(here)) {
+      const above = from > 0 ? text.slice(lineStart(text, from - 1), from - 1) : '';
+      if (!LIST_LINE.test(above) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(above)) break;
+    } else if (LIST_LINE.test(here)) firstItem = here;
+    else if (!/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(here)) break;
+    end = from - 1;
+  }
+  return firstItem !== undefined;
+}
+
+/**
+ * Whether a change's marker (anyone's) is in the block after the items `edit` writes below a list,
+ * past the blank lines: the list's own unit would take that block in (#2215).
+ */
+export function markerAfterItems(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    let at = text.indexOf('\n', edit.from);
+    let seen = false;
+    while (at >= 0 && at < text.length) {
+      const next = text.indexOf('\n', at + 1);
+      const here = text.slice(at + 1, next < 0 ? text.length : next);
+      if (here.startsWith('<!-- redlines')) break;
+      if (/^[ \t>]*\r?$/.test(here)) {
+        if (seen) break;
+      } else {
+        if (here.includes('<!--')) return true;
+        seen = true;
+      }
+      at = next;
+    }
+    return false;
+  });
+}
+
+/** A list line's quote depth, its marker's column after the quotes, and the marker's kind (the
+ * bullet, or the number's delimiter); undefined for a line that is no item's. */
+function itemShape(line: string): string | undefined {
+  const found = /^((?:[ \t]*>)*)([ \t]*)([-*+]|\d{1,9}([.)]))(?:[ \t]|$)/.exec(line);
+  if (!found) return undefined;
+  const depth = (found[1]!.match(/>/g) ?? []).length;
+  return `${depth}|${found[2]!.replace(/^ /, '').length}|${found[4] ?? found[3]}`;
+}
+
+/**
+ * Whether the items each edit of `itemsFromListAbove`'s writes below a list join that list: their
+ * first line is an item at the column of an item of the list, in the same quote, with the same kind
+ * of marker (`-`, `*`, `+`, or a number's `.` or `)`). Lines that start another list, or none, read
+ * apart from it, and their insertion is written as typed (#2319's review).
+ */
+export function itemsJoinListAbove(text: string, edits: readonly TextChange[]): boolean {
+  return edits.every((edit) => {
+    const start = lineStart(text, edit.from);
+    if (!itemsBelowList(text, edit, start)) return true;
+    const first = text.slice(start, edit.from) + edit.insert.split('\n')[0]!;
+    const shape = itemShape(first);
+    if (shape === undefined) return false;
+    // A line between in fewer quotes ends the quote: items in a quote below it start another.
+    const depth = Number(shape.split('|')[0]);
+    const quotes = (line: string) => (/^(?:[ \t]*>)*/.exec(line)![0].match(/>/g) ?? []).length;
+    let end = start - 1;
+    while (end > 0) {
+      const from = lineStart(text, end);
+      const here = text.slice(from, end).replace(/\r$/, '');
+      if (quotes(here) < depth) return false;
+      if (itemShape(here) === shape) return true;
+      if (here.trim() !== '' && !/^[ \t>]+/.test(here) && itemShape(here) === undefined) break;
+      end = from - 1;
+    }
+    return false;
+  });
+}
+
+/** An edit `itemsFromListAbove` made, which the list's unit takes in with its blank lines. */
+type ListAboveEdit = TextChange & { listAbove?: true };
+
+/**
+ * `edits` with each that writes items below a list (`itemsBelowList`) starting at the end of the
+ * list's last line, the blank lines between taken into its text: the same edit, which the list's
+ * unit holds where no block follows it (the end of the file). Undefined where none does.
+ */
+export function itemsFromListAbove(
+  text: string,
+  edits: readonly TextChange[],
+): TextChange[] | undefined {
+  let any = false;
+  const out = edits.map((edit) => {
+    const start = lineStart(text, edit.from);
+    if (!itemsBelowList(text, edit, start)) return edit;
+    const from = lineStart(text, start - 1);
+    const end = from - (text[from - 2] === '\r' ? 2 : 1);
+    any = true;
+    const made: ListAboveEdit = {
+      from: end,
+      to: edit.to,
+      insert: text.slice(end, edit.from) + edit.insert,
+      listAbove: true,
+    };
+    return made;
+  });
+  return any ? out : undefined;
 }
 
 /**
