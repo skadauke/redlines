@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./context-menu": "./src/context-menu.ts",
     "./leaving": "./src/leaving.ts",
-    "./preferences-link": "./src/preferences-link.ts"
+    "./preferences-link": "./src/preferences-link.ts",
+    "./menu-keys": "./src/menu-keys.ts"
   },
   "scripts": {
     "typecheck": "tsc"
