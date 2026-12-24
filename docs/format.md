@@ -2404,6 +2404,19 @@ what can't be tracked. Tested: `nested-keep.test.ts` of
 removes the break and the next block's prefix. An inserted hard line break is a `split` before the
 break syntax; a deleted hard break is a deletion whose payload is the break.
 
+A second hard break right next to one is a line that holds only a backslash, with the containers'
+prefix (`One\⏎  \⏎  two` in an item, which micromark reads as `One<br><br>two`; a line of only a
+backslash in a paragraph's middle is a hard break, and only at the paragraph's end is it a literal
+backslash, #2338). An inserted one can't be a `split`: its marker would start that line, where it
+starts an HTML block (§3.3). With Track Changes on it is written as a replacement of the paragraph
+(§3.12), or, at the end of a paragraph's text, inside the author's own insertion of the first
+break and the line after it (`One<!--ins k3x9--><!--split m2bd-->\⏎  \⏎  x<!--/k3x9-->`). Where the
+paragraph, or the item next to it, holds another person's pending change, which the replacement
+would take into its old text, the editor asks first whether to accept that change and make the
+break; beside another person's comment, whether to make the break with Track Changes off. Return
+right after such a run of breaks takes them all, as it takes one: no backslash is left at the
+paragraph's end.
+
 ```markdown
 The first half.<!--split s3vb-->
 
