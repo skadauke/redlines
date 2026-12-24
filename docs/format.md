@@ -3014,10 +3014,14 @@ A new paragraph.<!--split v2pc-->
   so only behind a line that ends in text a marker may follow (a paragraph, a heading or an item
   with text, a table row: not a fence, a rule, a link reference definition, or an item or heading
   with no text), and not where the break after holds a setext heading's underline; a write in that
-  form that reads otherwise is written without it. The body's first paragraph, one line all
-  deleted with text after it, is deleted in pieces on its line around the other person's markers,
-  the line break after it in the last piece (`<!--del ab12 The --><!--ins k3x9--><!--del ab12
-  new-->…<!--del ab12  burns.\n\n-->⏎⏎After.`), where every order reads alike (#2487). Elsewhere,
+  form that reads otherwise is written without it. A paragraph of one line all deleted, at the
+  body's start or under a block that would take a line of markers for its own (a fence, a
+  thematic break, a link reference definition, an empty item or heading, front matter), with text
+  after it, is deleted in pieces on its line around the other person's markers, the line break
+  after it in the last piece (`<!--del ab12 The --><!--ins k3x9--><!--del ab12
+  new-->…<!--del ab12  burns.\n\n-->⏎⏎After.`), where every order reads alike (#2487). The text
+  of a setext heading is deleted the same way, its line break in the last piece, and the underline
+  stays on the next line, as it would with nobody else's text in the heading. Elsewhere,
   and with no block in front, it is widened (§3.12) at the top level, unless it takes all the text
   of the body, and in a container the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
   #2471).
@@ -5559,8 +5563,9 @@ A comment thread is anchored in the body and stored in the ledger under the same
   comment's becomes a point comment there, and a highlight goes. Its closer would otherwise stay
   behind its opener where the removal leaves them, which can be the start of a block, where each
   would need a line of its own.
-  A decision that removes the text at the very start of the body, where the body started with no
-  blank line, also removes the blank lines it would leave there: the line of an insertion emptied
+  A decision that removes the text at the very start of the body (under front matter, its blank
+  lines count as the start), or a whole line under a blank line, also removes the blank lines it
+  would leave there, unless another marker follows them: the line of an insertion emptied
   at the body's start goes with the blank line after it, as a deleted first block's does, so that
   every order of deciding gives the same text (#2487).
 

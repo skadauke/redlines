@@ -74,3 +74,55 @@ describe('deciding an insertion emptied at the body’s start (#2487)', () => {
     expect(bodyOf(applyChanges(blank, reject(blank, 'k3x9')))).toMatch(/^\n/);
   });
 });
+
+// The same paragraph under a block that would take its first line (#2471's line kinds): a fence,
+// a thematic break, a link definition, an empty item or heading, front matter. And the text of a
+// setext heading, whose underline stays: deleted text and nothing more.
+describe('a paragraph deleted under another block, with another person’s text in it (#2487)', () => {
+  const para = 'The <!--ins k3x9-->new lamp<!--/k3x9--> burns.';
+  const fronts: [string, string][] = [
+    ['a fence', '```\ncode\n```\n\n'],
+    ['a thematic break', 'Before.\n\n---\n\n'],
+    ['a link definition', '[a]: http://x.org\n\n'],
+    ['an empty item', '- a\n-\n\n'],
+    ['an empty heading', '#\n\n'],
+    ['an indented code block', 'Before.\n\n    code\n\n'],
+    ['front matter', '---\ntitle: x\n---\n\n'],
+  ];
+  for (const eol of ['\n', '\r\n']) {
+    const crlf = eol === '\n' ? '' : ', CRLF';
+    for (const [name, front] of fronts) {
+      it(`under ${name}${crlf}`, () => {
+        let text = file(`${front}${para}\n\nAfter.\n`, { k3x9: 'bo' });
+        if (eol !== '\n') text = text.replaceAll('\n', eol);
+        const from = text.indexOf('The <!--');
+        const to = text.indexOf('burns.') + 'burns.'.length;
+        const after = applyChanges(
+          text,
+          trackedEdit(text, { from, to, insert: '' }, context(ada, IDS)),
+        );
+        expect(after).toContain(
+          `<!--del vsbr The --><!--ins k3x9--><!--del vsbr new lamp--><!--/k3x9--><!--del vsbr  burns.\\n\\n-->${eol}${eol}After.`,
+        );
+        expect(parse(after).marks.find((mark) => mark.id === 'k3x9')?.kind).toBe('ins');
+        expectSound(name, after);
+      });
+    }
+    for (const line of ['===', '-', '   ===', '===   ']) {
+      it(`the text of a setext heading underlined ${JSON.stringify(line)}${crlf}`, () => {
+        let text = file(`Before.\n\n${para}\n${line}\n\nAfter.\n`, { k3x9: 'bo' });
+        if (eol !== '\n') text = text.replaceAll('\n', eol);
+        const from = text.indexOf('The <!--');
+        const to = text.indexOf('burns.') + 'burns.'.length;
+        const after = applyChanges(
+          text,
+          trackedEdit(text, { from, to, insert: '' }, context(ada, IDS)),
+        );
+        expect(bodyOf(after)).toBe(
+          `Before.${eol}${eol}<!--del vsbr The --><!--ins k3x9--><!--del vsbr new lamp--><!--/k3x9--><!--del vsbr  burns.\\n-->${eol}${line}${eol}${eol}After.${eol}`,
+        );
+        expectSound('setext', after);
+      });
+    }
+  }
+});

@@ -1261,12 +1261,15 @@ function withoutLeadingBlank(text: string, changes: readonly TextChange[]): Text
     if (!removes || end === from) continue;
     // That starts a line at the body's start or under a blank line, and that line had text.
     const front =
-      from === start || /\r?\n[ \t]*\r?\n$/.test(text.slice(Math.max(start, from - 8), from));
+      (from >= start && /^(?:[ \t]*\r?\n)*$/.test(text.slice(start, from))) ||
+      /\r?\n[ \t]*\r?\n$/.test(text.slice(Math.max(start, from - 8), from));
     if (!front || /^[ \t]*\r?\n/.test(text.slice(from))) continue;
     const blank = /^(?:[ \t]*\r?\n)+/.exec(text.slice(end))?.[0];
     if (!blank) continue;
     // Not where the next change starts in those blank lines.
     if (k < out.length && out[k]!.from < end + blank.length) continue;
+    // Not in front of another marker, whose line the blank lines keep apart.
+    if (/^[ \t]*<!--/.test(text.slice(end + blank.length))) continue;
     extra.push({ from: end, to: end + blank.length, insert: '' });
   }
   return [...out, ...extra].sort((a, b) => a.from - b.from || a.to - b.to);
