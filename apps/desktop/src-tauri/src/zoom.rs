@@ -582,7 +582,11 @@ mod tests {
     fn the_window_hears_the_event_the_app_sends() {
         let page = include_str!("../../src/zoom.ts");
         assert!(page.contains(&format!("'{ZOOM_EVENT}'")));
-        assert!(page.contains("__REDLINES_ZOOM__"));
+        // The level the script hands a new page is read apart from the app's commands, so that the
+        // first run's window can read it with none of them (#2351).
+        let level = include_str!("../../src/zoom-level.ts");
+        assert!(level.contains("__REDLINES_ZOOM__"));
+        assert!(page.contains("./zoom-level.ts"));
     }
 
     #[test]
