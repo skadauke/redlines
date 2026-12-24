@@ -662,7 +662,8 @@ function wholeForOthers(
             return false;
           }
           // The picture on a line of its own or in a line's text, never in front of a block's marker.
-          if (got.includes(`${PROBE}- `) || /!\[\]\([^)]*\)(?:[-*+]|\d+[.)]) /.test(got)) return false;
+          if (got.includes(`${PROBE}- `) || /!\[\]\([^)]*\)(?:[-*+]|\d+[.)]) /.test(got))
+            return false;
         }
       }
     }
@@ -912,7 +913,11 @@ function holdSpot(
           return askUntrackedEdit(view, {
             title: untrackedWords('untrackable').title,
             changes: [
-              { from, to: spot.to, insert: wrap.before + paths.map(imageLink).join('\n\n') + wrap.after },
+              {
+                from,
+                to: spot.to,
+                insert: wrap.before + paths.map(imageLink).join('\n\n') + wrap.after,
+              },
             ],
             userEvent: 'input.image',
             annotations: [],

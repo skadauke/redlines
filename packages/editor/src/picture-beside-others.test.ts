@@ -44,7 +44,11 @@ function make(doc: string, options: Partial<EditorOptions> = {}): Editor {
 function byBo(doc: string, from: number, insert: string): string {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: { handle: 'bo', name: 'Bo' }, tracking: true });
+  const editor = createEditor(parent, {
+    doc,
+    author: { handle: 'bo', name: 'Bo' },
+    tracking: true,
+  });
   forceParsing(editor.view, editor.view.state.doc.length, 1000);
   editor.view.dispatch({ changes: { from, insert }, userEvent: 'input.type' });
   const out = editor.getDoc();
@@ -120,7 +124,10 @@ function paste(editor: Editor, pos: number): void {
 
 describe('a picture pasted into a list that holds Bo’s change (#2412)', () => {
   const docs: [string, () => string][] = [
-    ['a new item in the middle (a replacement of the list)', () => byBo('- a\n- b\n- c\n', 4, '- x\n')],
+    [
+      'a new item in the middle (a replacement of the list)',
+      () => byBo('- a\n- b\n- c\n', 4, '- x\n'),
+    ],
     ['a new first item', () => byBo('- a\n- b\n', 0, '- x\n')],
     ['a new item in a numbered list', () => byBo('1. a\n2. b\n3. c\n', 5, '2. x\n')],
     ['a new item in a loose list', () => byBo('- a\n\n- b\n\n- c\n', 5, '- x\n\n')],
@@ -154,7 +161,7 @@ describe('a picture pasted into a list that holds Bo’s change (#2412)', () => 
 
   it('asks before writing it untracked where no tracked write leaves Bo’s change whole', async () => {
     const start = byBo('- a\n- b\n- c\n', 12, '- x\n');
-    const ask = vi.fn<UntrackedAsker['ask']>(async () => 'make');
+    const ask = vi.fn<UntrackedAsker['ask']>(() => Promise.resolve('make' as const));
     const editor = make(start, { askUntracked: { ask, skip: () => false } });
     // On the bullet of an item: the picture goes after its block, as a block of its own.
     paste(editor, start.indexOf('- c'));
@@ -168,7 +175,7 @@ describe('a picture pasted into a list that holds Bo’s change (#2412)', () => 
 
   it('writes nothing where the answer is Cancel', async () => {
     const start = byBo('- a\n- b\n- c\n', 12, '- x\n');
-    const ask = vi.fn<UntrackedAsker['ask']>(async () => 'cancel');
+    const ask = vi.fn<UntrackedAsker['ask']>(() => Promise.resolve('cancel' as const));
     const editor = make(start, { askUntracked: { ask, skip: () => false } });
     // On the bullet of an item: the picture goes after its block, as a block of its own.
     paste(editor, start.indexOf('- c'));
@@ -219,9 +226,15 @@ function dropOnLine(editor: Editor, n: number): void {
 describe('a picture dropped next to Bo’s new paragraph (#2418)', () => {
   const docs: [string, () => string][] = [
     ['after a list', () => byBo('- one\n- two\n', 11, "\n\nBo's paragraph.")],
-    ['after a list, a paragraph below', () => byBo('- one\n- two\n\nEnd.\n', 11, "\n\nBo's paragraph.")],
+    [
+      'after a list, a paragraph below',
+      () => byBo('- one\n- two\n\nEnd.\n', 11, "\n\nBo's paragraph."),
+    ],
     ['in front of a list', () => byBo('- one\n- two\n', 0, "Bo's paragraph.\n\n")],
-    ['between a paragraph and a list', () => byBo('Lead.\n\n- one\n- two\n', 5, "\n\nBo's paragraph.")],
+    [
+      'between a paragraph and a list',
+      () => byBo('Lead.\n\n- one\n- two\n', 5, "\n\nBo's paragraph."),
+    ],
     ['after a loose list', () => byBo('- one\n\n- two\n', 12, "\n\nBo's paragraph.")],
     ['after a numbered list', () => byBo('1. one\n2. two\n', 13, "\n\nBo's paragraph.")],
   ];
