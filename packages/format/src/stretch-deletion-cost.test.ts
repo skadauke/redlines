@@ -45,12 +45,47 @@ describe('a deletion before a change is no mark across its stretch (#2604)', () 
       expect(before.marks.map((mark) => mark.id).sort()).toEqual(Object.keys(marks).sort());
       expect(problemsOf(before)).toEqual([]);
       expect(readsOtherMicromark(text, letter(text))).toBe(false);
-      // An emphasis opened and not closed reads otherwise, in the stretch as in the whole file.
+      // A bullet typed at a paragraph's start reads in the stretch as in the whole file.
       const at = text.indexOf('Edit here');
       expect(readsOtherMicromark(text, [{ from: at, to: at, insert: '- ' }])).toBe(
         readsOtherMicromark(text, [{ from: at, to: at, insert: '- ' }], true),
       );
     }, 60_000);
+
+  // His deletion written as an opener alone on its line, with its carrier after it, under a list:
+  // the opener's HTML block ends the list, so `- ` typed at the next paragraph's start reads
+  // otherwise. A stretch that starts at the opener or in its carrier left the opener out and missed
+  // it (the review of #2612); such a stretch is cut by the deletion, and the whole file is read.
+  const LONG = `${'Lorem ipsum dolor sit amet, consectetur adipiscing elit. '.repeat(40).trim()}`;
+  const LIST = '- item a\n- item b\n  - nested c';
+  for (const [what, middle, typedAt] of [
+    [
+      'a blank line after his opener, `- ` at the next paragraph',
+      `${LIST}\n\n<!--del tzbb Note: -->\n\nPara text here.`,
+      'Para',
+    ],
+    [
+      'one line break after his opener, `- ` at the next line',
+      `${LIST}\n\n<!--del tzbb Note: -->\nPara text here.`,
+      'Para',
+    ],
+    [
+      'a blank line after his opener, `- ` typed in its carrier',
+      `${LIST}\n\n<!--del tzbb Note: -->\n\nPara text here.`,
+      '\nPara',
+    ],
+  ] as const)
+    it(`his deletion alone on its line under a list, ${what}: read as the whole file reads it`, () => {
+      const text = file(`${LONG}\n\n${middle}\n\n${LONG}\n\n${LONG}`, { tzbb: 'bo' });
+      const before = parse(text);
+      expect(before.marks.map((mark) => mark.id)).toEqual(['tzbb']);
+      expect(problemsOf(before)).toEqual([]);
+      const at = text.indexOf(typedAt);
+      const change = [{ from: at, to: at, insert: '- ' }];
+      const whole = readsOtherMicromark(text, change, true);
+      expect(readsOtherMicromark(text, change)).toBe(whole);
+      if (typedAt === 'Para') expect(whole).toBe(true);
+    });
 
   // A timing test: it runs with REDLINES_COST set, as the others do, since a busy machine can't time
   // it. A ratio holds it: his deletion at the top costs what the same file without it does.
