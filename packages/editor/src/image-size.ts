@@ -610,7 +610,13 @@ export function lookEdit(
       // with another person's mark in it live and theirs (#2374). Written as a break at the end of
       // the image's line, the closer stood in front of the caption and the whole paragraph was
       // replaced, their mark in its old text.
-      if (!openers && state.field(trackingField, false)) {
+      // (Not where the line under it is markers alone, as the closer of the person's own
+      // replacement around the picture: there is no caption to keep out.)
+      if (
+        !openers &&
+        state.field(trackingField, false) &&
+        !/^[\s>]*(?:<!--[^]*?-->[ \t]*)+$/.test(next.text)
+      ) {
         return { changes: [{ ...change, insert: `${insert}\n${blank}\n${prefix}` }], parts: true };
       }
       const at = openers ? image.to : line.to;
