@@ -6521,9 +6521,10 @@ function foldsAround(
  * The narrower write of a deletion at a line's text start whose fine form folds `folded`, other
  * people's changes around it (#2472): the line break before the line and the deleted text, inside
  * their text, deleted, and the same break typed after their closer, which is then the author's own.
- * Only for one deletion whose closer is on its line with nothing but white space between; and only
- * where the write keeps their marks, adds no warning, and reads as the newest view, in the file and
- * in every order of decisions near it.
+ * The two are one suggestion (a group), decided together. Only for one deletion followed on its line
+ * by closers of the folded marks, with nothing but white space between, the split after the last of
+ * them; and only where the write keeps their marks, adds no warning, and reads as the newest view,
+ * in the file and in every order of decisions near it.
  */
 function breakOutside(
   text: string,
@@ -6533,11 +6534,21 @@ function breakOutside(
 ): TrackedEdits | undefined {
   const [edit] = edits;
   if (!edit || edits.length !== 1) return undefined;
-  const segment = folded
+  // Their segments that hold the edit, and the closers of folded marks after it, with only white
+  // space between (Dee's insertion inside Cy's, both closing after the word): the split goes after
+  // the last of them.
+  const holding = folded
     .flatMap((mark) => mark.segments)
-    .find((s) => s.close !== undefined && s.open.to <= edit.from && edit.to <= s.close.from);
-  const close = segment?.close;
-  if (!segment || !close || !/^[ \t]*$/.test(text.slice(edit.to, close.from))) return undefined;
+    .filter((s) => s.close !== undefined && s.open.to <= edit.from && edit.to <= s.close.from);
+  const closers = new Map(holding.map((s) => [s.close!.from, s.close!.to]));
+  let splitAt: number | undefined;
+  for (let at = edit.to; ;) {
+    while (text[at] === ' ' || text[at] === '\t') at++;
+    const end = closers.get(at);
+    if (end === undefined) break;
+    splitAt = at = end;
+  }
+  if (splitAt === undefined) return undefined;
   // Back over the line's containers and the blank lines above it, to the end of the text before.
   let brk = text.lastIndexOf('\n', edit.from - 1);
   while (brk > 0) {
@@ -6548,14 +6559,17 @@ function breakOutside(
   if (brk <= 0) return undefined;
   if (text[brk - 1] === '\r') brk--;
   const prefix = text.slice(brk, edit.from);
-  if (brk < segment.content.from || prefix.includes('<!--')) return undefined;
+  if (holding.some((s) => brk < s.content.from) || prefix.includes('<!--')) return undefined;
   const plan: TextChange[] = [
     { from: brk, to: edit.to, insert: '' },
-    { from: close.to, to: close.to, insert: prefix },
+    { from: splitAt, to: splitAt, insert: prefix },
   ];
+  // One suggestion: alone, the deletion leaves the word's item without its text, and the split
+  // a line that reads as neither the old nor the new.
+  const group = ctx.group ?? newId(idsIn(text), ctx.random);
   let written: TrackedEdits;
   try {
-    written = trackedEdits(text, plan, ctx);
+    written = trackedEdits(text, plan, { ...ctx, group });
   } catch (error) {
     if (error instanceof EditError) return undefined;
     throw error;

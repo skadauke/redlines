@@ -95,6 +95,14 @@ const WRITTEN: [string, string][] = [
     '> a <!--ins n8fx-->is\n>\n> bee<!--/n8fx--> cat',
     '> a <!--ins n8fx-->is<!--del ID \\n>\\n> bee--><!--/n8fx--><!--split ID-->\n>\n>  cat',
   ],
+  [
+    '- a <!--ins n8fx-->is <!--ins k3x9-->more\n- bee<!--/k3x9--><!--/n8fx--> cat\n- third',
+    '- a <!--ins n8fx-->is <!--ins k3x9-->more<!--del ID \\n- bee--><!--/k3x9--><!--/n8fx--><!--split ID-->\n-  cat\n- third',
+  ],
+  [
+    '- a <!--ins n8fx-->is <!--ins k3x9-->x\n- bee<!--/k3x9--> cat<!--/n8fx-->',
+    '- a <!--ins n8fx-->is <!--ins k3x9-->x<!--del ID \\n- bee--><!--/k3x9--><!--split ID-->\n-  cat<!--/n8fx-->',
+  ],
 ];
 
 const ids = (file: string) =>
@@ -112,6 +120,11 @@ describe('the first word deleted in front of another person’s closer (#2472)',
         expect(asked).toEqual([]);
         expect(ids(bodyOf(file))).toBe(written.replaceAll('\n', eol));
         expect(file).not.toContain('<!-\\-');
+        // The deletion and the split are one suggestion: one group in the ledger.
+        const pair = parse(file).marks.filter((mark) => mark.entry.by === 'ada');
+        expect(pair.map((mark) => mark.kind).sort()).toEqual(['del', 'split']);
+        expect(new Set(pair.map((mark) => mark.entry.group)).size).toBe(1);
+        expect(pair[0]!.entry.group).toBeDefined();
         expect(undone).toBe(start);
       });
     }
@@ -148,12 +161,12 @@ describe('the first word deleted in front of another person’s closer (#2472)',
   });
   it('two people’s changes that both hold the edit are both named', async () => {
     const { asked, file } = await press(
-      '- a <!--ins n8fx-->is <!--ins k3x9-->x\n- bee<!--/k3x9--> cat<!--/n8fx-->',
+      'a <!--ins n8fx-->is <!--ins k3x9-->x\nbee cat<!--/k3x9--><!--/n8fx-->',
       'make',
     );
     expect(asked.map(([, words]) => words.title)).toEqual([
       "This edit would take Cy Diaz's and Dee Fox's 2 pending changes into yours. Accept them and make the edit?",
     ]);
-    expect(marksOf(file)).toEqual(['del ada']);
+    expect(marksOf(file)).toEqual(['sub ada']);
   });
 });

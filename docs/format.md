@@ -5204,15 +5204,21 @@ the line deleted in front of their closer (`- a <!--ins n8fx-->is`⏎`- bee<!--/
 the rest of the line would start with their closer, which makes the line an HTML block. It is
 written as a deletion of the line break and the word inside their text, and the author's own line
 break after their closer: `- a <!--ins n8fx-->is<!--del p2bd \n- bee--><!--/n8fx--><!--split k3x9-->`⏎`-  cat`.
+The two are one suggestion, in one group, decided together: alone, the split would leave the line
+reading `- a is cat`, and the deletion an item of the word alone. Where several of their closers
+stand after the word (a person's insertion inside another's), the split goes after the last of
+them that the fine write would take: `…more<!--del p2bd \n- bee--><!--/k3x9--><!--/n8fx--><!--split m2bd-->`.
 Their marks stay where they were, and rejecting the author's two changes gives the file back.
 Where that write doesn't read as the newest view in every order of decisions, or the closer has
 other text before it on the line (`a <!--ins n8fx-->is`⏎`bee cat<!--/n8fx-->`), the editor asks to
 accept, first, only the changes the edit would take, by name: "This edit would take Cy Diaz's
 pending change into yours. Accept it and make the edit?" Every other mark stays as it was. With
 Track Changes off the closer would start the line too. A move's copy is taken whole with its other
-half, as before (#1517), and so is an edit that takes all of their text. Not yet covered, and still
-written as before, which takes their change in too: text typed or pasted at that place, and the
-same deletion in front of another person's comment or highlight closer (#2472, its next steps).
+half, as before (#1517), and so is an edit that takes all of their text. Not yet covered (#2472,
+its next steps): the soft-wrapped line with their closer at its end, still asked, where a deletion
+inside their text and the author's replacement of the space after it with a line break would do;
+and, still written as before, which takes their change in too, text typed or pasted at that place
+and the same deletion in front of another person's comment or highlight closer.
 
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret

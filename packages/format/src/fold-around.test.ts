@@ -8,13 +8,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { acceptAll, rejectAll } from './decide.ts';
+import { acceptAll, acceptMarks, rejectAll, rejectMarks } from './decide.ts';
 import { EditError } from './errors.ts';
 import { expectSound, readAs, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
 import { bo, bodyOf, context, file } from './test-helpers.ts';
 import { trackedEdits, withoutAskAround } from './track.ts';
+import { suggestionOf } from './suggestion.ts';
 import { newestView } from './views.ts';
 
 /** [shape, body, what deleting `bee` writes after the line's break inside Cy's text] */
@@ -45,6 +46,16 @@ const SHAPES: [string, string, string][] = [
     '> a <!--ins n8fx-->is<!--del k3x7 \\n>\\n> bee--><!--/n8fx--><!--split k3x8-->\n>\n>  cat\n',
   ],
   [
+    'Dee’s insertion inside Cy’s, both closing after the word',
+    '- a <!--ins n8fx-->is <!--ins k3x9-->more\n- bee<!--/k3x9--><!--/n8fx--> cat\n- third\n',
+    '- a <!--ins n8fx-->is <!--ins k3x9-->more<!--del k3x7 \\n- bee--><!--/k3x9--><!--/n8fx--><!--split k3x8-->\n-  cat\n- third\n',
+  ],
+  [
+    'Dee’s insertion inside Cy’s, Dee’s closing after the word and Cy’s at the line’s end',
+    '- a <!--ins n8fx-->is <!--ins k3x9-->x\n- bee<!--/k3x9--> cat<!--/n8fx-->\n',
+    '- a <!--ins n8fx-->is <!--ins k3x9-->x<!--del k3x7 \\n- bee--><!--/k3x9--><!--split k3x8-->\n-  cat<!--/n8fx-->\n',
+  ],
+  [
     'an item, their closer a space later',
     '- a <!--ins n8fx-->is\n- bee <!--/n8fx-->cat\n',
     '- a <!--ins n8fx-->is<!--del k3x7 \\n- bee--> <!--/n8fx--><!--split k3x8-->\n- cat\n',
@@ -66,8 +77,8 @@ const ASKED: [string, string, string, string[]][] = [
     ['n8fx'],
   ],
   [
-    'Dee’s insertion inside Cy’s, both holding the edit',
-    '- a <!--ins n8fx-->is <!--ins k3x9-->x\n- bee<!--/k3x9--> cat<!--/n8fx-->\n',
+    'Dee’s insertion inside Cy’s on a soft-wrapped line, both closing at its end',
+    'a <!--ins n8fx-->is <!--ins k3x9-->x\nbee cat<!--/k3x9--><!--/n8fx-->\n',
     'Tracking this change would take cy’s and dee’s pending changes into yours.',
     ['n8fx', 'k3x9'],
   ],
@@ -80,8 +91,11 @@ function write(doc: string, from: number, to: number, insert = ''): string {
   try {
     return applyChanges(
       doc,
-      trackedEdits(doc, [{ from, to, insert }], context(bo, ['p2bd', 'k3x7', 'k3x8', 'k3xa']))
-        .changes,
+      trackedEdits(
+        doc,
+        [{ from, to, insert }],
+        context(bo, ['p2bd', 'g4tz', 'k3x7', 'k3x8', 'k3xa']),
+      ).changes,
     );
   } catch (error) {
     if (error instanceof EditError) return `refused: ${error.message}`;
@@ -104,6 +118,24 @@ function expectDecisions(doc: string, after: string, word: string) {
   expect(readAs(newestView(kept).text)).toBe(readAs(newestView(doc).text.replace(word, '')));
 }
 
+/** Bo's two marks are one suggestion: one group in the ledger, and either one's id decides both
+ * (`suggestionOf`, as the review bar and the cards decide): alone, the split leaves a line that
+ * reads as neither the old text nor the new, and the deletion an item of the word alone. */
+function expectOneSuggestion(doc: string, after: string, word: string) {
+  const parsed = parse(after);
+  const pair = parsed.marks.filter((mark) => mark.entry.by === 'bo');
+  expect(pair.map((mark) => mark.kind).toSorted()).toEqual(['del', 'split']);
+  expect(pair[0]!.entry.group).toBeDefined();
+  expect(pair[1]!.entry.group).toBe(pair[0]!.entry.group);
+  for (const mark of pair) {
+    const ids = suggestionOf(parsed, mark.id);
+    expect(ids.toSorted()).toEqual(pair.map((m) => m.id).toSorted());
+    expect(bodyOf(applyChanges(after, rejectMarks(after, ids)))).toBe(bodyOf(doc));
+    const kept = applyChanges(after, acceptMarks(after, ids));
+    expect(readAs(newestView(kept).text)).toBe(readAs(newestView(doc).text.replace(word, '')));
+  }
+}
+
 describe('deleting the first word of a line in front of another person’s closer (#2472)', () => {
   for (const [shape, body, written] of SHAPES)
     for (const eol of ['LF', 'CRLF'] as const) {
@@ -119,6 +151,7 @@ describe('deleting the first word of a line in front of another person’s close
         ).toEqual(expect.arrayContaining([expect.stringMatching(/^n8fx (?:ins|sub) cy$/)]));
         expectSound(shape, after);
         expectDecisions(doc, after, 'bee');
+        expectOneSuggestion(doc, after, 'bee');
       });
       it(`${shape}, ${eol}: a letter of the word is written as before`, () => {
         const one = write(doc, at + 1, at + 2);
@@ -137,7 +170,7 @@ describe('deleting the first word of a line in front of another person’s close
         trackedEdits(
           doc,
           [{ from: at, to: at + 3, insert: '' }],
-          context(bo, ['p2bd', 'k3x7', 'k3x8', 'k3xa']),
+          context(bo, ['p2bd', 'g4tz', 'k3x7', 'k3x8', 'k3xa']),
         );
       } catch (error) {
         thrown = error;
@@ -160,8 +193,11 @@ function verdict(doc: string, from: number, to: number, insert: string): Verdict
   try {
     after = applyChanges(
       doc,
-      trackedEdits(doc, [{ from, to, insert }], context(bo, ['p2bd', 'k3x7', 'k3x8', 'k3xa']))
-        .changes,
+      trackedEdits(
+        doc,
+        [{ from, to, insert }],
+        context(bo, ['p2bd', 'g4tz', 'k3x7', 'k3x8', 'k3xa']),
+      ).changes,
     );
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
