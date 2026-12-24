@@ -3010,7 +3010,24 @@ A new paragraph.<!--split v2pc-->
   text is as it was before it was typed. The letter typed on the new item after Enter at the end of
   a list item, in one insertion with the split, leaves the new item, empty, as Enter made it; the
   letter typed on the line after a heading, or after Enter twice, a block of its own, leaves the
-  line breaks that Enter wrote, with no mark.
+  line breaks that Enter wrote, with no mark. Where the blocks hold text of another person's pending
+  insertion or replacement past their first character, their markers stay in the text, and the
+  deletion is written in pieces around them: it takes the break in front of the blocks, with the
+  first block's prefix (`- `, `> `), not the one after
+  (`Before.<!--del ab12 ⏎⏎The --><!--ins k3x9--><!--del ab12 new-->…`), so that no opener starts a
+  line and takes it for its own (§3.3), which would part the block in some order of deciding. It does
+  so only behind a line that ends in text a marker may follow (a paragraph, a heading or an item
+  with text, a table row: not a fence, a rule, a link reference definition, or an item or heading
+  with no text), and not where the break after holds a setext heading's underline; a write in that
+  form that reads otherwise is written without it. Elsewhere, and with no block in front, it is
+  widened (§3.12) at the top level, unless it takes all the text of the body, and in a container
+  the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
+  #2471).
+- Text typed over a range that starts a line's text and holds another person's insertion or
+  replacement takes the place of the range's first piece, as its replacement, and the other pieces
+  are deleted (`<!--sub ab12 The -->⏎⏎X<!--/ab12--><!--ins k3x9--><!--del cd34 new-->…`): typed
+  after the old text, every piece would start the line in some order of deciding (#2401). Only for
+  marks within one line, and never next to an emphasis delimiter.
 - A replacement that takes away all the text of such a line but keeps the line break after it, as
   an agent's `str_replace` can, asks for a line with nothing but white space on it. Where the closer
   of another person's mark stays on that line, the deletion stands there, as asked. Otherwise its
