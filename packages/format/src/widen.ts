@@ -2747,8 +2747,12 @@ function stretchOf(
       mark.segments.some(
         (segment) =>
           segment.open.from < at &&
-          // (a split is a point, which runs across nothing)
-          (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
+          // (a split is a point, which runs across nothing, and a deletion has no closer: it runs to
+          // its opener's end, or its carrier's, #2604)
+          (segment.close?.to ??
+            (mark.kind === 'split' || mark.kind === 'del'
+              ? (segment.carrier?.to ?? segment.open.to)
+              : Infinity)) > at,
       ),
     );
   if (across(from) || across(to)) return undefined;
