@@ -31,10 +31,14 @@
  * sizes below are the theme's times it, with those floors. The least margin on each side of the
  * column grows with it too. They are worked out where the theme is set, so that the elements inside
  * it take them as they are; a host sets --rl-text-scale on the theme's element or above it, for a
- * value set below it would leave these as they were.
+ * value set below it would leave these as they were. The handles of tables and pictures follow the
+ * text size within limits (#2357): --rl-mark-scale is the multiple held between 0.75 and 1.5, so
+ * that they stay large enough to hit and never crowd the margin (`markScale` in the editor reads it
+ * the same way for what is placed from script).
  */
 [data-rl-theme] {
   --rl-note-scale: max(1, var(--rl-text-scale, 1));
+  --rl-mark-scale: clamp(0.75, var(--rl-text-scale, 1), 1.5);
   --rl-margin: calc(24px * var(--rl-note-scale));
   --rl-size-ui-scaled: max(13px, calc(var(--rl-size-ui) * var(--rl-note-scale)));
   --rl-size-ui-small-scaled: max(12px, calc(var(--rl-size-ui-small) * var(--rl-note-scale)));
