@@ -69,7 +69,7 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       const make = document.createElement('button');
       make.type = 'button';
       make.className = 'rl-sheet-button';
-      make.textContent = 'Make Edit';
+      make.textContent = words.confirm ?? 'Make Edit';
       buttons.append(cancel, make);
       if (own) sheet.append(title, buttons);
       else sheet.append(title, ...(words.detail ? [detail] : []), label, buttons);
