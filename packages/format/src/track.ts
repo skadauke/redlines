@@ -7396,7 +7396,9 @@ function stretchWritten(
     const from = minOf(parts.map((c) => c.from));
     const to = maxOf(parts.map((c) => c.to));
     if (from >= range.from && to <= range.to) return pass === 0 ? undefined : done;
-    const wider = text.slice(Math.min(from, range.from), range.from) + text.slice(range.to, Math.max(to, range.to));
+    const wider =
+      text.slice(Math.min(from, range.from), range.from) +
+      text.slice(range.to, Math.max(to, range.to));
     if (/[^\s>]/.test(wider) || to > body) return undefined;
     const next = { from: Math.min(from, range.from), to: Math.max(to, range.to) };
     range = { ...next, insert: plain.slice(next.from, next.to + grown) };
