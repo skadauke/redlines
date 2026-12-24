@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { colorsOf, createEditor, type Editor, undo } from '@redlines/editor';
+import { colorsOf, createEditor, type Editor, IN_PLAIN, undo } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import type { AgentScope, ProjectRoot } from '@redlines/plugin-api';
 import type { PinnedElement } from '@redlines/review';
@@ -316,12 +316,10 @@ describe('the command', () => {
   it('is grayed in Plain, where a selection holds markers (#1601)', () => {
     const { editor, notices, ask } = mount({ view: 'raw' });
     select(editor, 'first lien');
-    expect(editor.getUiState().disabledReasons['ask.start']).toBe(
-      'Ask works in Clean or Redlines.',
-    );
+    expect(editor.getUiState().disabledReasons['ask.start']).toBe(IN_PLAIN);
     expect(editor.commands.run('ask.start')).toBe(false);
     expect(ask.start()).toBe(false);
-    expect(notices).toEqual(['Ask works in Clean or Redlines.']);
+    expect(notices).toEqual([IN_PLAIN]);
     expect(bubble()).toBeNull();
   });
 

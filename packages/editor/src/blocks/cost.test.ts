@@ -838,6 +838,70 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
   }, 120_000);
 });
 
+// A tracked deletion of a word, which writes a deletion's marker, in a pandoc file of about 150 KB
+// with 200 of Bo's marks and a grid table at its start (#2289): the check that a replacement beside
+// a grid table takes no other person's change in reads only the blocks around the write, and only for
+// a write that holds old text, so a key far from the table costs what it costs in the same file with
+// the table's rules written as text without `+-`, where the check returns at once. Held to 1.5 times
+// that, plus a millisecond, the two timed in turns (#432): on a development Mac under load it read
+// 1.05 to 1.11 times (the table costs the writer's other §9.7 checks a little too), and a check that
+// read every line of the file, and its original view, for every key would cost many times that.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of a key in a file with a grid table',
+  () => {
+    it('is at most 1.5 times the same key with no grid table', () => {
+      const table = [
+        '+---------+---------+',
+        '| Fruit   | Notes   |',
+        '+=========+=========+',
+        '| Pears   | soft    |',
+        '+---------+---------+',
+      ].join('\n');
+      const body = documentOf(150_000, 200);
+      const files = {
+        grid: `${table}\n\n${body}`,
+        none: `${table.replaceAll('-', '~').replaceAll('+', '*')}\n\n${body}`,
+      };
+      const key = (text: string) => {
+        const at = text.lastIndexOf(' lazy ') + 1;
+        const start = performance.now();
+        trackedEdit(
+          text,
+          { from: at, to: at + 4, insert: '' },
+          {
+            author: ada,
+            time: '2026-10-31T09:00Z',
+            dialect: 'pandoc',
+            random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+          },
+        );
+        return performance.now() - start;
+      };
+      const measure = (text: string) => {
+        const runs: number[] = [];
+        for (let i = 0; i < 5; i++) runs.push(key(text));
+        return median(runs);
+      };
+      const attempt = (): Held => {
+        measure(files.grid);
+        measure(files.none);
+        const ours: number[] = [];
+        const yardstick: number[] = [];
+        for (let turn = 0; turn < 5; turn++) {
+          ours.push(measure(files.grid));
+          yardstick.push(measure(files.none));
+        }
+        return { ours: median(ours), limit: 1.5 * median(yardstick) + 1 };
+      };
+      const result = held(attempt(), attempt);
+      console.log(
+        `cost: a deletion far from a grid table: none ${((result.limit - 1) / 1.5).toFixed(2)} ms, a table ${result.ours.toFixed(2)} ms`,
+      );
+      expect(result.ours).toBeLessThan(result.limit);
+    }, 120_000);
+  },
+);
+
 // A typed letter and Backspace in the middle of a fenced code block of 200 lines, in a document with
 // paragraphs around it (Stage 6, format rule 9). With Track Changes on the first key replaces the
 // block whole, and the keys after it edit the newest code, which the block's own pending substitution

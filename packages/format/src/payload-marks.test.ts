@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { encodePayload } from './payload.ts';
+import { heldChangesOf } from './payload-marks.ts';
 import { parse } from './parse.ts';
 import { bodyOf, file, problemsOf, thread } from './test-helpers.ts';
 import { newestView, originalView, reviewView } from './views.ts';
@@ -115,6 +116,34 @@ describe('reading the marks in a payload', () => {
     expect(parsed.payloads).toEqual([]);
     // The entry has no mark: it is an orphan, as it is in a file whose body has no such mark.
     expect(parsed.warnings.map((w) => w.code)).toEqual(['orphan-entry']);
+  });
+});
+
+describe('the changes a replacement holds (#2325)', () => {
+  const held = (text: string, id = 'r2zd') => {
+    const parsed = parse(text);
+    const mark = parsed.marks.find((one) => one.id === id);
+    return mark ? heldChangesOf(parsed, mark).map((one) => [one.id, one.entry.by]) : undefined;
+  };
+
+  it('are the tracked changes of its old text, at every depth, and not its comments', () => {
+    expect(held(file(replaced(OLD, NEW), MARKS))).toEqual([
+      ['k3x9', 'bo'],
+      ['w2rf', 'bo'],
+    ]);
+    const third = '<!--ins t3rd-->three<!--/t3rd-->';
+    const second = `two <!--sub s2nd ${encodePayload(third)}-->and<!--/s2nd-->`;
+    expect(held(file(replaced(second, 'new'), { r2zd: 'ada', s2nd: 'bo', t3rd: 'cy' }))).toEqual([
+      ['s2nd', 'bo'],
+      ['t3rd', 'cy'],
+    ]);
+    const old = 'See <!--cmt c7bk-->this<!--/c7bk--> and that.';
+    expect(held(file(replaced(old, 'See it.'), { r2zd: 'ada' }, thread('c7bk', 'bo')))).toEqual([]);
+  });
+
+  it('are none for a replacement whose old text holds no marker, or for another kind', () => {
+    expect(held(file(replaced('Plain old.', NEW), { r2zd: 'ada' }))).toEqual([]);
+    expect(held(file('A <!--ins k3x9-->b<!--/k3x9--> c.', { k3x9: 'bo' }), 'k3x9')).toEqual([]);
   });
 });
 

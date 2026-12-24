@@ -8,7 +8,6 @@
 // Neither owns storage or a command: everything goes through `WelcomeDeps` and `TourDeps`, so the
 // windows and the tests give them theirs.
 
-import { SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { deriveHandle, toHandle } from './handle.ts';
 import { createColorPicker } from './ui/color-picker.ts';
 import './ui/onboarding.css';
@@ -66,29 +65,54 @@ export interface WelcomeDeps {
   restoreFocus(): void;
 }
 
-/** The stops of the tour, in order. */
-type TourKey = 'pen' | 'views' | 'palette' | 'sidebar' | 'report';
+/** The cards of the tour, in order (#2351): three that wait for something done, and the last. */
+type TourKey = 'pen' | 'views' | 'change' | 'done';
+
+/** The views, as the tour counts them: the simple look is Redlines' own. */
+export type TourView = 'clean' | 'simple' | 'redlines' | 'raw';
 
 export interface TourDeps {
   /** The window's element the cards are attached to. */
   container: HTMLElement;
-  /** Opens the Welcome to Redlines document in this window. */
-  openWelcome(): Promise<void>;
   /**
-   * What the tour rings, when it is drawn. A card with no anchor stands in the middle of the
-   * window, with no arrow: the palette has no button, and opens there. `sidebarTabs` is what the
-   * sidebar's card points at, beside the sidebar, so that it covers neither Files nor Chat; the
-   * sidebar's button is ringed.
+   * Opens Welcome to Redlines for the tour: in this window, where it holds nothing yet, and then
+   * resolves true; in a window of its own where this one holds the person's text, which runs the
+   * tour there, and then resolves false and the tour shows nothing here.
    */
-  anchors: Record<TourKey | 'sidebarTabs', () => HTMLElement | null>;
+  openWelcome(): Promise<boolean>;
   /**
-   * The sidebar, which the sidebar's and the report button's stops open (#1873): `show` opens it at
-   * a view, and `restore` puts it back as it was before the tour opened it.
+   * What the first three cards point at, when it is drawn: the Redlines pen, the views button, and
+   * the parts of the change the third card asks about (each ringed). A card with nothing to point
+   * at stands in the middle of the window, with no arrow, as the last does.
    */
-  sidebar?: {
-    show(view: 'files' | 'chat'): void;
-    restore(): void;
+  anchors: Record<Exclude<TourKey, 'done'>, () => readonly HTMLElement[]>;
+  /** The keys the cards name, as the person sees them (⌥⌘]), from the window's shortcuts. */
+  keys: {
+    /** Review › Next Change, or null when the person took its key away. */
+    nextChange: string | null;
   };
+  /** Calls `changed` after each edit and each change of what the window shows; returns its stop. */
+  watch(changed: () => void): () => void;
+  /** How many changes in the document are the person's own. */
+  ownChanges(): number;
+  /** The view the window shows. */
+  view(): TourView;
+  /** Whether the change the third card points at is still to be accepted or rejected. */
+  undecided(): boolean;
+  /**
+   * How many changes by others the document holds: the third card also goes on when the person
+   * decides another one than it points at, so that it never waits for good.
+   */
+  othersChanges(): number;
+  /**
+   * Puts the caret right before the change the third card points at, and scrolls it into view, so
+   * that Next Change goes to it, wherever the person typed.
+   */
+  toChange?(): void;
+  /** The person's name, which their changes are signed with. */
+  name(): string;
+  /** Puts away what the tour's steps opened (Review Changes), as the last card shows. */
+  tidy?(): void;
   /** Gives the keyboard back to the editor. */
   restoreFocus(): void;
 }
@@ -98,6 +122,12 @@ export interface TourDeps {
  * Setup from any screen, or on New Empty Document.
  */
 type WelcomeEnd = 'finished' | 'skipped';
+
+/** Where the app writes the Redlines skill for each agent it writes it for (agents/skills.rs). */
+const SKILL_FOLDERS: Record<string, string> = {
+  claude: '~/.claude/skills',
+  codex: '~/.agents/skills',
+};
 
 /** The questions, counted; the welcome and the offer to try it aren't (#2351), and the tour that
  * follows has its own count (#1871). */
@@ -121,47 +151,51 @@ function button(label: string, primary = false): HTMLButtonElement {
 }
 
 /**
- * The cards of the tour, in order. A word between `**` is drawn bold. The sidebar's card shows
- * Files, then after `SIDEBAR_FILES_MS` Chat; the report button is in the sidebar's foot, so the
- * sidebar stays open for its card and is put back after it.
+ * The cards of the tour, in order (#2351). A word between `**` is drawn bold. The first three each
+ * wait for the person to do what they say, and go on by themselves once it is done; Next goes on
+ * without it.
  */
-const TOUR: readonly {
-  key: TourKey;
-  title: string;
-  text: string;
-  /** What the arrow points at, beside it, when it isn't what is ringed. */
-  beside?: 'sidebarTabs';
-}[] = [
+const TOUR: readonly { key: TourKey; title: string; text: string }[] = [
   {
     key: 'pen',
-    title: 'The Redlines pen',
-    text: 'Turns Track Changes on and off. While it is on, every edit you make is a change somebody can accept or reject.',
+    title: 'Make a change',
+    text: 'Track Changes is on. Type a few words anywhere in the document.',
   },
   {
     key: 'views',
-    title: 'Views',
-    text: '**Clean** shows the text as it will read, **Redlines** shows every change, and **Plain** shows the Markdown itself.',
+    title: 'Switch views',
+    text: 'Click here and try **Clean**, the text as it will read, and **Plain**, the Markdown itself. Then come back to **Redlines**.',
   },
   {
-    key: 'palette',
-    title: 'The command palette',
-    text: 'Press **⇧⌘P** and type to find any command or setting by name.',
+    key: 'change',
+    title: 'Accept or reject',
+    text: 'Bo suggested a change here. Hover over it and choose **Accept** or **Reject**{nextChange}.',
   },
   {
-    key: 'sidebar',
-    beside: 'sidebarTabs',
-    title: 'The sidebar',
-    text: 'Shows the **Files** of the document’s folder, and **Chat**, where your questions to agents are kept.',
-  },
-  {
-    key: 'report',
-    title: 'Report a problem',
-    text: 'Writes a GitHub issue for you to send, with the app’s build, your system and what went wrong, and your document’s text only if you choose to add it.',
+    key: 'done',
+    title: 'You’re all set',
+    text: 'Mention **@Claude** in a comment (⌥⌘M) and it answers in the thread. Press **⇧⌘P** to find any command. This document stays in **Help › Welcome to Redlines**.',
   },
 ];
 
-/** How long the sidebar's card shows Files before it shows Chat. */
-const SIDEBAR_FILES_MS = 1500;
+/**
+ * The tour's own key for Next while a card waits and the keys are in the document: ⌥⌘Return.
+ * ⌥Return is the editor's (a new block, and a line break in a table cell), and no menu row or
+ * editor key has this one.
+ */
+export const TOUR_NEXT_KEY = '⌥⌘↩';
+
+/** Whether a key press is the tour's Next. */
+function isNextKey(event: KeyboardEvent): boolean {
+  return (
+    event.key === 'Enter' && event.altKey && (event.metaKey || event.ctrlKey) && !event.shiftKey
+  );
+}
+
+/** How long a card shows that its step is done before the next card comes. */
+export const TOUR_GO_ON_MS = 1200;
+/** How long after a card comes its words are put in the spoken region: after the page has it. */
+export const TOUR_SPEAK_MS = 100;
 
 /** A line of text, with each word between `**` in a `<strong>`. */
 function rich(text: string): (string | HTMLElement)[] {
@@ -471,6 +505,10 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       const pick = el('label', 'rl-onb-pick');
       const select = el('select', 'rl-sheet-field');
       select.setAttribute('aria-label', 'Answers when no agent is named');
+      // Kept as it is chosen, so that Back and Continue come back to it.
+      select.addEventListener('change', () => {
+        answers.agent = select.value;
+      });
       pick.append(el('span', undefined, 'Answers when no agent is named'), select);
       pick.hidden = true;
       const skill = installRow(
@@ -483,17 +521,29 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       skill.box.addEventListener('change', () => {
         answers.skill = skill.box.checked;
       });
+      // It says what is found as it is found, for VoiceOver too, and holds the keys until then.
       const note = el('div', 'rl-onb-note', 'Looking for agents on this Mac…');
+      note.setAttribute('role', 'status');
+      note.tabIndex = -1;
       const next = button('Continue', true);
+      // Continue waits for the agents: before they are found it would go on with nothing chosen
+      // and nothing installed.
+      next.disabled = true;
       let busy = false;
       const go = (save: boolean) => {
         if (busy) return;
+        if (save && found.list === null) return;
         const agentsFound = found.list ?? [];
         if (save && agentsFound.length) {
           answers.agent = select.value;
           deps.saveDefaultAgent(select.value);
         }
-        if (!save || !agentsFound.length || !answers.skill || deps.agentsUnavailable) {
+        if (
+          !save ||
+          !agentsFound.some((agent) => Object.hasOwn(SKILL_FOLDERS, agent.id)) ||
+          !answers.skill ||
+          deps.agentsUnavailable
+        ) {
           extras();
           return;
         }
@@ -521,11 +571,21 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         buttons: [back(you), next],
         onEscape: () => go(false),
       });
+      note.focus();
+      /** The agents are known: Continue goes on, and takes the keys if the note had them. */
+      const settled = () => {
+        next.disabled = false;
+        if (document.activeElement === note || !sheet.contains(document.activeElement)) {
+          if (pick.hidden) next.focus();
+          else select.focus();
+        }
+      };
       void deps.agents().then(
         (all) => {
           if (ended || sheet.dataset['step'] !== '2') return;
           found.list = all;
           if (all.length === 0) {
+            settled();
             note.textContent =
               deps.agentsUnavailable ??
               'No agent was found on this Mac. Redlines runs Claude, Codex and OpenClaw agents: add one any time in Preferences › Agents.';
@@ -554,19 +614,23 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
             : (all[0]?.id ?? '');
           // With one agent there is nothing to choose: it answers.
           pick.hidden = all.length < 2;
-          skill.item.hidden = !!deps.agentsUnavailable;
+          // Only Claude and Codex take the skill: with neither found there is nothing to offer.
+          const takers = all.filter((agent) => Object.hasOwn(SKILL_FOLDERS, agent.id));
+          skill.item.hidden = !!deps.agentsUnavailable || !takers.length;
+          // Where the skill is written, for the agents found.
+          const folders = takers.map((agent) => SKILL_FOLDERS[agent.id]!);
+          if (folders.length) {
+            skill.text.textContent = `Writes the Redlines skill to ${folders.join(' and ')}, so that the agents keep changes and comments when they edit a Markdown file outside Redlines. An older copy is kept beside it.`;
+          }
           note.textContent =
             'OpenClaw, or another kind of agent: Preferences › Agents › Add Agent…';
-          // The list takes the keys as it shows, unless the person has moved them on.
-          if (
-            !pick.hidden &&
-            (document.activeElement === next || !sheet.contains(document.activeElement))
-          ) {
-            select.focus();
-          }
+          settled();
         },
         () => {
+          if (ended || sheet.dataset['step'] !== '2') return;
+          found.list = [];
           note.textContent = 'Couldn’t look for agents. Preferences › Agents has them.';
+          settled();
         },
       );
     };
@@ -588,7 +652,8 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         result,
       );
       item.append(box, words);
-      return { item, box, result };
+      const textEl = words.querySelector<HTMLElement>('.rl-onb-install-text')!;
+      return { item, box, result, text: textEl };
     }
 
     // 3. Finder and Terminal: the two installs left, each said in a line.
@@ -643,7 +708,11 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         );
       }
       const problem = skillProblem
-        ? el('div', 'rl-onb-note rl-onb-failed', `The Redlines skill: ${skillProblem}`)
+        ? el(
+            'div',
+            'rl-onb-note rl-onb-failed',
+            `The Redlines skill: ${skillProblem}${skillProblem.includes('Preferences') ? '' : ' Preferences › Agents can try it again.'}`,
+          )
         : null;
       let busy = false;
       let done = false;
@@ -722,7 +791,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       frame({
         title: 'Try it in a real document',
         detail:
-          'A short document is ready, with changes and a comment in it. A few small things to try, about a minute.',
+          'A short document is ready, with changes and a comment in it. Four small things to try, about a minute. It stays in Help › Welcome to Redlines.',
         body: [paper],
         buttons: [tryIt],
         left: empty,
@@ -742,130 +811,238 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
 }
 
 /**
- * Runs the tour: opens the Welcome document, then one card at a time points at the pen, the views
- * button, the command palette, the sidebar and the report button. Resolves when the last card is
- * done or the tour is skipped.
+ * Runs the tour (#2351): opens Welcome to Redlines, then one card at a time asks the person to make
+ * a change, to switch views and back, and to accept or reject Bo's change, each going on by itself
+ * once it is done, and ends with a card of what else there is. Next goes on at any time; Skip Tour
+ * and Esc end it. The keyboard stays in the document while a card waits, so that the person can
+ * type and choose; the last card takes it, for Done. Resolves when the tour ends.
  */
 export async function runTour(deps: TourDeps): Promise<void> {
-  await deps.openWelcome().catch(() => {});
+  // Where the person's text is in this window, the tour is in a window of its own.
+  if (!(await deps.openWelcome().catch(() => true))) return;
   await new Promise<void>((resolve) => {
     let card: HTMLElement | null = null;
-    let target: HTMLElement | null = null;
+    let targets: readonly HTMLElement[] = [];
+    let key: TourKey = 'pen';
     let at = 0;
-    /** Whether the tour opened the sidebar, which it puts back when it leaves its two stops. */
-    let sidebarShown = false;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const later = (ms: number, run: () => void) => timers.push(setTimeout(run, ms));
+    let stopWatching: () => void = () => {};
+    let goOn: ReturnType<typeof setTimeout> | undefined;
+    let speak: ReturnType<typeof setTimeout> | undefined;
+    // What a screen reader says as each card comes, since the keys stay in the document (#2351).
+    // The region is in the page, empty, before anything is said in it: one made and filled at once
+    // is not always read.
+    const spoken = el('div', 'rl-tour-spoken');
+    spoken.setAttribute('aria-live', 'polite');
+    deps.container.append(spoken);
+    const ring = (on: boolean) => {
+      for (const target of targets) target.classList.toggle('rl-tour-target', on);
+    };
     const leave = () => {
-      for (const timer of timers.splice(0)) clearTimeout(timer);
-      target?.classList.remove('rl-tour-target');
+      clearTimeout(goOn);
+      clearTimeout(speak);
+      stopWatching();
+      stopWatching = () => {};
+      ring(false);
+      targets = [];
       card?.remove();
       window.removeEventListener('resize', place);
-    };
-    const restoreSidebar = () => {
-      if (!sidebarShown) return;
-      sidebarShown = false;
-      deps.sidebar?.restore();
+      document.removeEventListener('scroll', place, true);
     };
     const end = () => {
       leave();
-      restoreSidebar();
+      spoken.remove();
+      document.removeEventListener('keydown', onEscape);
+      document.removeEventListener('keydown', onNext, true);
       deps.restoreFocus();
       resolve();
     };
-    /** What the arrow points at, beside it: the sidebar's tabs, as the sidebar's card has it. */
-    let besideOf: HTMLElement | null = null;
+    // Esc ends the tour wherever the keyboard is, unless something took it first (a menu, a card)
+    // or an input method is composing.
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      end();
+    };
+    // ⌥⌘Return goes on, as Next does, before the document can take it.
+    const onNext = (event: KeyboardEvent) => {
+      if (!isNextKey(event) || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      next();
+    };
+    document.addEventListener('keydown', onEscape);
+    document.addEventListener('keydown', onNext, true);
+
     /**
-     * Under the anchor, the card's arrow over its middle; above it where there is no room under it
-     * (the report button is at the window's foot), the arrow on the card's lower edge; to the right
-     * of what it points at beside it, the arrow on its left edge. With no anchor, in the middle of
-     * the window, with no arrow.
+     * What the card points at now: still in the page, found again if the page drew it anew, and
+     * drawn (a part of a change that is gone, or not drawn, gives no place).
+     */
+    const shown = (): readonly HTMLElement[] => {
+      // Not drawn when the card came (scrolled out of the drawn part), or drawn anew since.
+      if (key !== 'done' && (!targets.length || targets.some((target) => !target.isConnected))) {
+        ring(false);
+        targets = deps.anchors[key]().filter((target) => target.isConnected);
+        ring(true);
+      }
+      return targets.filter((target) => {
+        const rect = target.getBoundingClientRect();
+        return rect.width > 0 || rect.height > 0;
+      });
+    };
+
+    /**
+     * Under what it points at, the card's arrow over its middle; above it where there is no room
+     * under it, the arrow on the card's lower edge. The third card stands under the paragraph that
+     * holds the change, so that it covers none of the change. With nothing to point at, in the
+     * middle of the window, with no arrow.
      */
     function place(): void {
       if (!card) return;
       const width = card.offsetWidth || 300;
       const height = card.offsetHeight;
-      const side = besideOf?.getBoundingClientRect();
-      card.classList.toggle('rl-tour-card-right', !!side);
-      if (side) {
-        const middle = side.top + side.height / 2;
-        const top = Math.max(12, Math.min(middle - 24, window.innerHeight - height - 12));
-        card.style.left = `${Math.min(side.right + 12, window.innerWidth - width - 12)}px`;
-        card.style.top = `${top}px`;
-        card.style.setProperty('--rl-tour-arrow', `${Math.round(middle - top)}px`);
-        return;
-      }
-      const rect = target?.getBoundingClientRect();
-      if (!rect) {
-        card.classList.add('rl-tour-card-free');
+      const now = shown();
+      card.classList.toggle('rl-tour-card-free', !now.length);
+      if (!now.length) {
         card.style.left = `${Math.max(12, (window.innerWidth - width) / 2)}px`;
         card.style.top = `${Math.max(12, (window.innerHeight - height) / 2)}px`;
         return;
       }
-      const middle = rect.left + rect.width / 2;
+      const rects = now.map((target) => target.getBoundingClientRect());
+      const top = Math.min(...rects.map((r) => r.top));
+      const first = rects[0]!;
+      const middle = first.left + first.width / 2;
+      const block = key === 'change' ? now[0]!.closest<HTMLElement>('.cm-line') : null;
+      const bottom = block
+        ? block.getBoundingClientRect().bottom
+        : Math.max(...rects.map((r) => r.bottom));
       const left = Math.max(12, Math.min(middle - width / 2, window.innerWidth - width - 12));
-      const above = rect.bottom + 12 + height > window.innerHeight - 12 && rect.top - 12 > height;
+      const above = bottom + 12 + height > window.innerHeight - 12 && top - 12 > height;
       card.classList.toggle('rl-tour-card-above', above);
       card.style.left = `${left}px`;
-      card.style.top = `${above ? rect.top - 12 - height : rect.bottom + 12}px`;
+      card.style.top = `${above ? top - 12 - height : bottom + 12}px`;
       card.style.setProperty('--rl-tour-arrow', `${Math.round(middle - left)}px`);
     }
-    /** Points at the anchor of the stop, which may be drawn only now (the sidebar's foot). */
-    const aim = (item: (typeof TOUR)[number]) => {
-      target?.classList.remove('rl-tour-target');
-      target = deps.anchors[item.key]();
-      target?.classList.add('rl-tour-target');
-      besideOf = item.beside ? deps.anchors[item.beside]() : null;
-      place();
+
+    const next = () => {
+      if (at >= TOUR.length - 1) end();
+      else {
+        at += 1;
+        show();
+      }
     };
+    /** The step is done: the card says so a moment, then the next comes. */
+    const done = () => {
+      clearTimeout(goOn);
+      const shownAt = at;
+      goOn = setTimeout(() => {
+        if (at === shownAt) next();
+      }, TOUR_GO_ON_MS);
+    };
+
     const show = () => {
       leave();
       const item = TOUR[at]!;
-      const inSidebar = item.key === 'sidebar' || item.key === 'report';
-      if (!inSidebar) restoreSidebar();
-      else if (deps.sidebar && (item.key === 'sidebar' || !sidebarShown)) {
-        sidebarShown = true;
-        deps.sidebar.show('files');
-      }
-      const cardEl = el('div', 'rl-tour-card');
+      key = item.key;
+      const last = item.key === 'done';
+      const cardEl = el('div', `rl-tour-card${last ? ' rl-tour-card-last' : ''}`);
       cardEl.setAttribute('role', 'dialog');
       cardEl.setAttribute('aria-label', item.title);
+      cardEl.dataset['tourCard'] = item.key;
       // The tour counts its own cards: it is no step of the setup (#1871).
       const count = el('div', 'rl-onb-step', `${at + 1} of ${TOUR.length}`);
       const title = el('div', 'rl-sheet-title', item.title);
+      const words = item.text.replace(
+        '{nextChange}',
+        deps.keys.nextChange ? `, or press **${deps.keys.nextChange}** and then **A**` : '',
+      );
       const text = el('div', 'rl-sheet-detail');
-      text.append(...rich(item.text));
+      text.append(...rich(words));
+      // What the person has done of the step, said as it is done.
+      const progress = el('div', 'rl-tour-progress');
+      progress.setAttribute('role', 'status');
       const buttons = el('div', 'rl-sheet-buttons');
-      const last = at === TOUR.length - 1;
       const skip = button('Skip Tour');
-      const next = button(last ? 'Done' : 'Next', true);
+      const forward = button(last ? 'Done' : 'Next', true);
       skip.addEventListener('click', end);
-      next.addEventListener('click', () => {
-        if (last) end();
-        else {
-          at += 1;
-          show();
-        }
-      });
-      buttons.append(...(last ? [next] : [skip, next]));
-      cardEl.append(count, title, text, buttons);
+      forward.addEventListener('click', next);
+      buttons.append(...(last ? [forward] : [skip, forward]));
+      // While the keys are in the document, the card says which keys are its buttons'.
+      const hint = last ? null : el('div', 'rl-tour-keys', `${TOUR_NEXT_KEY} Next · Esc Skip Tour`);
+      cardEl.append(count, title, text, progress, ...(hint ? [hint] : []), buttons);
       deps.container.append(cardEl);
       card = cardEl;
-      aim(item);
+      // The change in view, with the caret before it, for the keys the card names.
+      if (item.key === 'change') deps.toChange?.();
+      targets = last ? [] : deps.anchors[item.key as Exclude<TourKey, 'done'>]();
+      ring(true);
+      place();
       window.addEventListener('resize', place);
-      // The sidebar slides in: point again once it is in, and show Chat after Files for a moment.
-      if (inSidebar) later(SIDEBAR_SLIDE_MS, () => aim(item));
-      if (item.key === 'sidebar' && deps.sidebar) {
-        later(SIDEBAR_FILES_MS, () => {
-          deps.sidebar?.show('chat');
-          // The chat takes the keyboard when it shows: the card keeps it.
-          next.focus();
-        });
-      }
-      next.focus();
-      cardEl.onkeydown = (event) => {
-        if (event.key === 'Escape') end();
+      // The card follows what it points at as the document scrolls.
+      document.addEventListener('scroll', place, true);
+      const say = `${item.title}, ${at + 1} of ${TOUR.length}. ${words.replaceAll('**', '')}${hint ? ` ${TOUR_NEXT_KEY} for Next, Esc to skip the tour.` : ''}`;
+      speak = setTimeout(() => {
+        spoken.textContent = say;
+      }, TOUR_SPEAK_MS);
+
+      /** The step is done: a line that says so, read as it comes, and the next card. */
+      const said = (strong: string, rest: string) => {
+        const line = el('div', 'rl-tour-done');
+        line.append('✓ ', el('strong', undefined, strong), rest);
+        progress.append(line);
+        place();
+        done();
       };
+      if (item.key === 'pen') {
+        const before = deps.ownChanges();
+        stopWatching = deps.watch(() => {
+          if (deps.ownChanges() <= before || progress.childElementCount) return;
+          said('That’s your change', `, in your color, signed ${deps.name()}.`);
+        });
+      } else if (item.key === 'views') {
+        // A tick for each view, as it is seen; Redlines only once the other two have been. Each
+        // says whether it was seen in words too, for a screen reader.
+        const seen = new Set<'clean' | 'raw' | 'redlines'>();
+        const ticks = (['clean', 'raw', 'redlines'] as const).map((view) => {
+          const tick = el(
+            'span',
+            'rl-tour-tick',
+            { clean: 'Clean', raw: 'Plain', redlines: 'Redlines' }[view],
+          );
+          tick.dataset['view'] = view;
+          return tick;
+        });
+        progress.append(...ticks);
+        const look = () => {
+          const view = deps.view();
+          const as = view === 'simple' ? 'redlines' : view;
+          if (as === 'redlines' && !(seen.has('clean') && seen.has('raw'))) return;
+          if (seen.has(as)) return;
+          seen.add(as);
+          for (const tick of ticks) {
+            if (!seen.has(tick.dataset['view'] as 'clean') || tick.classList.contains('is-seen'))
+              continue;
+            tick.classList.add('is-seen');
+            tick.append(el('span', 'rl-tour-spoken', ', seen'));
+          }
+          if (seen.size === 3) done();
+        };
+        stopWatching = deps.watch(look);
+      } else if (item.key === 'change') {
+        const before = deps.othersChanges();
+        // Bo's change, or another that the person decided instead: the card goes on either way.
+        const decided = () => {
+          if (progress.childElementCount) return;
+          if (deps.undecided() && deps.othersChanges() >= before) return;
+          said('Decided', '. The document keeps what you chose.');
+        };
+        stopWatching = deps.watch(decided);
+        // Decided already, before the card came: it says so, and goes on.
+        decided();
+      }
+      // The keyboard stays in the document while a card waits for what is done there.
+      if (last) deps.tidy?.();
+      if (last) forward.focus();
+      else deps.restoreFocus();
     };
     show();
   });
