@@ -68,10 +68,11 @@ describe('one paste, one budget for the parser (#2091)', () => {
       expect(spent).toBeLessThanOrEqual(
         PARSE_BUDGET + 50 * clock.given.filter((ms) => ms === 50).length,
       );
-      // The items went in as items, and what followed the list after it: no text pasted as it is.
+      // The items went in as items, and what followed them right after them, the rest of the list
+      // after it (#2342): no text pasted as it is.
       expect(pasted).toBe(true);
       expect(after.replace(/<!--[^]*?-->/g, '')).toContain(
-        '- two\n- pqa\n- pqb\n- three\n\npqc\n\nAfter.',
+        '- two\n- pqa\n- pqb\n\npqc\n\n- three\n\nAfter.',
       );
     });
   }

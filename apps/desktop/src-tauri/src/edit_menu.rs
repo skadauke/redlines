@@ -1,4 +1,4 @@
-//! Undo, Redo and Paste in a text field. The Edit menu's undo items are the app's own (`src/menu-model.ts`),
+//! Undo, Redo, Select All and Paste in a text field. The Edit menu's undo items are the app's own (`src/menu-model.ts`),
 //! so that they can say what the document's history takes back; in the document they call the
 //! editor. With the keys in a text field, a comment box, the find bar or a Preferences field, they
 //! send what the Mac's own items send: `undo:` or `redo:` to the first responder of the window
@@ -70,7 +70,7 @@ async fn send_action(
                 }
                 let action =
                     Sel::register(&std::ffi::CString::new(action).expect("a name without a NUL"));
-                // SAFETY: `undo:`, `redo:` and `paste:` take a sender, and nil is one.
+                // SAFETY: `undo:`, `redo:`, `selectAll:` and `paste:` take a sender, and nil is one.
                 unsafe {
                     NSApplication::sharedApplication(main).sendAction_to_from(action, None, None)
                 }
@@ -101,6 +101,24 @@ pub async fn undo_in_field(
         return Ok(false);
     }
     send_action(&app, action_name(redo), false).await
+}
+
+/// The action a Mac's Select All item sends to the first responder.
+const SELECT_ALL: &str = "selectAll:";
+
+/// Select All in a text field of the window that has the keys, as the Mac's own item did before the
+/// Edit menu's Select More and Select All became the app's (#2354): a field of Preferences, the
+/// OpenClaw setup's or the first run's, which the document's page that owns the menu bar can't
+/// reach. The same windows as Undo's, and never another document's.
+#[tauri::command]
+pub async fn select_all_in_field(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<bool, String> {
+    if !may_undo(window.label(), key_window(&app).as_deref()) {
+        return Ok(false);
+    }
+    send_action(&app, SELECT_ALL, false).await
 }
 
 /// The action a Mac's Paste item sends to the first responder.
