@@ -15,6 +15,7 @@ import { readOnlyDocumentFacet, readOnlyReason } from './read-only.ts';
 import { plainOnlyFacet, viewModeField } from './tracked/field.ts';
 import { trackingField } from './tracked/typing.ts';
 import { parseAtSelection } from './blocks/parse-ahead.ts';
+import { CUT_LINE, cutByBound } from './nesting.ts';
 
 /**
  * The commands that work in a Plain-only file, by the start of their id: Edit's, find and replace,
@@ -37,7 +38,15 @@ function plainOnlyReason(id: string): string {
  * text, typed as text: every other command (formatting, blocks, tables, pictures, inserting,
  * comments, Ask, deciding a change) is grayed there, tracked or not, for the one reason below.
  */
-const PLAIN_COMMANDS = ['edit.', 'find.', 'outline.', 'toolbar.', 'review.start'];
+const PLAIN_COMMANDS = [
+  'edit.',
+  'find.',
+  'outline.',
+  'toolbar.',
+  'review.start',
+  'review.next',
+  'review.previous',
+];
 
 /** Why a command can't run in Plain. */
 export const IN_PLAIN = "Plain is the file's own text. Switch to Clean or Redlines for this.";
@@ -88,6 +97,17 @@ export const disabledReasonOf = (
     return plainOnlyReason(command.id);
   }
   if (inPlain(state) && !PLAIN_COMMANDS.some((id) => command.id.startsWith(id))) return IN_PLAIN;
+  // A line the parse's depth bound cut holds more quotes and lists than the editor's tree: no
+  // command plans a change of its blocks from that tree (#2258's review, round 2).
+  if (
+    (command.structure || command.id.startsWith('block.')) &&
+    state.field(viewModeField, false) !== 'raw' &&
+    state.selection.ranges.some(
+      (range) => cutByBound(state, range.from) || cutByBound(state, range.to),
+    )
+  ) {
+    return CUT_LINE;
+  }
   // In HTML that has a Markdown twin the command converts it first; in HTML that has none it can't.
   if (command.structure) {
     const reason = twinReason(state, command.structure);
