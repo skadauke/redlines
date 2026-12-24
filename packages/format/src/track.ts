@@ -6275,7 +6275,9 @@ export function trackedEdits(
  * that line. Undefined elsewhere.
  */
 function newFenceOf(text: string, edits: readonly TextChange[]): { opening: boolean } | undefined {
-  if (edits.length === 0 || !/>[ \t>]*(?:`{3,}|~{3,})/.test(text)) return undefined;
+  if (edits.length === 0 || !/>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:`{3,}|~{3,})/.test(text)) {
+    return undefined;
+  }
   const lo = minOf(edits.map((edit) => edit.from));
   const hi = maxOf(edits.map((edit) => edit.to));
   const found = scan(text).verbatim.find(
@@ -6284,9 +6286,14 @@ function newFenceOf(text: string, edits: readonly TextChange[]): { opening: bool
   if (!found) return undefined;
   const line = text.slice(found.from, lineEnd(text, found.from));
   if (!/>/.test(line)) return undefined;
+  const opening = hi <= lineEnd(text, found.from);
+  // A fence read so before too is new only on its opening line, whose keys the writers of #2385
+  // write otherwise (`codeBlockOf`): there they keep the bytes they had (format §3.5).
   const before = asBeforeQuotedItemFences(() => scan(text).verbatim);
-  if (before.some((range) => range.from === found.from && range.to === found.to)) return undefined;
-  return { opening: hi <= lineEnd(text, found.from) };
+  if (!opening && before.some((range) => range.from === found.from && range.to === found.to)) {
+    return undefined;
+  }
+  return { opening };
 }
 
 /** Whether the scan finds the same markers in `text` reading the fences in a quote that starts a
