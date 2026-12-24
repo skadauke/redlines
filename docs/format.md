@@ -3386,9 +3386,10 @@ insertion: `<!--sub k3x9 old words-->new <!--split w8nn-->⏎⏎nice words<!--/k
 writes gives the old text back, up to the line breaks around it and the blank line its closer's own
 line leaves, the substitution and its ledger entry go, and the bytes are as they were before it
 (text deleted back to it is the rule above). Otherwise, where it would be written as a mark of its
-own, it is written as the one substitution of the old text by the text it now reads, as the first
-edit was, with a new id; only where that write would read otherwise is the mark of its own kept. An
-edit that is refused stays refused.
+own, or as a wider replacement that takes yours into its old text, it is written as the one
+substitution of the old text by the text it now reads, as the first edit was, with a new id; only
+where that write would read otherwise is the first write kept. An edit that is refused stays
+refused.
 Another person's substitution is not yours: an edit in its new text is a change of yours inside
 it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
