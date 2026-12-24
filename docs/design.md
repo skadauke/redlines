@@ -338,7 +338,17 @@ The window, on the desktop:
   on its own, so a failure missed would leave the edits at risk.
 - **Back and Forward.** File › Back and Forward (⌃⌘← and ⌃⌘→, and in the command palette; no
   button on screen) step through the files this window has shown, as a browser steps through its
-  pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
+  pages (#1865, `apps/desktop/src/file-history.ts`). Each item names the file it goes to as the
+  title bar names it, Back to “Plan.md”, in the menu and in the palette, and reads plain Back or
+  Forward, gray and out of the palette, where there is nowhere to go (#2341); a name longer than
+  40 characters loses its middle. The palette finds them by back, forward, previous, next and
+  history. The page takes ⌃⌘← and ⌃⌘→ itself and runs the item (`installTextSystemKeys` in
+  `apps/desktop/src/native-menu.ts`): the Mac's text system binds both keys to the text's writing
+  direction, and a key left to it as well as to the menu bar is the likeliest cause of the alert
+  sound Back played though it ran, unproven until heard in the built app. With nowhere to go the key
+  does nothing. Preferences, Welcome and OpenClaw's setup take the two keys too, and do nothing with
+  them (`apps/desktop/src/text-system-keys.ts`). The native menu's titles double every `&`, which the
+  menu library would read as a mnemonic and drop (`menuText`); the palette shows the name as it is. Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
   file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
@@ -2457,8 +2467,18 @@ syntax Markdown needs, and never shows them.
   off: written at the end of the line above, so the done line, its box and anyone's marks on it
   stay as they are, the new item with one space after its box. Where the item's container has no
   line of text above it (the file's first line, a blank line alone above it, a quote's first line),
-  where the item above ends in a code fence, or where a pending split is on the line above or made
-  it, the new item takes a copy of the box, as before (#2285).
+  where the item above ends in a code fence, where a pending split is on the line above or made
+  it, the new item takes a copy of the box, as before (#2285). A task not done in a list of `*`,
+  under an item, takes the same write, at the end of the line above, so that another person's marks
+  in the list stay theirs (#2190). In a loose list in a quote, the write at the end of the item
+  above holds a blank line of the quote's own (`>`) too, since a mark's opener at the end of the
+  quote's blank line would make it no blank line: the list stays as loose as it was, and reads as
+  Track Changes off writes it. At the start of a list's first item in a quote, right under a line
+  of the quote's own text (a paragraph, a callout's title), the new item and the blank line it
+  needs go in at the end of that line, one insertion, so that another person's marks in the item
+  or the list are not taken into a replacement (#2368). A first task item whose own text holds
+  another person's mark, with no such line above it, has no write that keeps the mark: the key
+  asks to make the edit without tracking.
   In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
   Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
   so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
@@ -2555,12 +2575,21 @@ syntax Markdown needs, and never shows them.
   an empty paragraph (Body does nothing); an empty heading, item, quote or code block stays when
   the caret leaves it, an empty paragraph goes.
 - **Text typed in front of a quote's hidden `>` goes into the quote** (#2419). Where the caret rests
-  at the start of a quote's line, in front of the `>` the view hides, a letter goes right after the
-  `>`, or, on an item's line, where the item's text starts, past its marker; so does a letter typed
-  between the `>` and an item's marker. On a blank `>` line between the quote's blocks it is a
-  paragraph of its own there, with blank `>` lines around it, written after the nearest block above;
-  typed on the blank line itself it would join the blocks around it. The quote's first blank lines,
-  and blank lines right after an empty item, are left as they are.
+  at the start of a quote's line, in front of the `>` the view hides, a letter goes where the line's
+  text starts: past the `>` and the spaces that start a paragraph's line, or, on an item's line,
+  past its marker; so does a letter typed between the `>` and the text. On a blank `>` line between
+  the quote's blocks it is a paragraph of its own there, typed in front of the `>`, or, where the
+  line lies between two lines of text, at either end of it (the caret steps over the line whole, so
+  a click lands at either end). A blank line under another or under a hard break, where Return or
+  Shift-Return opens an empty line, is left as typed. The paragraph has blank `>` lines around it
+  and is written after the nearest block above; after an item whose paragraphs go on below the
+  blank line, at the item's content column, so that the list goes on around it. Typed on the blank
+  line itself it would join the blocks around it. Inside another person's pending change that
+  spans the blocks around the blank line, the paragraph is written after the change's closer where
+  that ends its paragraph, and otherwise the key writes as before, never parting their change in
+  two. A `>` or a space typed there is the line's syntax and is written where it is typed. Blank
+  lines of a quote at the very start of the file, and blank lines right after an empty item, are
+  left as they are; so is a letter composed with a dead key (⌥E E).
 - **Text typed in front of a paragraph's hidden indentation goes where the line's text starts**
   (#2428). A paragraph's line after its first may start with spaces, which the view hides; a letter
   typed in front of them, or in front of the line's `>`, goes in front of the line's text, as the
@@ -3642,9 +3671,14 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
   the focus; the first and last rows round as the list does, so that a row's focus ring is whole.
   **Add Agent…** adds what isn't listed (#1887): the agents Redlines runs always have their rows,
-  whose sheets say how to install a program that isn't there, so it opens the guided setup of an
-  OpenClaw agent (below), on this Mac or another computer, with no menu of one. Where the app has
-  no guided setup there is nothing to add, and no button.
+  whose sheets say how to install a program that isn't there. It opens a menu of the kinds of
+  agent that can be added, so that the person starts from the kind (#2348). Today the menu holds
+  one entry, **OpenClaw…**, which opens the guided setup of an OpenClaw agent (below), on this Mac
+  or another computer; another kind of agent is one more entry. The button says it opens a menu
+  (VoiceOver hears it, and the menu is named by it); ↓ opens it at the first entry and ↑ at the
+  last, the arrows go round in it and Home and End to its ends, as in the app's other menus (one
+  helper holds their keys, #2391), Return chooses and Esc closes it to the button. Tab, a click
+  outside it, or the window going to the back closes it. Where the app has no guided setup there is nothing to add, and no button.
 - **A row's sheet** is the agent's details over the pane, a card of one size inside the window
   whose rows scroll in it under its header and over its foot (#1887), modal as a sheet is: the pane under it
   can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and
