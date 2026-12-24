@@ -275,7 +275,10 @@ export const MENUS: readonly MenuSpec[] = [
     id: 'image',
     label: 'Image',
     // Only where an image is under the caret or in the selection; its commands say so themselves.
-    shownWhen: (context) => context.canRun('image.align.left'),
+    // A picture among words has the menu too, its alignments disabled with their reason (#2333):
+    // a step of its size runs on it.
+    shownWhen: (context) =>
+      context.canRun('image.align.left') || context.canRun('image.size.bigger'),
     rows: [
       [
         {
