@@ -1,3 +1,4 @@
+// @not-whole-tree: it reads only main.ts, beside it
 // The palette's own lines take their ids and names from menu-palette.ts's tables (#2358), where
 // menu-alignment.test.ts holds them to the menu bar and to the rule of names: main.ts's
 // `toolbarCommands` writes no line's id or name of its own, so that no line escapes that test.
