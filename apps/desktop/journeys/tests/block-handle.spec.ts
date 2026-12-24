@@ -31,10 +31,20 @@ test.describe('the handle beside every block @blocks', () => {
     const handle = page.locator('.rl-block-handle');
     const item = await j.pointOf('Kept dry');
     await page.mouse.move(item.x, item.y);
+    // The text's left edge in the handle's own editor, and the margin left of it.
+    const text = await page.evaluate(() => {
+      const scroller = document.querySelector('.rl-block-handle')!.closest('.cm-scroller')!;
+      const content = scroller.querySelector('.cm-content')!.getBoundingClientRect();
+      return { x: content.left, margin: content.left - scroller.getBoundingClientRect().left };
+    });
+    if (text.margin < 24 + 6 + 24) {
+      // No margin for it (large text in this window): no handle, as there are no change bars.
+      await expect(handle).toBeHidden();
+      return;
+    }
     await expect(handle).toBeVisible();
     await expect(handle).toHaveAttribute('aria-label', 'Select the item, or drag it');
     const box = (await handle.boundingBox())!;
-    const text = (await page.locator('.cm-content').boundingBox())!;
     expect(box.x + box.width, 'in the margin, left of the change bars').toBeLessThan(text.x - 24);
     expect(Math.abs(box.y + box.height / 2 - item.y), 'beside the line').toBeLessThan(12);
     // The pointer goes along the row to the handle, and it stays.
@@ -58,6 +68,12 @@ test.describe('the handle beside every block @blocks', () => {
       const j = await start({ doc: DOC, tracking, view: 'redlines' });
       const { page } = j;
       const handle = page.locator('.rl-block-handle');
+      const margin = await page.evaluate(() => {
+        const scroller = document.querySelector('.rl-block-handle')!.closest('.cm-scroller')!;
+        const content = scroller.querySelector('.cm-content')!;
+        return content.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
+      });
+      test.skip(margin < 24 + 6 + 24, 'no margin for the handle at this text size');
       const item = await j.pointOf('Cotton wicks');
       await page.mouse.move(item.x, item.y);
       await expect(handle).toBeVisible();

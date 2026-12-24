@@ -121,6 +121,9 @@ export function startTextDrag(view: EditorView, event: MouseEvent): boolean {
   if (state.selection.ranges.length > 1) return false;
   const { main } = state.selection;
   if (main.empty) return false;
+  // A press on a picture, a rule or another drawn thing is its own: a picture drags as its block.
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('[contenteditable="false"]')) return false;
   const pressedAt = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
   if (pressedAt < main.from || pressedAt > main.to) return false;
   // A press that is in the selection's line box but past its text is no press on it.

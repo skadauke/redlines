@@ -133,7 +133,13 @@ class Handle {
     dom.addEventListener('mousedown', this.onPress);
     view.scrollDOM.addEventListener('mousemove', this.onMove);
     view.scrollDOM.addEventListener('mouseleave', this.onLeave);
+    view.scrollDOM.addEventListener('mousedown', this.onTextPress);
   }
+
+  /** A press in the text (a selection, a drag of text) puts the handle away until the pointer moves. */
+  private readonly onTextPress = (event: MouseEvent) => {
+    if (event.target !== this.dom && !this.dom.contains(event.target as Node)) this.hide();
+  };
 
   private readonly onPress = (event: MouseEvent) => {
     const { view, target } = this;
@@ -188,24 +194,26 @@ class Handle {
   };
 
   private show(target: HandleTarget): void {
-    const { view, dom } = this;
+    const { dom } = this;
     const same = this.target && this.target.from === target.from && this.target.to === target.to;
     this.target = target;
     if (!same) {
       dom.setAttribute('aria-label', target.label);
       dom.title = hintOf(target);
     }
-    this.place();
-    dom.hidden = false;
-    void view;
+    // Shown only where there is room for it: `place` hides it where there is none.
+    if (this.place()) dom.hidden = false;
   }
 
   /** Beside the first line of the block, left of the change bars, which are left of the text. */
-  place(): void {
+  place(): boolean {
     const { view, dom, target } = this;
-    if (!target) return;
+    if (!target) return false;
     const coords = view.coordsAtPos(target.line, 1);
-    if (!coords) return this.hide();
+    if (!coords) {
+      this.hide();
+      return false;
+    }
     const box = view.scrollDOM.getBoundingClientRect();
     const textLeft = view.contentDOM.getBoundingClientRect().left;
     const lineHeight = view.lineBlockAt(target.line).height;
@@ -219,8 +227,15 @@ class Handle {
       BAR_LEFT -
       HANDLE_GAP -
       HANDLE_SIZE;
+    // A window with no margin for it (a narrow one, large text) has none, as it has no change bars:
+    // it would stand on the text. The selection still drags.
+    if (left < 0) {
+      this.hide();
+      return false;
+    }
     dom.style.top = `${Math.max(0, centred)}px`;
-    dom.style.left = `${Math.max(0, left)}px`;
+    dom.style.left = `${left}px`;
+    return true;
   }
 
   hide(): void {
@@ -240,6 +255,7 @@ class Handle {
     this.dom.removeEventListener('mousedown', this.onPress);
     this.view.scrollDOM.removeEventListener('mousemove', this.onMove);
     this.view.scrollDOM.removeEventListener('mouseleave', this.onLeave);
+    this.view.scrollDOM.removeEventListener('mousedown', this.onTextPress);
     this.dom.remove();
   }
 }
