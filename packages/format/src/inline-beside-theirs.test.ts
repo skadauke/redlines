@@ -167,18 +167,18 @@ describe('a format over the author’s own change, with theirs elsewhere in the 
     [
       'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--ins k2k2-->vo ‹ch<!--/k2k2-->arlie› delta echo.',
       { kind: 'inline', format: 'bold', on: true },
-      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--sub r8s9 <!-\\-ins k2k2-\\->vo ch<!-\\-/k2k2-\\->arlie-->vo **charlie**<!--/r8s9--> delta echo.',
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--sub m4n5 <!-\\-ins k2k2-\\->vo ch<!-\\-/k2k2-\\->arlie-->vo **charlie**<!--/m4n5--> delta echo.',
     ],
     [
       'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo ‹ch<!--ins k2k2-->arl<!--/k2k2-->ie› delta echo.',
       { kind: 'inline', format: 'code', on: true },
-      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo <!--sub r8s9 ch<!-\\-ins k2k2-\\->arl<!-\\-/k2k2-\\->ie-->`charlie`<!--/r8s9--> delta echo.',
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo <!--sub m4n5 ch<!-\\-ins k2k2-\\->arl<!-\\-/k2k2-\\->ie-->`charlie`<!--/m4n5--> delta echo.',
     ],
     [
       // Round 1 asked to make it without tracking: Ada's words alone are replaced.
       'x_ <!--ins b2b2-->q<!--/b2b2--> ‹and›_y.',
       { kind: 'inline', format: 'italic', on: true },
-      'x_ <!--ins b2b2-->q<!--/b2b2--> <!--sub p6q7 and-->*and*<!--/p6q7-->_y.',
+      'x_ <!--ins b2b2-->q<!--/b2b2--> <!--sub k3x9 and-->*and*<!--/k3x9-->_y.',
     ],
   ] as const) {
     it(`${op.kind === 'inline' ? op.format : op.kind}: ${marked}`, () => {

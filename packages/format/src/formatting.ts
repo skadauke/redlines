@@ -2854,7 +2854,7 @@ function keepingOthers(
   // The replacement of the least text that holds the change and the author's own marks it reaches
   // into, none of theirs, where it reads right in every order (the review of #2493, round 2).
   if (inlineFormat(op)) {
-    const narrow = ownReplaced(text, range, op, replay, ctx);
+    const narrow = ownReplaced(text, range, op, replay, ctx, done.markIds);
     if (narrow) return narrow;
   }
   throw theirsInTheWay(text, [range], op, ctx, done);
@@ -3078,6 +3078,7 @@ function ownReplaced(
   op: FormatOp,
   again: (again?: boolean) => EditContext,
   ctx: EditContext,
+  drawn: readonly string[],
 ): TrackedEdits | undefined {
   const view = newestView(text);
   const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
@@ -3115,8 +3116,9 @@ function ownReplaced(
   // in them, so that rejecting it gives back her pending marks with their entries; its new text the
   // stretch as Track Changes off formats it.
   const replay = again(true);
+  // The id of the write it takes the place of, drawn already: a new one only where it drew none.
   const taken = idsIn(text);
-  const id = newId(taken, replay.random);
+  const id = drawn.find((drew) => !taken.has(drew)) ?? newId(taken, replay.random);
   const ledger = workingLedger(read.ledger);
   addPerson(ledger, replay.author);
   const entry: MarkEntry = { by: replay.author.handle, at: replay.time };
