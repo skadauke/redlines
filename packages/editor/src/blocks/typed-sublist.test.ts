@@ -358,6 +358,21 @@ describe('a list type changes its own level only (#2339)', () => {
         },
       },
       {
+        // Past six items, beside another person's mark: the level's write would be a replacement
+        // of its runs, which would take theirs in, and item by item the format checks no more than
+        // six; so only the caret's item changes, and the person is told why (#2378's second review).
+        name: "a level of eight items, Bo's insertion in one",
+        doc: '- l‸a⏎- lb⏎- lc⏎- ld⏎- le <ins>bo</ins>⏎- lf⏎- lg⏎- lh',
+        others: 'bo',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. l‸a⏎1. lb⏎1. lc⏎1. ld⏎1. le <ins>bo</ins>⏎1. lf⏎1. lg⏎1. lh' },
+        on: {
+          caret: '1. <fmt was=ul>⏎   l‸a</fmt>⏎- lb⏎- lc⏎- ld⏎- le <ins>bo</ins>⏎- lf⏎- lg⏎- lh',
+          refusal:
+            "Some items of this list keep their type beside another person's pending change: accept or reject it, then change them.",
+        },
+      },
+      {
         // No mark of anyone else's (#2378's second review): the caret's item changes alone, as at
         // the Epic (#2370), and nothing is said of another person's change.
         name: 'a bulleted sublist of a numbered item, no one else’s mark',
