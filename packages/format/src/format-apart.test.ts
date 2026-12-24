@@ -11,6 +11,7 @@ import { holdsMisreadItem, itemLines, marksApart } from './format-apart.ts';
 import type { FormatOp, InlineFormat } from './format-ops.ts';
 import { formatReader } from './format-reader.ts';
 import { fineFormat as trackedFormat, tryingEveryMark, untrackedFormat } from './formatting.ts';
+import { BREAK_PENDING } from './format-blocks.ts';
 import { markerRanges } from './markers.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
@@ -1654,12 +1655,15 @@ describe(
         if (everyOff.result) {
           expect(apartOff.error?.message, `off: ${label}`).toBeUndefined();
           expect(apartOff.result, `off: ${label}`).toEqual(everyOff.result);
-        } else if (!tooMany(everyOff.error)) {
+        } else if (!tooMany(everyOff.error) && everyOff.error?.message !== BREAK_PENDING) {
           expect(
             apartOff.result,
             `off: ${label}\n${everyOff.error?.message ?? ''}`,
           ).toBeUndefined();
         } else if (apartOff.result && apartOff.result.length > 0) {
+          // Past what every mark can be tried for, or written as the plain edit where a pending line
+          // break was in the way of the write that tries them (#2536): every decision, and the
+          // blocks as the command makes them.
           const after = applyChanges(text, apartOff.result);
           expectEveryDecision(`off: ${label}`, text, after, [], { inPlace: true, limit: 7 });
           expectBlocksAs(`off: ${label}`, after, text, op, Infinity);
