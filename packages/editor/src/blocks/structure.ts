@@ -331,11 +331,17 @@ function containersOf(state: EditorState, node: SyntaxNode, line: Line): Contain
     const mark = container.getChild('ListMark');
     const list = container.parent;
     const task = container.getChild('Task')?.getChild('TaskMarker');
+    // Whether its list is loose, read when asked for: it walks the whole list, which the caret's
+    // place on every selection doesn't need (#2309's review).
+    let isLoose: boolean | undefined;
     const entry: Container = {
       kind: 'item',
       prefix: { from: pos, to: pos },
       depth: items,
-      loose: list ? loose(state, list, listItems(state, list)) : false,
+      get loose() {
+        isLoose ??= list ? loose(state, list, listItems(state, list)) : false;
+        return isLoose;
+      },
     };
     if (list?.name === 'OrderedList') entry.ordered = true;
     if (task) entry.task = /\[[xX]\]/.test(state.sliceDoc(task.from, task.to)) ? 'done' : 'open';
