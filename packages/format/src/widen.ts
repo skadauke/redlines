@@ -676,9 +676,9 @@ function nearOrdersReadOtherwise(text: string, done: Widened): boolean {
   const after = done.text.slice(cut);
   from -= cut;
   to -= cut;
-  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
-  const next = after.indexOf('\n\n', to);
-  const last = next < 0 ? to : next + 2;
+  // Blank lines in LF and CRLF alike (`blankBefore`, `blankAfter`, #2553).
+  const first = blankBefore(after, Math.max(0, from - 1))?.from ?? 0;
+  const last = blankAfter(after, to)?.to ?? to;
   return ordersReadOtherwiseNear(after, first, last) || ordersDifferNear(after, first, last);
 }
 
@@ -2327,10 +2327,9 @@ function unstarredSlice(text: string, from: number, to: number): string {
 export function atDelimiter(text: string, edits: readonly TextChange[]): boolean {
   const DELIMITER = /[*_~]/;
   return edits.some((edit) => {
-    let from = text.lastIndexOf('\n\n', Math.max(0, edit.from - 1));
-    from = from < 0 ? 0 : from;
-    let to = text.indexOf('\n\n', edit.to);
-    to = to < 0 ? text.length : to;
+    // The paragraph, between blank lines in LF and CRLF alike (#2553).
+    const from = blankBefore(text, Math.max(0, edit.from - 1))?.from ?? 0;
+    const to = blankAfter(text, edit.to)?.from ?? text.length;
     const paragraph = text.slice(from, to);
     // A marker in the paragraph, or just over its edge (a split's break, a deletion of one).
     const near = text.slice(Math.max(0, edit.from - 100), edit.to + 100);

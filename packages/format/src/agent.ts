@@ -3,6 +3,7 @@
 // name. `old_str` must match the newest view exactly once. The replacement is compared with it
 // word by word, and only the words that changed become marks.
 
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { withDialect } from './dialect.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
@@ -358,9 +359,10 @@ function keepsDecidable(text: string, edits: TrackedEdits): boolean {
   if (mine.length === 0) return true;
   const start = Math.min(...mine.map((change) => change.from));
   const end = Math.max(...mine.map((change) => change.to));
-  const from = Math.max(0, text.lastIndexOf('\n\n', start - 1) + 1);
-  const next = text.indexOf('\n\n', end);
-  const to = next === -1 ? text.length : next;
+  // From the blank line's own line break, LF and CRLF alike (#2553).
+  const blank = blankBefore(text, start - 1);
+  const from = blank ? blank.to - (text[blank.to - 2] === '\r' ? 2 : 1) : 0;
+  const to = blankAfter(text, end)?.from ?? text.length;
   const marks = parse(text).marks.filter(
     (mark) =>
       (mark.kind === 'ins' || mark.kind === 'sub' || mark.kind === 'del') &&

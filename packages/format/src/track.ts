@@ -137,6 +137,7 @@ import {
 import { applyChanges } from './changes.ts';
 import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { scan } from './scan.ts';
 import type { Verbatim } from './scan.ts';
 import {
@@ -7799,9 +7800,8 @@ function sameDeletionReads(
   // lines reads its list from there (an ordered item after a marker's line starts a list of its own).
   const from = Math.min(...changes.map((change) => change.from));
   const to = Math.max(...changes.map((change) => change.from + change.insert.length));
-  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
-  const next = after.indexOf('\n\n', to);
-  const last = next < 0 ? to : next + 2;
+  const first = blankBefore(after, Math.max(0, from - 1))?.from ?? 0;
+  const last = blankAfter(after, to)?.to ?? to;
   return !ordersReadOtherwiseNear(after, first, last) && !ordersDifferNear(after, first, last);
 }
 
@@ -7831,9 +7831,8 @@ function blockFormReadsOtherwise(
   const after = applyChanges(text, changes);
   const from = Math.min(...changes.map((change) => change.from));
   const to = Math.max(...changes.map((change) => change.from + change.insert.length));
-  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
-  const next = after.indexOf('\n\n', to);
-  const last = next < 0 ? to : next + 2;
+  const first = blankBefore(after, Math.max(0, from - 1))?.from ?? 0;
+  const last = blankAfter(after, to)?.to ?? to;
   return bodyReadsOtherMicromark(text, changes) || ordersDifferNear(after, first, last);
 }
 
@@ -7856,9 +7855,8 @@ function ordersDifferAround(text: string, changes: readonly TextChange[]): boole
   const after = applyChanges(text, changes);
   const from = Math.min(...body.map((change) => change.from));
   const to = Math.max(...body.map((change) => change.from + change.insert.length));
-  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
-  const next = after.indexOf('\n\n', to);
-  return ordersDifferNear(after, first, next < 0 ? to : next + 2);
+  const first = blankBefore(after, Math.max(0, from - 1))?.from ?? 0;
+  return ordersDifferNear(after, first, blankAfter(after, to)?.to ?? to);
 }
 
 /**
@@ -7972,9 +7970,9 @@ function delimiterOrdersDiffer(
   // micromark reads otherwise than the view is replaced as the unit, whose new text has the view's
   // spelling (#1136).
   const italic = edits.some((edit) => {
-    const from = Math.max(0, text.lastIndexOf('\n\n', Math.max(0, edit.from - 1)));
-    const to = text.indexOf('\n\n', edit.to);
-    return /<!--fmt [a-z0-9]{4} \+italic/.test(text.slice(from, to < 0 ? text.length : to));
+    const from = blankBefore(text, Math.max(0, edit.from - 1))?.from ?? 0;
+    const to = blankAfter(text, edit.to)?.from ?? text.length;
+    return /<!--fmt [a-z0-9]{4} \+italic/.test(text.slice(from, to));
   });
   // The changes of the body: the ledger's is no paragraph, and reading to the body's end would take
   // in every mark below it (#2204: a `*` typed beside Bo's italic in a long loose list read
@@ -8042,9 +8040,9 @@ function changesReadOtherwiseInOrders(
  * deletions, substitutions, splits), all of one person's. The markers are counted from the text
  * first, the cheap test. */
 function ownChangesNear(file: string, first: number, last: number): boolean {
-  let from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, first - 1)));
-  const next = file.indexOf('\n\n', last);
-  const to = next < 0 ? file.length : next;
+  // Blank lines in LF and CRLF alike (#2553).
+  let from = blankBefore(file, Math.max(0, first - 1))?.from ?? 0;
+  const to = blankAfter(file, last)?.from ?? file.length;
   if ((file.slice(from, to).match(/<!--(?:ins|del|sub|split) [a-z0-9]{4}/g)?.length ?? 0) < 2) {
     return false;
   }
@@ -8056,7 +8054,7 @@ function ownChangesNear(file: string, first: number, last: number): boolean {
       ...['ins', 'del', 'sub'].map((k) => file.lastIndexOf(`<!--${k} ${id}`, from)),
     );
     if (opener < 0) continue;
-    from = Math.min(from, Math.max(0, file.lastIndexOf('\n\n', Math.max(0, opener - 1))));
+    from = Math.min(from, blankBefore(file, Math.max(0, opener - 1))?.from ?? 0);
   }
   // The stretch with the ledger after it, so that the cost does not grow with the file.
   const ledger = file.lastIndexOf('<!-- redlines');

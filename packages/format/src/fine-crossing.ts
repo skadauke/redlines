@@ -11,6 +11,7 @@
 // Only where the replacement is small and folds nothing: the item is its list's first, outside a
 // quote, and the stretch from the block above to the end of the list holds no marker and at most
 // `MOST_STRETCH` characters. Anywhere else the fine write stays, as it reads right in every order.
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import type { TextChange } from './types.ts';
 import { lineStart } from './blocks.ts';
 
@@ -71,17 +72,18 @@ export function stretchAround(text: string, line: number): string | null {
     (/^[ \t]*>/.test(above) && end === line - 1)
   )
     return null;
-  const blank = text.lastIndexOf('\n\n', aboveStart - 1);
-  const from = blank < 0 ? 0 : blank;
+  // Blank lines in LF and CRLF alike (#2553).
+  const from = blankBefore(text, aboveStart - 1)?.from ?? 0;
   let to = line;
   for (;;) {
-    const gap = text.indexOf('\n\n', to);
-    if (gap < 0) {
+    const blank = blankAfter(text, to);
+    if (!blank) {
       to = text.length;
       break;
     }
-    let next = gap + 2;
-    while (text[next] === '\n') next++;
+    const gap = blank.from;
+    let next = blank.to;
+    while (text[next] === '\n' || text[next] === '\r') next++;
     if (!LIST_GOES_ON.test(text.slice(next, next + 12)) || next - from > MOST_STRETCH) {
       to = gap;
       break;
