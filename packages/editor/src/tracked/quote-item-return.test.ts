@@ -28,3 +28,29 @@ describe('a word typed after a space and Return in an item in a quote (#2534)', 
         expect(lines, run.file).toContain(`> ${next}Click words here`);
       });
 });
+
+// Where the caret is in an item's markers or a task's box, the letter goes to the start of the
+// item's text, as #2429 has it; past them and their one space, where the caret is (#2540's read).
+describe('a letter typed in or after an item’s markers in a quote', () => {
+  const ROWS: [string, string][] = [
+    ['> - ‸[ ] task', '> - [ ] xtask'],
+    ['> - [‸ ] task', '> - [ ] xtask'],
+    ['> - [ ] ‸ words', '> - [ ] x words'],
+    ['> - ‸- two', '> - - xtwo'],
+    ['> - - ‸ two', '> - - x two'],
+    ['>   - ‸ two', '>   - x two'],
+    ['> 1) ‸ two', '> 1) x two'],
+    ['> 1‸) two', '> 1) xtwo'],
+    ['> -\t‸ two', '> -\tx two'],
+    ['> ‸- two', '> - xtwo'],
+  ];
+  for (const [doc, want] of ROWS)
+    for (const tc of [false, true])
+      it(`\`${doc}\`, Track Changes ${tc ? 'on' : 'off'}`, () => {
+        const run = runScript(
+          { name: doc, doc: `> - one\n${doc}\n`, keys: [{ type: 'x' }], tc, expect: {} },
+          { light: true },
+        );
+        expect(newestView(run.file).text.split('\n'), run.file).toContain(want);
+      });
+});
