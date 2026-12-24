@@ -82,6 +82,7 @@ import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
+import { codeIndented, leadColumns } from './indented-code.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
@@ -94,6 +95,7 @@ import {
   eolOf,
   escapedMarkerAt,
   escapedMarkers,
+  hiddenError,
   inEol,
   markerRanges,
   nameOf,
@@ -170,6 +172,7 @@ import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
 import { readHtmlPlain } from './micromark-read.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -1181,7 +1184,8 @@ function indentedCode(line: string, prefix: string): boolean {
   const rest = line.startsWith(prefix)
     ? line.slice(prefix.length)
     : line.slice(/^(?:[ \t]*>[ \t]?)*/.exec(line)?.[0].length ?? 0);
-  return /^(?: {4}| {0,3}\t)/.test(rest);
+  const at = line.length - rest.length;
+  return codeIndented(line.slice(0, at), rest);
 }
 
 /** The first line with text after the line of `typed` that ends at `end`: a line of the typed
@@ -1245,6 +1249,7 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
   const { tokens } = read;
   if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
   if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
+  if (where) breaksAsFileReads(tokens);
   return tokens;
 }
 
@@ -1273,6 +1278,9 @@ function itemTypedAlone(where: TypedAt | undefined): boolean {
     )
   );
 }
+
+/** A line's text after one to three spaces, with no tab: a paragraph's, never code nor a marker's. */
+const LEADING_SPACES = /^ {1,3}(?![ \t>]|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))\S/;
 
 /** A list or quote marker that starts a line after less than four columns, with no tab before it. */
 const TYPED_MARKER = /^ {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/;
@@ -1344,6 +1352,11 @@ function readTokens(
     ) {
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
+    } else if (at === 0 && lineStarts && LEADING_SPACES.test(typed.slice(0, start))) {
+      // A first line indented by one to three spaces is a paragraph's, and the file reads its line
+      // with them (`linePrefixAt`): so does its break, which takes them on the next line (#2415).
+      const line = linePrefix + typed.slice(0, start);
+      prefix = linePrefixAt(line, line.length);
     }
     const length = breakLength(prefix, typed.slice(start), true, itemIndent);
     // Whether the line after the break opens a div once the break takes the item's indentation (a
@@ -1404,13 +1417,46 @@ function wholeDivInItem(tokens: Token[], linePrefix: string, where: TypedAt): bo
   return true;
 }
 
+/**
+ * A break after a typed line led by white space that is no code (a later line of a paragraph,
+ * lazily in a quote): the file reads the break with that line's whole prefix, its white space too
+ * (`breakEnd`), and so takes as much of the next line's indentation. The tokens give the break
+ * that much, so that the writer and the reader agree on its length (a third line of four spaces
+ * in a quote with no space after `>`, the review of #2444).
+ */
+function breaksAsFileReads(tokens: Token[]): void {
+  for (let i = 2; i + 1 < tokens.length; i++) {
+    const brk = tokens[i];
+    const line = tokens[i - 1];
+    const next = tokens[i + 1];
+    const before = tokens[i - 2];
+    if (!brk || !('brk' in brk) || !line || !('text' in line) || line.fence) continue;
+    if (!next || !('text' in next) || next.fence || !before || !('brk' in before)) continue;
+    const taken = before.brk.slice(before.brk.lastIndexOf('\n') + 1);
+    // (The pass over the break before may have moved this line's lead into that break.)
+    if (!/^[ \t]/.test(line.text) && !/[ \t]$/.test(taken)) continue;
+    const whole = taken + line.text;
+    const prefix = linePrefixAt(whole, whole.length);
+    const length = breakLength(prefix, brk.brk + next.text, true);
+    if (length <= brk.brk.length) continue;
+    const more = next.text.slice(0, length - brk.brk.length);
+    if (!/^[ \t]+$/.test(more)) continue;
+    tokens[i] = { brk: brk.brk + more, prefix };
+    tokens[i + 1] = { ...next, text: next.text.slice(more.length) };
+  }
+}
+
 /** Whether a line break holds a blank line. */
 const BLANK_IN_BREAK = /\n[ \t>]*\r?\n/;
 
-/** Whether a token is a line of indented code: text indented four spaces past where the text of
- * its container starts, after the prefix the break before it takes. */
-const isCodeLine = (token: Token | undefined): boolean =>
-  token !== undefined && 'text' in token && token.fence !== true && /^ {4}/.test(token.text);
+/** Whether a token is a line of indented code: text indented four columns past where the text of
+ * its container starts, after `container`, the prefix the break before it takes (a tab to the next
+ * stop of four from the line's start, as the reader counts it, #2444). */
+const isCodeLine = (token: Token | undefined, container: string): boolean =>
+  token !== undefined &&
+  'text' in token &&
+  token.fence !== true &&
+  codeIndented(container, token.text);
 
 /**
  * When the typed text ends with an indented code block, as CommonMark reads it there, or a blank
@@ -1424,8 +1470,36 @@ const isCodeLine = (token: Token | undefined): boolean =>
  * other code is refused (`inside-code`).
  */
 function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, eol: string): void {
+  /** The prefix the line of token `i` has: what the break before it takes, else the line's. */
+  const containerOf = (i: number): string => {
+    const brk = tokens[i - 1];
+    return brk && 'brk' in brk ? brk.brk.slice(brk.brk.lastIndexOf('\n') + 1) : linePrefix;
+  };
+  // An item's text goes on at its indentation: a line the break takes less of, indented as far as
+  // the text of the item the typed text starts in, is the item's, whatever its prefix says, and is
+  // no code of the prefix's (a tab after a blank line in an item, the review of #2444).
+  const goesOn = continuationPrefix(linePrefix);
+  const inItem = (i: number): boolean => {
+    const taken = containerOf(i);
+    const token = tokens[i];
+    if (!token || !('text' in token) || taken.length >= goesOn.length) return false;
+    if (!goesOn.startsWith(taken) || !/^ *$/.test(goesOn.slice(taken.length))) return false;
+    return leadColumns(taken + token.text) >= goesOn.length;
+  };
+  // In a list item or a quote, a line with a tab within its first tab stop is left to the narrower
+  // write, as before #2415: the code block written whole there, with its closer on the line after
+  // it, reads otherwise in a quoted item (the review of #2444; spaces are written whole as before).
+  const tabInContainer = (i: number): boolean => {
+    const token = tokens[i];
+    // (A tab within the first tab stop only: four spaces in front of it are code by themselves,
+    // written whole as four spaces are, #2444's review, round 2.)
+    if (!token || !('text' in token) || !/^ {0,3}\t/.test(token.text)) return false;
+    return containerOf(i) !== '' || goesOn !== '';
+  };
+  const codeAt = (i: number): boolean =>
+    !inItem(i) && !tabInContainer(i) && isCodeLine(tokens[i], containerOf(i));
   for (let last = tokens.length - 1; last >= 0; last--) {
-    if (!isCodeLine(tokens[last])) continue;
+    if (!codeAt(last)) continue;
     // The first line of the block, and the container of its lines: what the break before its last
     // line takes of the line, or the prefix of the line the typed text starts on.
     let first = last;
@@ -1442,7 +1516,7 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
       container ??= brk.brk.slice(brk.brk.lastIndexOf('\n') + 1);
       // A blank line goes on with the code when a line of it comes before; a line of text that the
       // code would go on reads it as no code.
-      const code = isCodeLine(tokens[i - 1]);
+      const code = codeAt(i - 1);
       if (BLANK_IN_BREAK.test(brk.brk) && !code) break;
       if (!code) return;
       first = i - 1;
@@ -1822,6 +1896,19 @@ function coverBreaks(
         // Inside the prefix: the line break stays, and so do the rest of the prefix on either side.
         lead = visibleText(plan.text, plan.markers, found.start, from);
         kept = visibleText(plan.text, plan.markers, to, found.end);
+        from = found.start;
+        to = found.end;
+        continue;
+      }
+      // Inside the prefix after the author's own split, an item's marker that Enter typed: it is
+      // her own new text, so the split is cancelled with its break, and the break is typed again
+      // with what replaces the marker, its line breaks as new splits (#2367). Moved past the
+      // prefix, the change would leave the marker it replaces in place.
+      // Not white space alone, which turns the item into code or a blank line, refused as before.
+      if (insidePrefix && to <= found.end && from > found.start && from < to && /\S/.test(typed)) {
+        lead = visibleText(plan.text, plan.markers, found.start, from);
+        tail = visibleText(plan.text, plan.markers, to, found.end);
+        retype = true;
         from = found.start;
         to = found.end;
         continue;
@@ -7377,6 +7464,15 @@ function editsWideningIn(
   if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
+    // A line break whose text after it ends a list (#2291): an indented paragraph under it is code
+    // in the newest view, and another person's mark in it would be read there as text. The unit's
+    // replacement reads otherwise too, and no write keeps their mark live: the edit would hide their
+    // change in code, and the editor asks whether to accept it first (#1601).
+    if (edits.some((edit) => /[\r\n]/.test(edit.insert))) {
+      const hidden = hiddenInIndentedRest(text, edits, whole.changes, ctx.author.handle);
+      // (with the ids of their marks there, which the question can accept, #2484)
+      if (hidden) throw hiddenError(false, false, hidden);
+    }
     // Items below a list never fold another person's change into a replacement (#2319): where the
     // replacement around them would, the edit is refused, as at the Epic.
     if (
@@ -7456,6 +7552,122 @@ function endDeletionReadsOtherwise(
     0,
   );
   return ordersReadOtherwiseNear(after, from, to + shift) ? { from, to } : undefined;
+}
+
+/**
+ * The ids of other people's marks in the indented lines under the edits' line, down to the first
+ * line of text at the first column (#2291), where `changes`, the unit's replacement, read otherwise
+ * than their newest view: the rest of the container the edits are in. A line break whose text after
+ * it ends the list makes those lines code in the newest view, where their markers would be text. A
+ * mark further down, past the list, is not theirs to ask about. Undefined where there is none, or
+ * the replacement reads as its newest view there.
+ *
+ * Read on that stretch alone, from the start of the block at the first column that holds the edits
+ * to the end of the indented rest, with the ledger, so that the key costs the size of its list and
+ * not of the file; and the answer is kept for the writer's retries of the same edits (#2484).
+ */
+function hiddenInIndentedRest(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  author: string,
+): readonly string[] | undefined {
+  const key = `${author} ${JSON.stringify(edits)} ${JSON.stringify(changes)}`;
+  if (hiddenKept?.text === text && hiddenKept.key === key) return hiddenKept.answer;
+  const answer = hiddenRead(text, edits, changes, author);
+  hiddenKept = { text, key, answer };
+  return answer;
+}
+
+/** The last answer of `hiddenInIndentedRest`, for the retries of one edit. */
+let hiddenKept: { text: string; key: string; answer: readonly string[] | undefined } | undefined;
+
+function hiddenRead(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  author: string,
+): readonly string[] | undefined {
+  let least = Infinity;
+  let most = 0;
+  for (const edit of edits) {
+    least = Math.min(least, edit.from);
+    most = Math.max(most, edit.to);
+  }
+  const from = lineStart(text, least);
+  let to = lineEnd(text, most);
+  while (to < text.length) {
+    // (the next line starts after the break, which is two characters in a CRLF file)
+    const start = text.indexOf('\n', to) + 1;
+    if (start === 0) break;
+    const next = lineEnd(text, start);
+    if (/\S/.test(text.slice(start, next)) && !/^[ \t]/.test(text.slice(start, next))) break;
+    to = next;
+  }
+  const parsed = parse(text);
+  const ids = parsed.marks
+    .filter(
+      (mark) =>
+        mark.entry.by !== author &&
+        mark.segments.some((segment) => segment.open.from >= from && segment.open.from < to),
+    )
+    .map((mark) => mark.id);
+  if (ids.length === 0) return undefined;
+  // The stretch: from the block at the first column that holds the edits (a list's first item, or
+  // the replacement's start where that is earlier) to the end of the rest, then the ledger.
+  const ledger = text.lastIndexOf('<!-- redlines');
+  const body = ledger === -1 ? text.length : ledger;
+  let start = from;
+  for (const change of changes) if (change.from < body) start = Math.min(start, change.from);
+  start = lineStart(text, start);
+  while (start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    // (a line of text at the first column after a blank line starts the block)
+    const here = text.slice(start, lineEnd(text, start));
+    if (/^\S/.test(here) && !/\S/.test(line)) break;
+    start = above;
+  }
+  const end = changes.reduce((most, c) => (c.from < body ? Math.max(most, c.to) : most), to);
+  // (anything else of the file: read whole, as before)
+  // (their mark held in the replacement's old text, which reads as its newest view, is no less
+  // hidden: the text it stands for is code once the replacement is accepted, review of #2484)
+  // (held: only their marks in the lines under the edits' own, which become code; a mark of theirs
+  // on the edit's line, held by a replacement that reads alike in every order, is #2325's form)
+  const below = lineEnd(text, most);
+  const under = new Set(
+    parsed.marks
+      .filter(
+        (mark) =>
+          ids.includes(mark.id) &&
+          mark.segments.some((segment) => segment.open.from > below && segment.open.from < to),
+      )
+      .map((mark) => mark.id),
+  );
+  // (and held only where the newest text has code it hadn't: a held mark in a list's replacement
+  // that stays a list is #2325's form, loose-item-opener's nested rows)
+  const coded = (file: string) => indentedCodeBlocks(newestView(file).text).length;
+  const holds = (file: string, written: readonly TextChange[]) => {
+    const after = applyChanges(file, written);
+    if (
+      payloadMarksOf(parse(after)).some(({ mark }) => under.has(mark.id)) &&
+      coded(after) > coded(file)
+    ) {
+      return true;
+    }
+    return readsOtherMicromark(file, written, true);
+  };
+  if (end > body) return holds(text, changes) ? ids : undefined;
+  const eol = eolOf(text);
+  const gap = ledger === -1 ? '' : `${eol}${eol}`;
+  const part = `${text.slice(start, end)}${gap}${ledger === -1 ? '' : text.slice(ledger)}`;
+  const shift = (at: number) => (at < body ? at - start : at - ledger + (end - start) + gap.length);
+  const moved = changes.map((change) => ({
+    from: shift(change.from),
+    to: change.from < body ? change.to - start : shift(change.to),
+    insert: change.insert,
+  }));
+  return holds(part, moved) ? ids : undefined;
 }
 
 function othersInLines(text: string, edits: readonly TextChange[], author: string): boolean {
