@@ -2816,9 +2816,9 @@ function quoteTracked(
       // The same lines, but for a blank line the mark writes (under a thematic break, rule 2).
       const lines = (of: string) => of.replace(/\n{2,}/g, '\n');
       const written = applyChanges(text, kinds.changes);
-      // Never where it takes another person's mark into a payload (a quote taken off writes its
-      // blocks apart from their marks below, #2423).
-      const folds = !on && foldsOthers(parsed, written, ctx);
+      // Never where it takes another person's mark into a payload: a quote taken off writes its
+      // blocks apart from their marks below (#2423), and a quote put on does too, or asks (#2289).
+      const folds = foldsOthers(parsed, written, ctx);
       // Nor where its unit reaches past the quote's lines, into the block before it (a `>` with no
       // space after it, whose light mark can't give the space back, #2423).
       const from = view.map.toSource(level.lines.from, -1);
@@ -2870,6 +2870,8 @@ function quoteTracked(
         done.changes,
       );
     }
+    const foldsTheirs =
+      !keepsMarks && foldsOthers(parsed, applyChanges(text, done.changes), ctx);
     // Where its old text holds another person's pending change, the write of the unit alone that
     // leaves theirs out is written, if one reads right (#2411); else this one stands, and the card
     // of the change says what it holds (#2325). The unit told of is the one written.
@@ -2884,9 +2886,19 @@ function quoteTracked(
       return kept;
     }
     forgetWidenings(heardFirst);
+    // A quote put on blocks whose unit would hold another person's pending change, where no unit
+    // leaves theirs out: written apart from their marks, as a deeper level is (#2289), where each of
+    // theirs can still be decided.
+    if (foldsTheirs) {
+      const around = aroundMarks(text, view, edits, recorded.replay);
+      if (around && othersDecidable(text, around.changes, ctx)) {
+        forgetWidenings(heardBefore);
+        return around;
+      }
+    }
     if (unsound(done.changes)) throw new Untrackable('no-unit', '');
     // Asked about, where another person's mark would go into the old text: the editor names whose.
-    if (keepsMarks && othersHeld(parsed, done.held, ctx)) {
+    if ((keepsMarks && othersHeld(parsed, done.held, ctx)) || foldsTheirs) {
       forgetWidenings(heardBefore);
       throw new Untrackable('no-unit', '');
     }
@@ -3045,6 +3057,25 @@ function aroundMarksAt(
     return null;
   }
   return { changes: done.changes, markIds: ids, extendedIds: [] };
+}
+
+/** Whether every other person's mark in the file after `changes` can still be accepted and
+ * rejected (#2289): a write apart from their marks that leaves one of them undecidable isn't kept. */
+function othersDecidable(text: string, changes: readonly TextChange[], ctx: EditContext): boolean {
+  const after = applyChanges(text, changes);
+  const theirs = parse(after).marks.filter(
+    (mark) => mark.kind !== 'split' && mark.entry.by !== ctx.author.handle,
+  );
+  try {
+    for (const mark of theirs) {
+      applyChanges(after, acceptMarks(after, [mark.id]));
+      applyChanges(after, rejectMarks(after, [mark.id]));
+    }
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
+  return true;
 }
 
 /**
