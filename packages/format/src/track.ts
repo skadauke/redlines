@@ -185,7 +185,7 @@ import { indentedCodeBlocks } from './indented-code.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
-import { TAKES_IN } from './takes-in.ts';
+import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
 import { scopeOf } from './widen-scope.ts';
 import { atWrappedLine, wrappedLineStart } from './wrapped-line.ts';
 import type {
@@ -644,7 +644,15 @@ function beforeTheirsAtItemStart(plan: Plan, position: number, trail: string): n
   const first = plan.markers.find((m) => m.from === start && segmentOf(m) !== undefined);
   if (!first) return undefined;
   const line = plan.text.slice(lineStart(plan.text, start), start);
-  return ITEM_PREFIX_ALONE.test(line) ? start : undefined;
+  if (!ITEM_PREFIX_ALONE.test(line)) return undefined;
+  // Only where text follows, which goes down with their change: on the next line after a carrier,
+  // or on this line after the caret. Where their change is all of the item's text (a deletion
+  // with nothing after it but white space or markers), the split goes after it, and their change
+  // stays in its item (#2539).
+  if (segmentOf(first)?.carrier) return start;
+  const end = plan.text.indexOf('\n', position);
+  const rest = plan.text.slice(position, end < 0 ? plan.text.length : end);
+  return /\S/.test(rest.replace(/<!--[^]*?-->/g, '')) ? start : undefined;
 }
 
 /** The place for breaks that are typed with no text: after the markers that stand there, so that
@@ -1111,7 +1119,9 @@ export function pendingInTheWay(error: EditError): boolean {
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
-    error.message === GRID_THEIRS
+    error.message === GRID_THEIRS ||
+    error.message === THEIRS_FIRST ||
+    error.message.startsWith(TAKES_THEIRS)
   );
 }
 
@@ -1807,6 +1817,27 @@ function innerBreaks(tokens: Token[]): boolean {
   return changed;
 }
 
+/**
+ * The hard breaks of typed text (a backslash, or two spaces or more, before the line break), from
+ * the change's start up to its first line break that is no hard break, where the change ends in
+ * text: written as text of the change, not as splits (#2478). Text typed between them is passed
+ * over, so a hard break after typed text is made text too. A hard break leaves the line in its paragraph, so the
+ * change holds it as it holds the line's text. True when a break was changed.
+ */
+function hardBreaksAsText(tokens: Token[]): boolean {
+  const last = tokens.at(-1);
+  if (!last || !('text' in last) || last.text === '') return false;
+  let changed = false;
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (!('brk' in token)) continue;
+    if (!/^(?:\\| {2,})\r?\n[ \t>]*$/.test(token.brk)) return changed;
+    tokens[i] = { text: token.brk };
+    changed = true;
+  }
+  return changed;
+}
+
 /** A line of a table: pipes, after the prefix of its container. */
 const TABLE_LINE = /^[ \t]*(?:>[ \t]*)*\|/;
 
@@ -2143,6 +2174,10 @@ let ownNextForm = { allowed: true, used: false };
  * a break that reads otherwise in some order of decisions (#1964, format §3.4).
  */
 let breaksAsText = false;
+/** Whether a write with `breaksAsText` made the breaks between typed lines text (`innerBreaks`),
+ * which the whole file is read again for; hard breaks alone in one paragraph (`hardBreaksAsText`)
+ * are read in their paragraph. */
+let breaksAsTextLines = false;
 
 /** The refusals of `checkBreaks` where both splits of the pair are new, made by the edit itself. */
 const ownBreaksDepend = new WeakSet<EditError>();
@@ -5276,8 +5311,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
     const inside = (p: number) => breaks.some((b) => b.start < p && p < b.end);
     let head = 0;
     while (head < old.length && head < typed.length && same(old[head], typed[head])) head++;
-    // Only a break that is typed again, not any white space.
-    if (!old.slice(0, head).includes('\n')) head = 0;
+    // Only a break that is typed again, not any white space; and not where what is typed after it
+    // starts with a line of only a hard break's backslash, which no change can start (#2478).
+    if (!old.slice(0, head).includes('\n') || /^\\\r?\n/.test(typed.slice(head))) head = 0;
     let start = from;
     for (let i = 0; i < head; i++) start = stepRight(text, markers, start);
     if (inside(start)) {
@@ -5566,7 +5602,14 @@ function planEdit(plan: Plan, edit: TextChange): void {
     if (tableRowBreaks(tokens)) plain = true;
     // Where the splits of the breaks would read otherwise in some order, each depending on the
     // other's decision, the breaks between the typed lines are text of the change (#1964).
-    if (breaksAsText && innerBreaks(tokens)) plain = true;
+    if (breaksAsText && innerBreaks(tokens)) {
+      plain = true;
+      breaksAsTextLines = true;
+    }
+    // Hard breaks typed next to a hard break, with text after them in the same paragraph: the
+    // breaks are text of the change, so that no split's marker starts the line of only a backslash
+    // (format §3.12, #2478).
+    if (breaksAsText && hardBreaksAsText(tokens)) plain = true;
     // The line break in front of a prefix is typed again as text, not as a break: it is not new. A
     // split that the range took in is cancelled with its break, and the break is not typed again.
     if (lead !== '' && from === covers.from && to === covers.to) tokens.unshift({ text: lead });
@@ -6571,6 +6614,8 @@ export function trackedEdits(
     }
   };
   return withDialect(ctx.dialect, () => {
+    const narrow = breakAfterHardBreak(text, edits, ctx);
+    if (narrow) return narrow;
     let written: TrackedEdits;
     try {
       written = frontChecked(
@@ -6584,17 +6629,322 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
+    const lead = leadWrittenAsNothing(text, edits, ctx, written);
+    const kept = () => keptOut(text, edits, ctx, written, writeOf, () => recorded.replay());
+    let outside: TrackedEdits | undefined;
+    if (!lead) {
+      try {
+        outside = foldsAround(text, edits, written, ctx);
+      } catch (error) {
+        // Asked only where no other write keeps their marks out either.
+        outside = error instanceof EditError ? kept() : undefined;
+        if (!outside) throw error;
+      }
+    }
     return besideGrid(
       text,
       ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ??
-        keptOut(text, edits, ctx, written, writeOf, () => recorded.replay()) ??
-        written,
+      lead ?? outside ?? kept() ?? written,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
   });
+}
+
+/** The first words of the refusal of a write that would take another person's change around the
+ * edit into the author's (#2472): the editor asks to accept their change first. */
+export const TAKES_THEIRS = 'Tracking this change would take';
+
+/** Whether a write may fold another person's change that holds the edit (#2472); off only in the
+ * test that compares with the writes before it. */
+let askAround = true;
+
+/** `run` as the writer wrote before #2472. */
+export function withoutAskAround<T>(run: () => T): T {
+  const was = askAround;
+  askAround = false;
+  try {
+    return run();
+  } finally {
+    askAround = was;
+  }
+}
+
+/** Whether only a line's containers (quote markers, a list's marker, a task's box) and markers of
+ * changes stand in front of `at` on its line. */
+function atTextStart(text: string, at: number): boolean {
+  const line = text.slice(text.lastIndexOf('\n', at - 1) + 1, at).replace(/<!--[^]*?-->/g, '');
+  return /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?$/.test(line);
+}
+
+/**
+ * A write that takes into its old text another person's pending insertion or replacement whose
+ * new text holds every edit (#2472): the text from a line's start to their closer deleted, where
+ * the fine form would start the rest of the line with their closer, an HTML block. Accepting the
+ * author's change would accept theirs. It is written instead as a deletion of the line break and
+ * the word inside their text, and the author's own line break after their closer
+ * (`is<!--del p2bd \n- bee--><!--/n8fx--><!--split k3x9-->⏎-  cat`), where that reads as the
+ * newest view in every order and keeps their marks; where it doesn't, it is refused with words
+ * that name whose changes it would take, and the ids of those marks, which the editor asks to
+ * accept first. Nothing where the write keeps their marks.
+ */
+function foldsAround(
+  text: string,
+  edits: readonly TextChange[],
+  written: TrackedEdits,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  // Deletions only: text typed or pasted there is #2472's next step (a paste of items falls back
+  // to other writes when a step is refused).
+  if (!askAround || edits.length === 0 || written.changes.length === 0) return;
+  if (edits.some((edit) => edit.insert !== '' || edit.from === edit.to)) return;
+  const from = edits.reduce((least, edit) => Math.min(least, edit.from), Infinity);
+  const to = edits.reduce((most, edit) => Math.max(most, edit.to), -Infinity);
+  // Cheap first: at a line's text start, and a write that reaches back past the edit (a fine
+  // deletion's markers stand at it): no other key reads the marks again.
+  if (!atTextStart(text, from) || !written.changes.some((change) => change.from < from)) return;
+  const parsed = parse(text);
+  // Their change holds the edits, and the write changes its opener.
+  const around = parsed.marks.filter(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      (mark.kind === 'ins' || mark.kind === 'sub') &&
+      // A move's copy is taken whole, with its other half, by design (#1517).
+      mark.entry.move === undefined &&
+      mark.segments.some(
+        (segment) =>
+          segment.close !== undefined &&
+          segment.open.to <= from &&
+          to <= segment.close.from &&
+          // (All of their text taken is no edit inside it: a move's copy deleted whole, say.)
+          !(from <= segment.content.from && to >= segment.close.from) &&
+          atTextStart(text, from) &&
+          written.changes.some(
+            (change) => change.from < segment.open.to && segment.open.from < change.to + 1,
+          ),
+      ),
+  );
+  if (around.length === 0) return;
+  const after = parse(applyChanges(text, written.changes));
+  const folded = around.filter(
+    (mark) => !after.marks.some((m) => m.id === mark.id && m.kind === mark.kind),
+  );
+  if (folded.length === 0) return;
+  const outside = breakOutside(text, edits, folded, ctx);
+  if (outside) return outside;
+  const names = [...new Set(folded.map((mark) => mark.entry.by))].map(
+    (by) => `${parsed.ledger?.people.find((person) => person.handle === by)?.name ?? by}’s`,
+  );
+  const whose =
+    names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const changes = folded.length === 1 ? 'pending change' : 'pending changes';
+  throw new EditError(
+    `${TAKES_THEIRS} ${whose} ${changes} into yours.`,
+    'no-legal-placement',
+    folded.map((mark) => mark.id),
+  );
+}
+
+/**
+ * The narrower write of a deletion at a line's text start whose fine form folds `folded`, other
+ * people's changes around it (#2472): the line break before the line and the deleted text, inside
+ * their text, deleted, and the same break typed after their closer, which is then the author's own.
+ * The two are one suggestion (a group), decided together. Only for one deletion followed on its line
+ * by closers of the folded marks, with nothing but white space between, the split after the last of
+ * them; and only where the write keeps their marks, adds no warning, and reads as the newest view,
+ * in the file and in every order of decisions near it.
+ */
+function breakOutside(
+  text: string,
+  edits: readonly TextChange[],
+  folded: readonly MarkRange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (!edit || edits.length !== 1) return undefined;
+  // Their segments that hold the edit, and the closers of folded marks after it, with only white
+  // space between (Dee's insertion inside Cy's, both closing after the word): the split goes after
+  // the last of them.
+  const holding = folded
+    .flatMap((mark) => mark.segments)
+    .filter((s) => s.close !== undefined && s.open.to <= edit.from && edit.to <= s.close.from);
+  const closers = new Map(holding.map((s) => [s.close!.from, s.close!.to]));
+  let splitAt: number | undefined;
+  for (let at = edit.to; ;) {
+    while (text[at] === ' ' || text[at] === '\t') at++;
+    const end = closers.get(at);
+    if (end === undefined) break;
+    splitAt = at = end;
+  }
+  if (splitAt === undefined) return undefined;
+  // Back over the line's containers and the blank lines above it, to the end of the text before.
+  let brk = text.lastIndexOf('\n', edit.from - 1);
+  while (brk > 0) {
+    const above = text.lastIndexOf('\n', brk - 1);
+    if (!/^[ \t>]*\r?$/.test(text.slice(above + 1, brk))) break;
+    brk = above;
+  }
+  if (brk <= 0) return undefined;
+  if (text[brk - 1] === '\r') brk--;
+  const prefix = text.slice(brk, edit.from);
+  if (holding.some((s) => brk < s.content.from) || prefix.includes('<!--')) return undefined;
+  const plan: TextChange[] = [
+    { from: brk, to: edit.to, insert: '' },
+    { from: splitAt, to: splitAt, insert: prefix },
+  ];
+  // One suggestion: alone, the deletion leaves the word's item without its text, and the split
+  // a line that reads as neither the old nor the new.
+  const group = ctx.group ?? newId(idsIn(text), ctx.random);
+  let written: TrackedEdits;
+  try {
+    written = trackedEdits(text, plan, { ...ctx, group });
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  const result = applyChanges(text, written.changes);
+  const after = parse(result);
+  if (after.warnings.length > parse(text).warnings.length) return undefined;
+  const kept = (mark: MarkRange) =>
+    after.marks.some(
+      (m) => m.id === mark.id && m.kind === mark.kind && m.entry.by === mark.entry.by,
+    );
+  const escapes = (file: string) => file.split('<!-\\-').length;
+  if (!folded.every(kept) || escapes(result) > escapes(text)) return undefined;
+  if (readsOtherMicromark(text, written.changes)) return undefined;
+  const first = written.changes.reduce((least, change) => Math.min(least, change.from), Infinity);
+  const last = written.changes.reduce(
+    (most, change) => Math.max(most, change.from + change.insert.length),
+    -Infinity,
+  );
+  if (ordersReadOtherwiseNear(result, first, last)) return undefined;
+  return written;
+}
+
+/**
+ * A line break typed right after a hard break's backslash (text typed before it too), where
+ * another person has a mark on the break's line or the next (#2478): the backslash, the break and that line's
+ * first letter (or entity) are replaced, with the typed text after the backslash, so that the
+ * change stops in front of their mark, which stays as it is. The fine write of the edit as typed can't place the opener after the backslash, which
+ * would escape it, and the widening would take the whole next line, the mark with it. Undefined
+ * where that write is refused, or the edit is any other.
+ */
+function breakAfterHardBreak(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (edits.length !== 1 || !edit || edit.from !== edit.to || !/[\r\n]/.test(edit.insert)) {
+    return undefined;
+  }
+  const at = edit.from;
+  // Typed after a backslash break, or in front of a break of two spaces or more (#2535).
+  const spaces = / {2,}(?=\r?\n)/y;
+  spaces.lastIndex = at;
+  const twoSpaces = text[at - 1] !== ' ' && spaces.test(text);
+  const backslash = text[at - 1] === '\\' && /^[\r\n]/.test(text.slice(at, at + 1));
+  if (!backslash && !twoSpaces) return undefined;
+  // A backslash escaped by another is no hard break.
+  if (backslash && /(?<!\\)(?:\\\\)*\\$/.test(text.slice(Math.max(0, at - 64), at - 1))) {
+    return undefined;
+  }
+  const from = backslash ? at - 1 : at;
+  const breakAt = backslash ? at : spaces.lastIndex;
+  const next = breakAt + (text.startsWith('\r\n', breakAt) ? 2 : 1);
+  // Only a hard break inside one paragraph: the next line goes on with the same quote marks and
+  // starts no block (C1 of #2510's second review); a write across a block's end would leave a
+  // decision of one of its marks alone with a line that neither view has.
+  const lineFrom = lineStart(text, from);
+  const nextLine = text.slice(next, lineEnd(text, next));
+  const nextLead = /^[ \t>]*/.exec(nextLine)?.[0] ?? '';
+  const quotes = (lead: string) => lead.replace(/[^>]/g, '').length;
+  // The break's line's container marks: quote marks, indents and an item's marker.
+  const ownLead =
+    /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*/.exec(text.slice(lineFrom, from))?.[0] ?? '';
+  if (quotes(nextLead) !== quotes(ownLead)) return undefined;
+  const startsBlock = (line: string) =>
+    /^(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~|<|\||=+[ \t]*$|(?:[-*_][ \t]*){3,}$)/.test(
+      line,
+    );
+  if (startsBlock(nextLine.slice(nextLead.length))) return undefined;
+  // The break's own block is a paragraph (C1′ of #2510's third review): not an ATX heading's line,
+  // nor the text of a setext heading, nor a table's header row, whose underline or delimiter row
+  // comes after it before the paragraph's next blank line.
+  if (/^#{1,6}(?:[ \t]|$)/.test(text.slice(lineFrom + ownLead.length, from))) return undefined;
+  for (let at = next; at < text.length;) {
+    const end = lineEnd(text, at);
+    const line = text.slice(at, end).replace(/^[ \t>]*/, '');
+    if (line.trim() === '') break;
+    if (
+      /^(?:=+|-+)[ \t]*$/.test(line) ||
+      (/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line) && line.includes('|'))
+    ) {
+      return undefined;
+    }
+    at = end + (text.startsWith('\r\n', end) ? 2 : 1);
+  }
+  // No line the typed text makes starts a block (m1′ of the same review): a heading, an item, a
+  // quote, a fence or a rule typed after the break would end the paragraph there.
+  if (
+    edit.insert
+      .split(/\r?\n/)
+      .slice(1)
+      .some((line) => {
+        // Past the container's own marks: a quote mark beyond them starts a quote.
+        const own = line.startsWith(nextLead) ? line.slice(nextLead.length) : line.trimStart();
+        return startsBlock(own) || own.startsWith('>');
+      })
+  ) {
+    return undefined;
+  }
+  // Every line the typed text makes inside a quote or an item carries its marks (I2 of the same
+  // review): a blank line typed there, or one of only its marks (I2′ of the third), would leave a
+  // line out of the container where one split is rejected alone.
+  const inner = edit.insert.split(/\r?\n/).slice(1, -1);
+  if (
+    ownLead.length > 0 &&
+    inner.some((line) => !line.startsWith(nextLead) || /^[ \t>]*$/.test(line))
+  ) {
+    return undefined;
+  }
+  const start = next + nextLead.length;
+  const letter = text.codePointAt(start);
+  if (letter === undefined || /[\s*_~`\\[!<]/.test(String.fromCodePoint(letter))) return undefined;
+  // The first letter, or an entity whole (`&amp;`).
+  const entity = /^&(?:#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z][a-zA-Z\d]{0,31});/.exec(
+    text.slice(start, start + 40),
+  );
+  if (letter === 0x26 && !entity) return undefined;
+  const end = start + (entity ? entity[0].length : letter > 0xffff ? 2 : 1);
+  // Only where another person has a mark on the break's line or the next, and no mark covers
+  // any of what is replaced.
+  const parsed = parse(text);
+  const lineTo = lineEnd(text, next);
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some((segment) => segment.open.from >= lineFrom && segment.open.from <= lineTo),
+  );
+  if (!theirs) return undefined;
+  const covered = parsed.marks.some((mark) =>
+    mark.segments.some(
+      (segment) => segment.open.from < end && (segment.close?.to ?? segment.open.to) > from,
+    ),
+  );
+  if (covered) return undefined;
+  try {
+    return editsWidening(
+      text,
+      [{ from, to: end, insert: `${text.slice(from, at)}${edit.insert}${text.slice(at, end)}` }],
+      ctx,
+      false,
+    );
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return undefined;
+  }
 }
 
 /**
@@ -6803,7 +7153,9 @@ function asTextWhereBreaksDepend(
   } catch (error) {
     if (!(error instanceof EditError) || !ownBreaksDepend.has(error) || breaksAsText) throw error;
     breaksAsText = true;
+    breaksAsTextLines = false;
     let again: TrackedEdits;
+    let lines: boolean;
     try {
       again = write(true);
     } catch (thrown) {
@@ -6811,8 +7163,12 @@ function asTextWhereBreaksDepend(
       throw error;
     } finally {
       breaksAsText = false;
+      lines = breaksAsTextLines;
+      breaksAsTextLines = false;
     }
-    if (readsOtherMicromark(text, again.changes, true)) throw error;
+    // (The whole file where typed lines became text, which a setext underline or a rule after them
+    // reads otherwise; the paragraph alone where only hard breaks in it did, #2478.)
+    if (readsOtherMicromark(text, again.changes, lines)) throw error;
     return again;
   }
 }
