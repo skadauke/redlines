@@ -3,7 +3,7 @@
 // (`edits.ts`) and `applyKeyEdit` dispatches it as one step to undo, with the user event the
 // tracked layer records it by, the record of Returns and the empty paragraph it opens.
 
-import { indentLess, insertTab, isolateHistory } from '@codemirror/commands';
+import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
   type ChangeSet,
@@ -17,7 +17,7 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
-import { cutByBound } from '../nesting.ts';
+import { CUT_LINE, cutByBound } from '../nesting.ts';
 import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
@@ -866,8 +866,9 @@ function lastPastedText(items: readonly PastedItem[]): string {
 /**
  * A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. So it does on a line the
  * parse's depth bound cut (#2258's review): there the editor's tree holds fewer quotes and lists
- * than the file, and a write planned from it would be the tree's, not the file's. CodeMirror's own
- * key writes the text, and the format, which reads the whole line, tracks it.
+ * than the file, and a write planned from it would be the tree's, not the file's. An edit inside
+ * the line's text goes through and the format tracks it; one that would change its quotes and
+ * lists is told (`cutLineGuard`).
  */
 function blockKey(run: Command): Command {
   return (view) =>
@@ -1092,11 +1093,12 @@ const tabKey = (outdent: boolean): Command => {
     if (code) return applyKeyEdit(view, code);
     return !!block && TAB_DOES_NOTHING.has(block.kind);
   });
-  // On a line the depth bound cut, the plain keys: a tab typed, or the line's indent taken back.
-  return (view) =>
-    view.state.field(viewModeField, false) !== 'raw' && onCutLine(view.state)
-      ? (outdent ? indentLess : insertTab)(view)
-      : key(view);
+  // On a line the depth bound cut, Tab and Shift-Tab change its lists: told, and nothing written.
+  return (view) => {
+    if (view.state.field(viewModeField, false) === 'raw' || !onCutLine(view.state)) return key(view);
+    view.dispatch({ effects: refusedEditEffect.of(CUT_LINE) });
+    return true;
+  };
 };
 
 /**

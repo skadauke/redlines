@@ -8,15 +8,18 @@
 // paragraph inside the deepest block: its markers are its text, drawn as typed, and a line after it
 // that would continue it lazily is read on its own. A shorter line nests as deep as it says, as
 // CommonMark reads it: its cost is its length, and the keys on it read the blocks the file holds.
-// The bound is on what the editor draws, never on what a key writes: a key on a line the bound cut
-// (`cutByBound`) leaves the line's structure to CodeMirror's keys and the format, which reads the
-// file whole. The bound reads the text alone, never a clock, so the same file always parses the
+// The bound is on what the editor draws, never on what a key writes: on a line the bound cut
+// (`cutByBound`) no key writes from the tree; an edit in the line's text goes through, and the format
+// reads it with the whole line, and one that would change the line's quotes and lists is told
+// (`cutLineGuard`). The bound reads the text alone, never a clock, so the same file always parses the
 // same way. The text itself is never touched: a file over the bound opens,
 // shows and saves byte for byte as it is.
 
 import { syntaxTree } from '@codemirror/language';
-import type { EditorState } from '@codemirror/state';
+import { EditorState, Prec } from '@codemirror/state';
 import type { BlockContext, Line, MarkdownConfig } from '@lezer/markdown';
+import { viewModeField } from './tracked/field.ts';
+import { refusedEditEffect } from './tracked/typing.ts';
 
 /** The most quotes and lists the parse holds open at once on a long line (a list and its item
  * count as two). */
@@ -80,24 +83,73 @@ export const boundedNesting: MarkdownConfig = {
  * the block keys, which write from it, leave such a line to the plain keys and the format.
  */
 export function cutByBound(state: EditorState, pos: number): boolean {
+  return heldStart(state, pos) >= 0;
+}
+
+/**
+ * Where the paragraph that the bound made of the rest of the line at `pos` starts: past the line's
+ * first `MAX_DEPTH` blocks' markers. -1 where the bound didn't cut the line.
+ */
+export function heldStart(state: EditorState, pos: number): number {
   const line = state.doc.lineAt(pos);
   // Only a long line is cut, and a key on any other reads nothing here.
-  if (line.length <= LONG_LINE) return false;
+  if (line.length <= LONG_LINE) return -1;
   const tree = syntaxTree(state);
-  if (tree.length < line.to) return false;
-  let found = false;
+  if (tree.length < line.to) return -1;
+  let start = -1;
+  let done = false;
   tree.iterate({
     from: line.from,
     to: line.to,
     enter: (node) => {
-      if (found) return false;
+      if (done) return false;
       // The mark is a paragraph's first child; the paragraph's inline nodes aren't read.
       if (node.name === 'Paragraph') {
-        found = node.node.firstChild?.name === HELD;
+        done = true;
+        if (node.node.firstChild?.name === HELD) start = node.from;
         return false;
       }
       return undefined;
     },
   });
-  return found;
+  return start;
 }
+
+/** What the person is told where an edit would change a cut line's quotes and lists. */
+export const CUT_LINE =
+  'This line nests its quotes and lists too deeply to change them here. Typing in its text still works, and Plain edits all of it.';
+
+/** The edits a person makes: the guard reads these, and lets anything else (undo, a reload) be. */
+const PERSONS = ['input', 'delete', 'move', 'indent'];
+
+/**
+ * On a line the bound cut, outside Plain, the editor's tree holds fewer quotes and lists than the
+ * file, and no key may plan a write from it: CodeMirror's Markdown keys (Return continues the
+ * markup, Backspace takes a marker out) would write the tree's markup, not the file's (#2258's
+ * review, round 2). An edit there goes through where it stays inside the line's text past the
+ * bound, on that line, with no line break, which the format reads with the whole line; anything
+ * else that touches the line (Return, Backspace or Delete across its markers or its line break, a
+ * paste of lines, a list or quote command) writes nothing, and the person is told why.
+ */
+export const cutLineGuard = Prec.highest(
+  EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || !PERSONS.some((event) => tr.isUserEvent(event))) return tr;
+    const state = tr.startState;
+    if (state.field(viewModeField, false) === 'raw') return tr;
+    let told = false;
+    tr.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+      if (told) return;
+      const first = state.doc.lineAt(from);
+      const last = state.doc.lineAt(to);
+      for (let n = first.number; n <= last.number && !told; n++) {
+        const line = state.doc.line(n);
+        const held = line.length > LONG_LINE ? heldStart(state, line.from) : -1;
+        if (held < 0) continue;
+        const inside =
+          first.number === last.number && from >= held && !/[\r\n]/.test(inserted.toString());
+        if (!inside) told = true;
+      }
+    });
+    return told ? { effects: refusedEditEffect.of(CUT_LINE) } : tr;
+  }),
+);
