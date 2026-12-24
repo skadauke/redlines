@@ -537,6 +537,29 @@ function swallows(
 const OPENERS_TO_END =
   /^(?:<!--(?:split|del|sub|ins) [a-z0-9]{4}(?:[ \t](?:(?!-->)[^])*)?-->)+[ \t]*$/;
 
+/**
+ * The container's prefix for the line the replacement's closer goes on, above a caption under the
+ * picture (#2374): the picture's own line's quote markers and item indent, its item markers made
+ * spaces (`- > ` gives `  > `), never the caption line's own extra indent. Null where the caption's
+ * line doesn't go on in that container as a paragraph's line: it isn't under that prefix, or starts
+ * with a tab or four columns or more past it (its text indented code or a line of its own), or it
+ * is closers alone, the end of the person's own replacement around the picture. Null too where the
+ * picture's container is a quote in an item (`- > `), where the tracked writer would carry the
+ * item's marker to the line it opens, or an item in a quote (`> - `), where it leaves the prefix's
+ * line alone and replaces the item (#2476): there the paragraph is parted as before.
+ */
+function captionPrefix(state: EditorState, image: ImageElement, next: string): string | null {
+  const line = state.doc.lineAt(image.from);
+  const lead = state.sliceDoc(line.from, image.from).replace(/<!--(?:(?!-->)[^])*-->/g, '');
+  if (!/^(?:[ >]*|(?: {2})*(?:[-*+]|\d{1,9}[.)]) +)$/.test(lead)) return null;
+  const cont = lead.replace(/(?:[-*+]|\d{1,9}[.)])(?= )/, (marker) => ' '.repeat(marker.length));
+  if (!next.startsWith(cont)) return null;
+  const rest = next.slice(cont.length);
+  if (/^(?:\t| {0,3}\t| {4})/.test(rest)) return null;
+  if (/^[ \t>]*(?:<!--\/[a-z0-9]{4}-->[ \t]*)+$/.test(next)) return null;
+  return cont;
+}
+
 /** Whether the image is in the text of a setext heading, which a tag on its line would end. */
 function inSetextHeading(state: EditorState, image: ImageElement): boolean {
   for (
@@ -610,14 +633,31 @@ export function lookEdit(
       // with another person's mark in it live and theirs (#2374). Written as a break at the end of
       // the image's line, the closer stood in front of the caption and the whole paragraph was
       // replaced, their mark in its old text.
-      // (Not where the line under it is markers alone, as the closer of the person's own
+      // (Not where the line under it is closers alone, as the closer of the person's own
       // replacement around the picture: there is no caption to keep out.)
-      if (
-        !openers &&
-        state.field(trackingField, false) &&
-        !/^[\s>]*(?:<!--[^]*?-->[ \t]*)+$/.test(next.text)
-      ) {
-        return { changes: [{ ...change, insert: `${insert}\n${blank}\n${prefix}` }], parts: true };
+      const under =
+        !openers && state.field(trackingField, false)
+          ? captionPrefix(state, image, next.text)
+          : null;
+      if (under !== null) {
+        const caption = next.text.slice(under.length);
+        const quoted = under.includes('>');
+        // A caption line that starts with an opener (another person's insertion or deletion of
+        // the whole line, a comment on it) is a block of raw HTML of its own already, in the file
+        // as in the newest view: the picture's tag alone is written, with no parting, and their
+        // marker stays where it is, never taken into the change (#2374). In a quote the tag's
+        // line would keep the closer and be a paragraph: the parting is written as for any
+        // caption, but under a comment's opener, where the closer can't have a line of its own,
+        // and under a closer, the end of a change around the picture: there the paragraph is
+        // parted as before.
+        if (!quoted && /^<!--(?!\/)/.test(caption)) return { changes: [change] };
+        if (!/^<!--(?:cmt |\/)/.test(caption)) {
+          const parting = quoted ? under.trimEnd() : '';
+          return {
+            changes: [{ ...change, insert: `${insert}\n${parting}\n${under}` }],
+            parts: true,
+          };
+        }
       }
       const at = openers ? image.to : line.to;
       const tail = openers ? `\n${prefix}` : '';

@@ -4,12 +4,15 @@
 import { forceParsing } from '@codemirror/language';
 import {
   acceptAll,
+  acceptMarks,
   applyChanges,
   newestView,
   originalView,
   parse,
   rejectAll,
+  rejectMarks,
 } from '@redlines/format';
+import { readAs } from '@redlines/format/oracle';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerImageWidths, type Script, runScript, scriptRows } from './blocks/script.ts';
 import { undo } from './history/index.ts';
@@ -783,5 +786,70 @@ describe('sizing a picture with a caption under it, another person’s mark in t
         });
       }
     }
+  }
+});
+
+// The review of #2455: the caption's line under the closer's line is held to the container's own
+// prefix, never the caption line's extra indent, and accepting reads as the file sized with Track
+// Changes off.
+describe('sizing a picture with a caption: accept reads as Track Changes off (the review of #2455)', () => {
+  const people = 'version: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n';
+  const marks = `\n<!-- redlines\n${people}marks:\n  q7c2: {by: bo, at: 2026-10-31T09:00Z}\n-->\n`;
+  const plain = `\n<!-- redlines\n${people}-->\n`;
+  const rows: [string, string, string][] = [
+    ['a quote in an item', '- > ![a](b.png)\n  > caption words here\n', plain],
+    ['a caption indented four', '![a](b.png)\n    caption\n', plain],
+    ['a caption indented with a tab', '![a](b.png)\n\tcaption\n', plain],
+    ['an item’s caption indented six', '- ![a](b.png)\n      caption\n', plain],
+    [
+      'a caption that is Bo’s insertion',
+      'Intro.\n\n![a](b.png)\n<!--ins q7c2-->caption words<!--/q7c2-->\n',
+      marks,
+    ],
+    [
+      'a caption that is Bo’s deletion',
+      'Intro.\n\n![a](b.png)\n<!--del q7c2 caption words-->\n',
+      marks,
+    ],
+    [
+      'an item’s caption that is Bo’s insertion',
+      '- one\n\n  ![a](b.png)\n  <!--ins q7c2-->caption words<!--/q7c2-->\n',
+      marks,
+    ],
+    [
+      'a quote’s caption that is Bo’s deletion',
+      '> ![a](b.png)\n> <!--del q7c2 caption words-->\n',
+      marks,
+    ],
+  ];
+  const sized = (doc: string, tracking: boolean) => {
+    const editor = load(doc, doc.indexOf('![a]') + 1);
+    if (tracking) editor.setTracking(true, { inFile: false });
+    expect(setImageLook(editor.view, { width: 360 })).toBe(true);
+    return editor.getDoc();
+  };
+  const html = (text: string) =>
+    readAs(text)
+      .replace(/\s+/g, ' ')
+      .replace(/ ?(<[^>]*>) ?/g, '$1');
+  for (const [shape, body, ledger] of rows) {
+    it(shape, () => {
+      const doc = `${body}${ledger}`;
+      const off = sized(doc, false);
+      const text = sized(doc, true);
+      // No stray line of white space, and Bo's mark live and his, in no payload.
+      expect(text).not.toMatch(/\n[ \t>]*[ \t]\n/);
+      expect(text).not.toContain('<!-\\-');
+      if (ledger === marks) expect(parse(text).marks.some((mark) => mark.id === 'q7c2')).toBe(true);
+      expect(originalView(text).text).toBe(originalView(doc).text);
+      // Accepting Ada's change reads as the file sized with Track Changes off, and rejecting it
+      // gives the file back.
+      const ids = parse(text)
+        .marks.filter((mark) => mark.entry.by === 'ada')
+        .map((mark) => mark.id);
+      expect(html(applyChanges(text, acceptMarks(text, ids)))).toBe(html(off));
+      const bodyOf = (file: string) => file.split('\n<!-- redlines')[0]!.trimEnd();
+      expect(bodyOf(applyChanges(text, rejectMarks(text, ids)))).toBe(bodyOf(doc));
+    });
   }
 });
