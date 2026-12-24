@@ -278,6 +278,14 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     clearTimeout(hintTimer);
     tip.hidden = true;
   };
+  // The hint's middle, moved in so that the whole hint is inside the window: a long hint on an
+  // item near an edge was cut there (#2193). One wider than the window is centred on it.
+  const inside = (middle: number) => {
+    const half = tip.offsetWidth / 2;
+    const least = MARGIN + half;
+    const most = win.innerWidth - MARGIN - half;
+    return least > most ? win.innerWidth / 2 : Math.min(Math.max(middle, least), most);
+  };
   const hint = (button: HTMLElement | null) => {
     hideHint();
     if (!button?.dataset['name']) return;
@@ -296,20 +304,19 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       if (menu) {
         const box = menu.getBoundingClientRect();
         const right = box.right + HINT_GAP;
-        const half = tip.offsetWidth / 2;
         const fits = right + tip.offsetWidth + MARGIN <= win.innerWidth;
-        // The hint is centred on its left by its style: its left is its middle. Where neither side
-        // has room (a very narrow window), it stays inside the window, over the menu's edge.
-        const middle = fits ? right + half : box.left - HINT_GAP - half;
-        const most = win.innerWidth - MARGIN - half;
-        tip.style.left = `${Math.max(MARGIN + half, Math.min(middle, most))}px`;
+        // The hint is centred on its left by its style: its left is its middle.
+        const middle = fits
+          ? right + tip.offsetWidth / 2
+          : box.left - HINT_GAP - tip.offsetWidth / 2;
+        tip.style.left = `${inside(middle)}px`;
         tip.style.top = `${rect.top + rect.height / 2 - tip.offsetHeight / 2}px`;
         return;
       }
       const below = rect.bottom + HINT_GAP;
       // Under the item; above it when there is no room under.
       const room = win.innerHeight - below - tip.offsetHeight;
-      tip.style.left = `${rect.left + rect.width / 2}px`;
+      tip.style.left = `${inside(rect.left + rect.width / 2)}px`;
       // An item of a menu that opened over the bar has its hint above it: below would cover the bar.
       const over = button.closest('.rl-toolbar-menu-up') !== null;
       const under = !over && (room >= MARGIN || tip.offsetHeight === 0);

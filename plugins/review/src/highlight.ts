@@ -5,6 +5,7 @@
 
 import type { EditorState } from '@codemirror/state';
 import {
+  IN_PLAIN,
   inFrontMatter,
   markupViewFacet,
   parsedField,
@@ -19,22 +20,15 @@ import { applyReview, openerEnd, type ReviewContext } from './shared.ts';
 /** What the person is told when no text is there to highlight. */
 const NO_TEXT = 'Select some text to highlight.';
 
-/** What a highlight in Plain says: its markers are text there, and no highlight is drawn. */
-const REFUSED_IN_RAW =
-  "A highlight can't be made or removed in Plain. Switch to Redlines to do either.";
-
-/** Why Highlight is disabled in Plain: its markers are text there. */
-const IN_RAW_HINT = "A highlight can't be made or removed in Plain. Switch to Clean or Redlines.";
 /** Why Highlight is disabled in front matter (format §3.8). */
 const IN_FRONT_MATTER_HINT = "A highlight can't be made in front matter. Select text in the body.";
 
 /**
- * Why Highlight can't run where the selection is, or undefined: in Plain, in front matter, and with no
- * text to highlight (a caret away from any word, a selection of line breaks and markers only). A
+ * Why Highlight can't run where the selection is, or undefined: in front matter, and with no text to
+ * highlight (a caret away from any word, a selection of line breaks and markers only). A
  * highlight that is there is removed, which is always possible.
  */
 export function highlightDisabledReason(state: EditorState): string | undefined {
-  if (state.field(viewModeField, false) === 'raw') return IN_RAW_HINT;
   if (highlightsAt(state).length > 0) return undefined;
   if (inFrontMatter(state)) return IN_FRONT_MATTER_HINT;
   const target = highlightTarget(state);
@@ -152,7 +146,8 @@ export function toggleHighlight(ctx: ReviewContext): boolean {
     view.dispatch({ effects: refusedEditEffect.of(message) });
     return false;
   };
-  if (mode === 'raw') return refuse(REFUSED_IN_RAW);
+  // (The registry grays Highlight in Plain, #2356; a call that comes there all the same says so.)
+  if (mode === 'raw') return refuse(IN_PLAIN);
   const found = highlightsAt(state);
   try {
     if (found.length > 0) {

@@ -41,6 +41,7 @@ import {
   commandTitles,
   createCommandRegistry,
   disabledReasons,
+  inPlain,
 } from './commands.ts';
 import { followText } from './anchor.ts';
 import { agentIntent, agentIntentAnnotation } from './tracked/agent-intent.ts';
@@ -126,7 +127,7 @@ import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
 import { parseAhead } from './blocks/parse-ahead.ts';
 import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
-import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
+import { CROP_NO_IMAGE, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
 import { prepareDialect } from './grid-tables.ts';
 import { noticeFacet } from './image-size.ts';
@@ -263,7 +264,14 @@ export {
 } from './clipboard/document-html.ts';
 export { indentItems } from './blocks/keys.ts';
 export { indentReason } from './blocks/tab.ts';
-export { askingAhead, commandsSettled, disabledReasonOf, isAskingAhead } from './commands.ts';
+export {
+  askingAhead,
+  commandsSettled,
+  disabledReasonOf,
+  IN_PLAIN,
+  inPlain,
+  isAskingAhead,
+} from './commands.ts';
 export { READ_ONLY_DOCUMENT } from './read-only.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
@@ -766,7 +774,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       redo: redoName(state),
       canUndo: undoHasSomething(state),
       canRedo: redoHasSomething(state),
-      canAcceptAll: acceptable > 0,
+      // Plain decides nothing (#2356): it draws no change.
+      canAcceptAll: acceptable > 0 && !inPlain(state),
       acceptAllCount: acceptable,
     };
   };
@@ -836,6 +845,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
    * included, and asks nothing. `done` runs once the changes are accepted: now, or at the answer.
    */
   const acceptAndStopAsked = (asked: boolean, done?: () => void): 'done' | 'asked' | false => {
+    // Plain is text only (#2356): nothing is accepted there, nor asked about, also where the ask
+    // was answered after the view went to Plain.
+    if (inPlain(view.state)) return false;
     const { now } = view.state.facet(editSourceFacet);
     const { from, to } = view.state.selection.main;
     if (!asked && from !== to && view.state.facet(untrackedAskFacet)) {
@@ -1334,7 +1346,6 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         shortcut: 'Mod-k',
         keyWhere: (state) => selectedImage(state) !== null,
         disabledReason: (state) => {
-          if (state.field(viewModeField) === 'raw') return CROP_RAW;
           const image = imageInSelection(state);
           if (image === null) return CROP_NO_IMAGE;
           // A crop points the picture at a copy, and its address is in a link definition (#1849).

@@ -17,6 +17,7 @@ import {
 import { Decoration, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   currentChange,
+  inPlain,
   parsedField,
   setCurrentChange,
   setViewModeEffect,
@@ -99,7 +100,9 @@ const barOpen = StateField.define<boolean>({
     // or the View menu's Simple Look switch shows it; while the bar is open, that click opens a
     // card instead.
     const simple = (state: EditorState) => state.field(viewModeField) === 'simple';
-    return open && simple(tr.state) && !simple(tr.startState) ? false : open;
+    if (open && simple(tr.state) && !simple(tr.startState)) return false;
+    // Plain draws no change to decide (#2356): showing it closes the bar too.
+    return open && inPlain(tr.state) ? false : open;
   },
 });
 
@@ -298,7 +301,8 @@ function decide(
   const groups = suggestionsOf(ctx);
   const current = currentGroup(view.state, changesOf(ctx), groups);
   const change = groups[current]?.[0];
-  if (!change) return false;
+  // (Plain closes the bar; a decision that comes there all the same decides nothing, #2356.)
+  if (!change || inPlain(view.state)) return false;
   const after = [...groups.slice(current + 1), ...groups.slice(0, current)];
   const moveOn = () => {
     const remaining = new Map(changesOf(ctx).map((left) => [left.id, left]));
