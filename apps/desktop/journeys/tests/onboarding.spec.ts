@@ -108,8 +108,10 @@ test('the first run’s window: the welcome, the three questions and the offer, 
   // 2. Your agent.
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
   await expect(sheet.locator('select')).toBeVisible();
-  // The card focuses the select itself, and WebKit draws its ring or not as its timing falls (the
-  // runner's pictures differ): leave and enter it by key, which always draws the ring.
+  // The card focuses the select itself once the agents are found, and WebKit draws its ring or not
+  // as its timing falls (the runner's pictures differ): leave and enter it by key, which always
+  // draws the ring.
+  await expect(sheet.locator('select')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await expect(sheet.locator('select')).toBeFocused();
@@ -150,6 +152,10 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
   await begin(page);
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
+  await expect(
+    sheet.getByRole('button', { name: 'Continue' }),
+    'Continue waits until the agents are found (#2351)',
+  ).toBeEnabled();
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
   const box = sheet.getByRole('checkbox', { name: 'Quick Look preview' });
@@ -186,6 +192,10 @@ for (const [query, said] of [
     await begin(page);
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
     await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
+    await expect(
+      sheet.getByRole('button', { name: 'Continue' }),
+      'Continue waits until the agents are found (#2351)',
+    ).toBeEnabled();
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
     await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
     await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
