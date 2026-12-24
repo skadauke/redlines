@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { redoSayingWhy, undoSayingWhy } from './guard.ts';
 import { parsed } from '../test-editors.ts';
+import { parse } from '@redlines/format';
+import { file, problemsOf } from '../../../format/src/test-helpers.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -75,4 +77,49 @@ describe('Undo and Redo of ⌘↩ and Return give back each step’s file (#2572
               expect(ed.getDoc()).toBe(files[i]);
             }
           });
+});
+
+// Bo's marks far from the keys, in a block before and one after: Undo and Redo give back each
+// step's file, and his marks keep their bytes and their entries (the rule of #2598).
+describe('Undo and Redo of ⌘↩ beside Bo’s marks in other blocks (#2572)', () => {
+  const BO = 'Before <!--ins b2b2-->bo<!--/b2b2-->.';
+  const AFTER = 'After <!--del b3b3 bo-->.';
+  for (const [name, middle, at] of [
+    ['a paragraph', 'One two', 'One two'],
+    ['a list item', '- Zero\n- One two', 'One two'],
+  ] as const)
+    for (const eol of ['\n', '\r\n'])
+      for (const tracking of [true, false])
+        it(`⌘↩ ⌘↩ at ${name}, ${eol === '\n' ? 'LF' : 'CRLF'}, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+          const text = file(`${BO}\n\n${middle}\n\n${AFTER}\n`.replaceAll('\n', eol), {
+            b2b2: 'bo',
+            b3b3: 'bo',
+          });
+          const ed = editor(text, tracking);
+          const view = ed.view.state.doc.toString();
+          ed.view.dispatch({ selection: { anchor: view.indexOf(at) + at.length } });
+          const files = [ed.getDoc()];
+          for (let n = 0; n < 2; n++) {
+            press(ed, true);
+            files.push(ed.getDoc());
+          }
+          const check = (now: string, was: string) => {
+            expect(now).toBe(was);
+            const p = parse(now);
+            expect(problemsOf(p)).toEqual(problemsOf(parse(text)));
+            for (const id of ['b2b2', 'b3b3'])
+              expect(p.ledger.marks[id]).toEqual(parse(text).ledger.marks[id]);
+          };
+          for (let i = files.length - 2; i >= 0; i--) {
+            undoSayingWhy(ed.view);
+            parsed(ed);
+            check(ed.getDoc(), files[i]!);
+          }
+          for (let i = 1; i < files.length; i++) {
+            redoSayingWhy(ed.view);
+            parsed(ed);
+            check(ed.getDoc(), files[i]!);
+          }
+          for (const f of files) expect(problemsOf(parse(f))).toEqual(problemsOf(parse(text)));
+        });
 });
