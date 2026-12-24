@@ -3940,6 +3940,9 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
         continue;
       }
       while (p < text.length && !/\s/.test(text[p] ?? ' ')) p = stepRight(text, markers, p);
+      // A step past markers takes the character after them, which may be a CRLF's `\r`: its `\n`
+      // goes too, as an LF file's line break does, never half of it (#2472).
+      if (text[p - 1] === '\r' && text[p] === '\n') p++;
       grow(from, p);
     }
     if (state === `${from} ${to} ${left} ${right}`) {
@@ -6698,6 +6701,10 @@ function foldsAround(
   // Deletions only: text typed or pasted there is #2472's next step (a paste of items falls back
   // to other writes when a step is refused).
   if (!askAround || edits.length === 0 || written.changes.length === 0) return;
+  // White space typed over the text there is its deletion, where the newest view reads alike: a
+  // line's text starts at its first character that isn't white space.
+  const typed = edits;
+  edits = edits.map((edit) => spacesAsDeletion(text, edit));
   if (edits.some((edit) => edit.insert !== '' || edit.from === edit.to)) return;
   const from = edits.reduce((least, edit) => Math.min(least, edit.from), Infinity);
   const to = edits.reduce((most, edit) => Math.max(most, edit.to), -Infinity);
@@ -6709,7 +6716,7 @@ function foldsAround(
   const around = parsed.marks.filter(
     (mark) =>
       mark.entry.by !== ctx.author.handle &&
-      (mark.kind === 'ins' || mark.kind === 'sub') &&
+      (mark.kind === 'ins' || mark.kind === 'sub' || mark.kind === 'hl' || mark.kind === 'cmt') &&
       // A move's copy is taken whole, with its other half, by design (#1517).
       mark.entry.move === undefined &&
       mark.segments.some(
@@ -6731,7 +6738,16 @@ function foldsAround(
     (mark) => !after.marks.some((m) => m.id === mark.id && m.kind === mark.kind),
   );
   if (folded.length === 0) return;
-  const outside = breakOutside(text, edits, folded, ctx);
+  // White space typed over the text: the deletion's own write, where it keeps their marks.
+  if (edits.some((edit, i) => edit !== typed[i])) {
+    try {
+      const deleted = trackedEdits(text, edits, ctx);
+      if (keepsTheirs(text, deleted, folded)) return deleted;
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+  }
+  const outside = breakOutside(text, edits, folded, ctx) ?? lineRetyped(text, edits, folded, ctx);
   if (outside) return outside;
   const names = [...new Set(folded.map((mark) => mark.entry.by))].map(
     (by) => `${parsed.ledger?.people.find((person) => person.handle === by)?.name ?? by}’s`,
@@ -6744,6 +6760,25 @@ function foldsAround(
     'no-legal-placement',
     folded.map((mark) => mark.id),
   );
+}
+
+/** `edit`, white space typed over text, as the deletion of that text, where the newest view reads
+ * alike either way; `edit` as it is otherwise. */
+function spacesAsDeletion(text: string, edit: TextChange): TextChange {
+  if (edit.from === edit.to || !/^[ \t]+$/.test(edit.insert)) return edit;
+  const deletion = { ...edit, insert: '' };
+  const view = newestView(text);
+  const read = (change: TextChange) =>
+    readHtmlPlain(
+      applyChanges(view.text, [
+        {
+          from: view.map.fromSource(change.from),
+          to: view.map.fromSource(change.to),
+          insert: change.insert,
+        },
+      ]),
+    );
+  return read(edit) === read(deletion) ? deletion : edit;
 }
 
 /**
@@ -6803,23 +6838,70 @@ function breakOutside(
     if (error instanceof EditError) return undefined;
     throw error;
   }
+  return keepsTheirs(text, written, folded) ? written : undefined;
+}
+
+/** Whether `written` keeps `folded`, other people's changes, as they were, and adds no warning and
+ * no escape, and reads as the newest view, in the file and in every order of decisions near it. */
+function keepsTheirs(text: string, written: TrackedEdits, folded: readonly MarkRange[]): boolean {
   const result = applyChanges(text, written.changes);
   const after = parse(result);
-  if (after.warnings.length > parse(text).warnings.length) return undefined;
+  if (after.warnings.length > parse(text).warnings.length) return false;
   const kept = (mark: MarkRange) =>
     after.marks.some(
       (m) => m.id === mark.id && m.kind === mark.kind && m.entry.by === mark.entry.by,
     );
   const escapes = (file: string) => file.split('<!-\\-').length;
-  if (!folded.every(kept) || escapes(result) > escapes(text)) return undefined;
-  if (readsOtherMicromark(text, written.changes)) return undefined;
+  if (!folded.every(kept) || escapes(result) > escapes(text)) return false;
+  if (readsOtherMicromark(text, written.changes)) return false;
   const first = written.changes.reduce((least, change) => Math.min(least, change.from), Infinity);
   const last = written.changes.reduce(
     (most, change) => Math.max(most, change.from + change.insert.length),
     -Infinity,
   );
-  if (ordersReadOtherwiseNear(result, first, last)) return undefined;
-  return written;
+  return !ordersReadOtherwiseNear(result, first, last);
+}
+
+/**
+ * The narrower write of a deletion at a soft line's text start, inside other people's changes
+ * (`folded`) that close later on the line (#2472): the author's replacement inside their text, from
+ * the line break before the line to the next marker on it or the line's end, whose new text is the
+ * break and the rest of the line, so that no marker starts the line and their closers stay as they
+ * were. Only where the line goes on a paragraph (no blank line above it), and the write keeps their
+ * marks (`keepsTheirs`).
+ */
+function lineRetyped(
+  text: string,
+  edits: readonly TextChange[],
+  folded: readonly MarkRange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (!edit || edits.length !== 1) return undefined;
+  let brk = text.lastIndexOf('\n', edit.from - 1);
+  if (brk <= 0) return undefined;
+  const above = text.lastIndexOf('\n', brk - 1);
+  if (/^[ \t>]*\r?$/.test(text.slice(above + 1, brk))) return undefined;
+  if (text[brk - 1] === '\r') brk--;
+  const end = lineEnd(text, edit.to);
+  const marker = text.indexOf('<!--', edit.to);
+  const stop = marker >= 0 && marker < end ? marker : end;
+  if (!/\S/.test(text.slice(edit.to, stop))) return undefined;
+  const holding = folded
+    .flatMap((mark) => mark.segments)
+    .filter((s) => s.close !== undefined && s.content.from <= brk && stop <= s.close.from);
+  if (holding.length === 0 || text.slice(brk, edit.from).includes('<!--')) return undefined;
+  const plan: TextChange[] = [
+    { from: brk, to: stop, insert: text.slice(brk, edit.from) + text.slice(edit.to, stop) },
+  ];
+  let written: TrackedEdits;
+  try {
+    written = trackedEdits(text, plan, ctx);
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  return keepsTheirs(text, written, folded) ? written : undefined;
 }
 
 /**
