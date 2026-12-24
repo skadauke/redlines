@@ -25,7 +25,7 @@ function load(body: string, answer: UntrackedAnswer) {
   const asked: string[] = [];
   const editor = parsed(
     createEditor(parent, {
-      doc: body + LEDGER,
+      doc: body + (body.includes('\r\n') ? LEDGER.replace(/\n/g, '\r\n') : LEDGER),
       author: { handle: 'ada', name: 'Ada' },
       tracking: true,
       view: 'redlines',
@@ -39,7 +39,8 @@ function load(body: string, answer: UntrackedAnswer) {
     }),
   );
   open.push(editor);
-  editor.view.dispatch({ selection: { anchor: body.indexOf('sw') } });
+  // The editor holds CRLF as LF.
+  editor.view.dispatch({ selection: { anchor: body.replace(/\r\n/g, '\n').indexOf('sw') } });
   return { editor, asked };
 }
 
@@ -71,6 +72,30 @@ describe('`1. ` typed at a sub-item’s text start, Bo’s insertion in the pare
       const { editor, asked } = load(body, 'cancel');
       await typeKeys(editor, '1. x');
       const file = editor.getDoc().split('\n<!-- redlines')[0]!;
+      expect(asked.length).toBeGreaterThan(0);
+      expect(file).toContain('pw <!--ins zbb9-->bo<!--/zbb9-->');
+      expect(file).not.toContain('<!--sub');
+    });
+  }
+  // A task's box typed there, and the same in a file with CRLF line ends (#2439's differential).
+  const MORE: [string, string, string, RegExp][] = [
+    ['a task’s box', '- pw <!--ins zbb9-->bo<!--/zbb9-->\n  - sw\n', '[ ] x', /\[ \] xsw/],
+    ['CRLF', '- pw <!--ins zbb9-->bo<!--/zbb9-->\r\n  - sw\r\n', '1. x', /1\. xsw/],
+  ];
+  for (const [what, body, keys, reads] of MORE) {
+    it(`${what}: asked; Make Edit makes it, Bo’s insertion live`, async () => {
+      const { editor, asked } = load(body, 'make');
+      await typeKeys(editor, keys);
+      const file = editor.getDoc().split(/\r?\n<!-- redlines/)[0]!;
+      expect(asked.length).toBeGreaterThan(0);
+      expect(file).toContain('pw <!--ins zbb9-->bo<!--/zbb9-->');
+      expect(file).not.toContain('<!--sub');
+      expect(newestView(editor.getDoc()).text).toMatch(reads);
+    });
+    it(`${what}: asked; Cancel keeps Bo’s insertion live, no replacement`, async () => {
+      const { editor, asked } = load(body, 'cancel');
+      await typeKeys(editor, keys);
+      const file = editor.getDoc().split(/\r?\n<!-- redlines/)[0]!;
       expect(asked.length).toBeGreaterThan(0);
       expect(file).toContain('pw <!--ins zbb9-->bo<!--/zbb9-->');
       expect(file).not.toContain('<!--sub');

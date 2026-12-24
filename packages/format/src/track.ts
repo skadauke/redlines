@@ -8278,15 +8278,15 @@ function listInItem(text: string, edits: readonly TextChange[]): boolean {
   if (edit.from !== edit.to || edit.insert.includes('\n')) return false;
   const from = text.lastIndexOf('\n', edit.from - 1) + 1;
   const end = text.indexOf('\n', edit.to);
-  const line = (
-    text.slice(from, edit.from) +
-    edit.insert +
-    text.slice(edit.to, end < 0 ? text.length : end)
-  ).replace(/<!--[^]*?-->/g, '');
+  const bare = (s: string) => s.replace(/<!--[^]*?-->/g, '').replace(/\r$/, '');
+  const line = bare(
+    text.slice(from, edit.from) + edit.insert + text.slice(edit.to, end < 0 ? text.length : end),
+  );
   // The item's marker alone on the line above, a marker's opener after it (`- <!--ins …-->⏎    1. `).
-  const above = from > 0 ? text.slice(text.lastIndexOf('\n', from - 2) + 1, from - 1) : '';
-  const head = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(above.replace(/<!--[^]*?-->/g, ''))
-    ? `${above.replace(/<!--[^]*?-->/g, '').trimEnd()} ${line.trimStart()}`
+  const above = from > 0 ? bare(text.slice(text.lastIndexOf('\n', from - 2) + 1, from - 1)) : '';
+  const head = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(above)
+    ? `${above.trimEnd()} ${line.trimStart()}`
     : line;
-  return /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(head);
+  // A list marker, or a task's box, at the start of the item's text (#2410).
+  return /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:[-*+]|\d{1,9}[.)]|\[[ xX]\])(?:[ \t]|$)/.test(head);
 }
