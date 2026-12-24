@@ -987,39 +987,9 @@ describe('sizing a picture beside another person’s change that a tracked write
   const head = 'Intro.\n\n';
   const rows: [string, string, string][] = [
     [
-      'an item in a quote, his insertion',
-      '> - ![a](b.png)\n>   caption <!--ins q7c2-->words<!--/q7c2--> here\n',
-      'list item',
-    ],
-    [
-      'an item in a quote, his deletion',
-      '> - ![a](b.png)\n>   caption <!--del q7c2 gone-->words here\n',
-      'list item',
-    ],
-    [
-      'an item in a quote, his split',
-      '> - ![a](b.png)\n>   caption words<!--split q7c2-->\n>   here\n',
-      'list item',
-    ],
-    [
       'an item in a quote, his insertion of the line',
       '> - ![a](b.png)\n>   <!--ins q7c2-->caption words<!--/q7c2-->\n',
       'list item',
-    ],
-    [
-      'a quote in an item, his insertion',
-      '- > ![a](b.png)\n  > caption <!--ins q7c2-->words<!--/q7c2--> here\n',
-      'paragraph',
-    ],
-    [
-      'a quote in an item, his deletion',
-      '- > ![a](b.png)\n  > caption <!--del q7c2 gone-->words here\n',
-      'paragraph',
-    ],
-    [
-      'a quote in an item, his split',
-      '- > ![a](b.png)\n  > caption words<!--split q7c2-->\n  > here\n',
-      'paragraph',
     ],
     [
       'a quote in an item, his deletion leading it',
@@ -1062,6 +1032,85 @@ describe('sizing a picture beside another person’s change that a tracked write
       'list item',
     ],
   ];
+  // In an item in a quote or a quote in an item, with his mark inside or ending the caption: the
+  // picture's own replacement, parted from the caption, which keeps his mark live and reads right
+  // in every order (the review of #2525). Asked only where his opener leads the caption's line.
+  const tag = '<img src="b.png" alt="a" width="360">';
+  const parted: [string, string, string, string, string?][] = [
+    [
+      'an item in a quote, his insertion',
+      '> - ',
+      '>   ',
+      'caption <!--ins q7c2-->words<!--/q7c2--> here',
+    ],
+    ['an item in a quote, his deletion', '> - ', '>   ', 'caption <!--del q7c2 gone-->words here'],
+    [
+      'an item in a quote, his insertion ending it',
+      '> - ',
+      '>   ',
+      'caption <!--ins q7c2-->words<!--/q7c2-->',
+    ],
+    [
+      'a quote in an item, his insertion',
+      '- > ',
+      '  > ',
+      'caption <!--ins q7c2-->words<!--/q7c2--> here',
+    ],
+    ['a quote in an item, his deletion', '- > ', '  > ', 'caption <!--del q7c2 gone-->words here'],
+    [
+      'a quote in an item, his insertion ending it',
+      '- > ',
+      '  > ',
+      'caption <!--ins q7c2-->words<!--/q7c2-->',
+    ],
+    [
+      'an item in a quote, his comment',
+      '> - ',
+      '>   ',
+      'caption <!--cmt q7c2-->words<!--/q7c2--> here',
+      commented,
+    ],
+    [
+      'a quote in an item, his comment',
+      '- > ',
+      '  > ',
+      'caption <!--cmt q7c2-->words<!--/q7c2--> here',
+      commented,
+    ],
+    ['an item in a quote, his split', '> - ', '>   ', 'caption words<!--split q7c2-->\n>   here'],
+    ['a quote in an item, his split', '- > ', '  > ', 'caption words<!--split q7c2-->\n  > here'],
+  ];
+  for (const [shape, lead, cont, caption, ledger] of parted) {
+    for (const crlf of [false, true]) {
+      const lf = `${head}${lead}![a](b.png)\n${cont}${caption}\n${ledger ?? marks}`;
+      const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+      it(`in ${shape}${crlf ? ', CRLF' : ''}: the picture's own replacement, parted from the caption, unasked`, async () => {
+        const { editor, asked } = asking(doc, 'cancel');
+        expect(setImageLook(editor.view, { width: 360 })).toBe(true);
+        await tick();
+        expect(asked).toEqual([]);
+        const text = editor.getDoc();
+        const bare = cont.trimEnd();
+        expect(
+          bodyOf(text)
+            .replace(/\r\n/g, '\n')
+            .replace(/\b(sub |\/)z[a-z0-9]{3}\b/g, '$1ID'),
+        ).toBe(
+          `${head}${lead}<!--sub ID ![a](b.png)-->\n${bare}\n${cont}${tag}\n${bare}\n${cont}<!--/ID-->\n${cont}${caption}`,
+        );
+        const ada = parse(text)
+          .marks.filter((mark) => mark.entry.by === 'ada')
+          .map((mark) => mark.id);
+        expect(parse(text).marks.some((mark) => mark.id === 'q7c2')).toBe(true);
+        expect(text).not.toContain('<!-\\-');
+        expect(bodyOf(applyChanges(text, rejectMarks(text, ada)))).toBe(bodyOf(doc));
+        expect(html(applyChanges(text, acceptMarks(text, ada)))).toBe(html(off(doc)));
+        undo(editor.view);
+        expect(editor.getDoc()).toBe(doc);
+      });
+    }
+  }
+
   for (const [shape, body, where] of rows) {
     for (const crlf of [false, true]) {
       const lf = `${head}${body}${marks}`;
@@ -1096,27 +1145,36 @@ describe('sizing a picture beside another person’s change that a tracked write
     }
   }
 
-  // A comment, which nothing accepts: made without tracking, his comment live and his.
-  const comments: [string, string][] = [
-    ['an item in a quote', '> - ![a](b.png)\n>   caption <!--cmt q7c2-->words<!--/q7c2--> here\n'],
-    ['a quote in an item', '- > ![a](b.png)\n  > caption <!--cmt q7c2-->words<!--/q7c2--> here\n'],
-  ];
-  for (const [shape, body] of comments) {
-    for (const crlf of [false, true]) {
-      const lf = `${head}${body}${commented}`;
-      const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
-      it(`in ${shape}, his comment in the caption${crlf ? ', CRLF' : ''}: asks, naming it, and makes the size without tracking`, async () => {
-        const { editor, asked } = asking(doc, 'make');
-        setImageLook(editor.view, { width: 360 });
-        await tick();
-        expect(asked).toEqual([
-          "This change can't be tracked without taking in Bo Chen's comment next to it. Make the edit without tracking?",
-        ]);
-        const text = editor.getDoc();
-        expect(parse(text).marks.some((mark) => mark.id === 'q7c2')).toBe(true);
-        expect(text).not.toContain('<!-\\-');
-        expect(text).toBe(off(doc));
-      });
-    }
+  // His highlight leading the caption, as his comment: the tag alone, his highlight where it was,
+  // unasked (the review of #2525).
+  for (const crlf of [false, true]) {
+    const lf = `${head}![a](b.png)\n<!--hl q7c2-->caption<!--/q7c2--> words\n${marks}`;
+    const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+    it(`his highlight leading the caption${crlf ? ', CRLF' : ''}: the tag alone, unasked`, async () => {
+      const { editor, asked } = asking(doc, 'cancel');
+      expect(setImageLook(editor.view, { width: 360 })).toBe(true);
+      await tick();
+      expect(asked).toEqual([]);
+      const text = editor.getDoc();
+      expect(text).toContain('<!--hl q7c2-->caption<!--/q7c2--> words');
+      expect(text).not.toContain('<!-\\-');
+      expect(text).toContain('<img src="b.png" alt="a" width="360">');
+    });
+  }
+
+  // Ada's own deletion right after the picture and his insertion in the caption: the untracked
+  // write would be refused, so nothing is asked that Make Edit couldn't make (the review of #2525).
+  for (const crlf of [false, true]) {
+    const lf = `${head}![a](b.png)<!--del k3x9 x-->\ncaption <!--ins q7c2-->w<!--/q7c2-->\n${marks.replace('marks:\n', 'marks:\n  k3x9: {by: ada, at: 2026-10-31T09:00Z}\n')}`;
+    const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+    it(`Ada's deletion after the picture, his insertion in the caption${crlf ? ', CRLF' : ''}: no untracked question it can't answer`, async () => {
+      const { editor, asked } = asking(doc, 'make');
+      const notices: string[] = [];
+      setImageLook(editor.view, { width: 360 }, undefined, (message) => notices.push(message));
+      await tick();
+      expect(asked.filter((title) => title.includes('without tracking'))).toEqual([]);
+      if (editor.getDoc() === doc) expect(notices.length).toBeGreaterThan(0);
+      expect(editor.getDoc()).not.toContain('<!-\\-');
+    });
   }
 });

@@ -12,16 +12,21 @@
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Transaction } from '@codemirror/state';
-import { payloadMarksOf, type MarkRange } from '@redlines/format';
+import { ownReplacement, payloadMarksOf, type MarkRange } from '@redlines/format';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
 import { destination } from './images.ts';
 import { labelKey, referenceDefinition, referenceLabel } from './reference-definitions.ts';
 import { fileText } from './line-breaks.ts';
 import { joinsNewestStep } from './history/index.ts';
-import { askAccept, askUntrackedEdit, untrackedTitle } from './tracked/ask.ts';
+import {
+  askAccept,
+  askUntrackedEdit,
+  untrackedAnswerAnnotation,
+  untrackedTitle,
+} from './tracked/ask.ts';
 import { authorFacet, parsedField, trackedEditAnnotation } from './tracked/field.ts';
-import { acceptChoices, refusedEditEffect, trackingField } from './tracked/typing.ts';
+import { acceptChoices, contextFor, refusedEditEffect, trackingField } from './tracked/typing.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -658,14 +663,15 @@ export function lookEdit(
         // the command asks first (`askBeside`, #2476). Under
         // a comment's opener in a quote, where the closer can't have a line of its own, and under
         // a closer, the end of a change around the picture, the paragraph is parted as before.
-        if (/^<!--(?!\/|cmt )/.test(caption) || (!quoted && caption.startsWith('<!--cmt '))) {
+        // (their highlight as their comment: deciding it changes no text either)
+        if (/^<!--(?!\/|cmt |hl )/.test(caption) || (!quoted && /^<!--(?:cmt|hl) /.test(caption))) {
           const lead = state.sliceDoc(line.from, image.from).replace(/<!--(?:(?!-->)[^])*-->/g, '');
-          const comment = caption.startsWith('<!--cmt ');
+          const comment = /^<!--(?:cmt|hl) /.test(caption);
           if (comment && !/^ +$/.test(lead)) return { changes: [change] };
           const deleted = /^<!--del [a-z0-9]{4}(?:(?!-->)[^])*-->[ \t]*$/.test(caption);
           if (!deleted) return { changes: [], blocked: IMAGE_PARTS_PARAGRAPH };
         }
-        if (!/^<!--(?:cmt |\/)/.test(caption)) {
+        if (!/^<!--(?:cmt |hl |\/)/.test(caption)) {
           const parting = quoted ? under.trimEnd() : '';
           return {
             changes: [{ ...change, insert: `${insert}\n${parting}\n${under}` }],
@@ -750,9 +756,13 @@ function askBeside(
       annotations: trackedEditAnnotation.of(true),
     }).state;
     const at = choice.changes.mapPos(image.from, 1);
-    // (read whole, as the editor's own state is before the command: a parse cut short by time
-    // would read the picture's container otherwise)
-    ensureSyntaxTree(accepted, accepted.doc.length, 2000);
+    // (read to the caption's line, as the editor's own state is before the command: a parse cut
+    // short by time would read the picture's container otherwise)
+    ensureSyntaxTree(
+      accepted,
+      Math.min(accepted.doc.length, choice.changes.mapPos(end, 1) + 1),
+      2000,
+    );
     const again = imageAt(accepted, at);
     const edit = again && lookEdit(accepted, again, look);
     if (!edit || edit.blocked) continue;
@@ -791,6 +801,15 @@ function askBeside(
       ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
       : (names[0] ?? 'a change');
   const why = `This change can't be tracked without taking in ${list} next to it.`;
+  // (asked only where Make Edit can make it: an untracked write the rules refuse is said, not asked)
+  const trial = state.update({
+    changes: untracked.changes,
+    annotations: [untrackedAnswerAnnotation.of(true)],
+  });
+  if (trial.effects.some((effect) => effect.is(refusedEditEffect))) {
+    notice?.(IMAGE_PARTS_PARAGRAPH);
+    return false;
+  }
   const asked = askUntrackedEdit(view, {
     title: untrackedTitle(why),
     changes: untracked.changes,
@@ -799,6 +818,37 @@ function askBeside(
   });
   if (!asked) notice?.(why);
   return asked;
+}
+
+/**
+ * The picture's size in an item in a quote (`> - `) or a quote in an item (`- > `), with a caption
+ * under it, written as the picture's own replacement apart from the caption: the opener, a line of
+ * the container's bare prefix, the tag, another such line, and the closer at the start of a line
+ * of the container, the caption's line untouched (the review of #2525). Undefined where it holds
+ * any mark in its old text, or reads otherwise in some order of deciding the marks near it: then
+ * the size is asked about (`askBeside`).
+ */
+function partedApart(
+  state: EditorState,
+  image: ImageElement,
+  look: ImageLook,
+): ReturnType<typeof ownReplacement> {
+  const line = state.doc.lineAt(image.from);
+  if (image.to !== line.to || line.number >= state.doc.lines) return undefined;
+  const lead = state.sliceDoc(line.from, image.from);
+  if (!/^(?:> ?(?:[-*+]|\d{1,9}[.)]) +|(?:[-*+]|\d{1,9}[.)]) +> ?)$/.test(lead)) return undefined;
+  const insert = imageText(image, look);
+  if (!insert.startsWith('<img')) return undefined;
+  const cont = lead.replace(/(?:[-*+]|\d{1,9}[.)])(?= )/, (marker) => ' '.repeat(marker.length));
+  const next = state.doc.line(line.number + 1).text;
+  if (!next.startsWith(cont) || !/\S/.test(next.slice(cont.length))) return undefined;
+  const bare = cont.trimEnd();
+  const now = `\n${bare}\n${cont}${insert}\n${bare}\n${cont}`;
+  try {
+    return ownReplacement(state.doc.toString(), image.from, image.to, now, contextFor(state));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Other people's marks from `range.from` to `range.to`. */
@@ -855,18 +905,33 @@ function writeLook(
   // replacement's old text, or that keeps the caption from being parted, is asked about first
   // (#2476): accepted, where that lets the look be written with theirs kept out of it; else the
   // look is made without tracking, which keeps their mark as it is.
-  if (tracking && (edit.blocked || takesTheirs(view.state, view.state.update(spec)).length)) {
+  const first = view.state.update(spec);
+  if (tracking && (edit.blocked || takesTheirs(view.state, first).length)) {
+    // In an item in a quote or a quote in an item, the picture's own replacement, parted from the
+    // caption under it, where it keeps their marks out and reads right (the review of #2525).
+    const parted = partedApart(view.state, image, look);
+    if (parted) {
+      view.dispatch({
+        changes: parted.changes,
+        userEvent: 'input.image.size',
+        annotations: [
+          trackedEditAnnotation.of(true),
+          joined ? joinsNewestStep.of(true) : isolateHistory.of('full'),
+        ],
+      });
+      return true;
+    }
     return askBeside(view, image, look, notice);
   }
   // The editing rules' words for a refusal of a parting in front of a mark's opener are about
   // that mark and an edit the person didn't make: it is asked first, and said in words about the
   // image. Any other refusal is the rules', in their words for the state of Track Changes.
-  if (past && notice && view.state.update(spec).effects.some((e) => e.is(refusedEditEffect))) {
+  if (past && notice && first.effects.some((e) => e.is(refusedEditEffect))) {
     notice(IMAGE_PARTS_PARAGRAPH);
     return false;
   }
   const selected = selectedImage(view.state);
-  const tr = view.state.update(spec);
+  const tr = first;
   view.dispatch(tr);
   // The picture that was selected stays the selection, so that the next key is for it (#1884). With
   // Track Changes on, the new picture is written apart from the old one, where the selection
