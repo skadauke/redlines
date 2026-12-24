@@ -2914,7 +2914,8 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   '.rl-tc.rl-ghost-col.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
   '.rl-tc.rl-ins-col:last-child': { backgroundSize: '100% 100%' },
-  '.rl-tc.rl-ins-col:not(:nth-child(1 of .rl-tc))': {
+  // Not on a selected cell, whose gap the selection's own block fills (#2453).
+  '.rl-tc.rl-ins-col:not(:nth-child(1 of .rl-tc)):not(:has(.rl-sel))': {
     boxShadow: `calc(-1 * ${textPx(8)}) 0 0 var(--rl-color-tint)`,
   },
   // WebKit paints a tint cell by cell, a row's too, and where two cells meet on a fraction of a

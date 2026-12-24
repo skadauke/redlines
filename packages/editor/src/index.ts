@@ -46,7 +46,8 @@ import { followText } from './anchor.ts';
 import { agentIntent, agentIntentAnnotation } from './tracked/agent-intent.ts';
 import { rebaseAgentEdit } from './tracked/agent-rebase.ts';
 import { htmlWithoutComments } from './html-comments.ts';
-import { untrackedAskFacet } from './tracked/ask.ts';
+import { askAccept, untrackedAskFacet } from './tracked/ask.ts';
+import { heldByOthers, heldQuestion } from './tracked/held-others.ts';
 import { frontMatter, inFrontMatter } from './blocks/front-matter.ts';
 export { dialectFacet } from './dialect.ts';
 export { inFrontMatter };
@@ -65,6 +66,7 @@ export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
 export { dropProjectImage, leaveProjectImage, overProjectImage } from './images.ts';
 import { blockKeys, canOpenAround, openAround } from './blocks/keys.ts';
 import { blankRun, openBlock, openBlocks, takeBackChanges, throughOpen } from './blocks/open.ts';
+import { caretPastContainerSyntax } from './blocks/prefix-caret.ts';
 import { emptyLineTyping } from './blocks/shift-line.ts';
 import { typedSyntax } from './blocks/typed.ts';
 import { lineChanges } from './diff.ts';
@@ -97,6 +99,7 @@ import {
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
 import { guardCoords } from './coords-guard.ts';
+import { drawnScrollAnchor } from './scroll-anchor.ts';
 import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
@@ -236,7 +239,14 @@ export { includedHeadings, type IncludedHeading } from './preview/quarto-include
 export { includeTextsField } from './preview/include-texts.ts';
 export { columnsPosAt } from './preview/quarto-columns.ts';
 export { pictureAt } from './preview/image.ts';
-export { handleDots, objectHandleDescription, objectHandleLabel } from './preview/handles.ts';
+export {
+  handleDots,
+  markPx,
+  markScale,
+  markScaleOf,
+  objectHandleDescription,
+  objectHandleLabel,
+} from './preview/handles.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -383,6 +393,7 @@ export {
 } from './tracked/rederive-tables.ts';
 export type { AnchoredPaste, AnchoredReview, AnchoredTable } from './tracked/rederive-tables.ts';
 export type { Intent, IntentEdit, StepsIntent, TypingIntent, Unnamed } from './tracked/intent.ts';
+export { heldByOthers, heldLine, type HeldBy } from './tracked/held-others.ts';
 export {
   askAccept,
   askUntrackedEdit,
@@ -540,6 +551,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     // Before the blocks' keys, which Return would else replace a selected HTML block with a line.
     htmlBlockKeys,
     openBlocks(),
+    // A caret put in front of a quote's marks or an item's marker rests past them (#2309).
+    caretPastContainerSyntax,
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),
@@ -765,6 +778,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   // The lines not drawn are counted from a plain line of text, never from one of the document's
   // (#1875), from the first measure on.
   steadyTextSize(view);
+  drawnScrollAnchor(view);
   // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
   guardCoords(view);
   shownLook = lookOf(view.state);
@@ -808,15 +822,50 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.onUiState?.(ui);
   }
   /**
+   * Accept All Changes and Stop Tracking. With a selection it accepts the changes the selection
+   * touches, and one that holds other people's pending changes settles them too: the person is
+   * asked first, as at Accept (#2325), unless `asked`. With a caret it accepts every change, theirs
+   * included, and asks nothing. `done` runs once the changes are accepted: now, or at the answer.
+   */
+  const acceptAndStopAsked = (asked: boolean, done?: () => void): 'done' | 'asked' | false => {
+    const { now } = view.state.facet(editSourceFacet);
+    const { from, to } = view.state.selection.main;
+    if (!asked && from !== to && view.state.facet(untrackedAskFacet)) {
+      const parsed = view.state.field(parsedField);
+      const marks = changesToAccept(view.state);
+      const deciding = new Set(marks.map((mark) => mark.id));
+      const held = heldByOthers(parsed, marks, author.handle, deciding);
+      if (held.length) {
+        askAccept(view, {
+          title: heldQuestion(parsed, marks, held, author.handle),
+          confirm: 'Accept',
+          make: () => void acceptAndStopAsked(true, done),
+        });
+        return 'asked';
+      }
+    }
+    const tr = acceptAndStop(view.state, {
+      author,
+      time: `${now().toISOString().slice(0, 16)}Z`,
+    });
+    if (!tr) return false;
+    view.dispatch(tr);
+    if (saveTracking) trackingChosen = false;
+    done?.();
+    return 'done';
+  };
+  /**
    * Applies a decision as one step to undo, apart from the typing around it. `seen` is each
    * mark's signature as the person saw it; without it, the marks as they are now. A mark that
-   * changed since, or is gone, is left alone and says why (the review guard, §4.4).
+   * changed since, or is gone, is left alone and says why (the review guard, §4.4). Accepting a
+   * replacement that holds other people's pending changes asks first (#2325), unless `asked`.
    */
   const decide = (
     decision: 'accept' | 'reject',
     id: string | readonly string[],
     seen?: readonly string[],
     bulk = false,
+    asked = false,
   ): DecisionOutcome => {
     const who = author;
     const { random, now } = view.state.facet(editSourceFacet);
@@ -838,6 +887,22 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       message: skippedMessage(text, one, decided),
     }));
     if (guarded.apply.length === 0) return { applied: [], skipped };
+    if (decision === 'accept' && !asked && view.state.facet(untrackedAskFacet)) {
+      // Accepting a replacement keeps its new text, which reads the words of the pending changes
+      // its old text holds, whatever is decided on them: the person is asked first (#2325).
+      const parsed = view.state.field(parsedField);
+      const applying = new Set(guarded.apply);
+      const marks = parsed.marks.filter((mark) => applying.has(mark.id));
+      const held = heldByOthers(parsed, marks, author.handle, applying);
+      if (held.length) {
+        askAccept(view, {
+          title: heldQuestion(parsed, marks, held, author.handle),
+          confirm: 'Accept',
+          make: () => void decide(decision, id, seen, bulk, true),
+        });
+        return { applied: [], skipped };
+      }
+    }
     const keep = guarded.apply.length === ids.length;
     // A file with line breaks of more than one kind is decided on its own text, so that what a
     // payload names comes back as it was (#924).
@@ -1158,17 +1223,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     accept: (id) => {
       decide('accept', id);
     },
-    acceptAllAndStopTracking: () => {
-      const { now } = view.state.facet(editSourceFacet);
-      const tr = acceptAndStop(view.state, {
-        author,
-        time: `${now().toISOString().slice(0, 16)}Z`,
-      });
-      if (!tr) return false;
-      view.dispatch(tr);
-      if (saveTracking) trackingChosen = false;
-      return true;
-    },
+    acceptAllAndStopTracking: (done) => acceptAndStopAsked(false, done),
     reject: (id) => {
       decide('reject', id);
     },

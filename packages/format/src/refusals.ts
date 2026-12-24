@@ -130,6 +130,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
+  [
+    'packages/editor/src/blocks/edits.ts',
+    'BREAK_BESIDE_THEIRS',
+    'alert',
+    "the words of the question `planOrAsk` asks before a second hard break whose paragraph's replacement would take another person's change into its old text: accept it first, or make the break with Track Changes off (#2338). It replaces the refusal of any second break next to a hard break",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
   [
@@ -710,6 +716,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'TAKES_IN',
     'alert',
     "#2291: a line break typed right after a container line's indentation, whose fine write reads otherwise (its split alone on the line makes the list loose, and the text after it leaves the list), where the unit's replacement would fold another person's change into its old text: the editor asks to make it without tracking, which keeps every mark; with no mark there the unit is replaced",
+  ],
+  [
+    'packages/editor/src/blocks/joins.ts',
+    'TAKES_IN',
+    'alert',
+    "#2405, #2413: Backspace at an item's start or in a quote whose tracked write would take another person's mark or comment into the author's old text, and no replacement that leaves it outside reads alike: the editor asks to make it without tracking, which keeps every mark; it wrote the fold before",
   ],
   [
     'packages/format/src/table-widen.ts',
