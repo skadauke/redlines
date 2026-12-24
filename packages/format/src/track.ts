@@ -6574,7 +6574,20 @@ export function trackedEdits(
       }
       throw error;
     }
-    return finish(written, () => recorded.replay());
+    const done = finish(written, () => recorded.replay());
+    // A line break after a container line's indentation whose write holds another person's mark
+    // in its old text: the narrower replacement that keeps it outside, where one reads right
+    // (#2450's third round; in CRLF the same key was asked about, and took it, #2553). Read only
+    // where an escaped opener is in what it writes.
+    if (
+      done.changes.some((change) => change.insert.includes('<!-\\-')) &&
+      breakAfterLineIndent(text, edits) &&
+      holdsTheirs(text, done.changes, ctx.author.handle)
+    ) {
+      const narrower = stretchReplacement(text, edits, recorded.replay());
+      if (narrower && !changesReadOtherwiseInOrders(text, edits, narrower.changes)) return narrower;
+    }
+    return done;
   });
 }
 
