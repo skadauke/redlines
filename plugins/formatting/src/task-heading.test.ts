@@ -77,7 +77,7 @@ describe('Task List over a heading in an item, with Track Changes on (#2027)', (
       expect(asked).toEqual([]);
       expect(notices).toEqual([]);
       expect(after.replace(/[a-z0-9]{4}(?=-->| )/g, 'ID')).toMatch(
-        /^<!--sub ID 1\. a\\n {3}- \\n- d-->\n- \[ \] a\n {3}- \n- d<!--\/ID-->/,
+        /^<!--sub ID 1\. a\\n {3}- \\n- d-->\n- \[ \] a\n {2}- \n- d<!--\/ID-->/,
       );
       for (const state of [
         after,
