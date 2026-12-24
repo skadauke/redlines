@@ -37,6 +37,9 @@ const BLOCKS: [string, (line: string) => string][] = [
   ['table cell', (line) => `| a | b |\n| - | - |\n| ${line} | c |\n`],
 ];
 
+/** Ids enough for every write the format tries. */
+const IDS = ['k3x9', 'm4n5', 'p6q7', 'r8s9', 't2v3', 'w4x5', 'z6b7', 'c8d9'];
+
 describe('an inline format beside their change (#2488)', () => {
   for (const eol of ['\n', '\r\n'])
     for (const [block, wrap] of BLOCKS)
@@ -107,7 +110,7 @@ describe('where nothing narrower than a replacement holding their change reads r
     const from = marked.indexOf('‹');
     const range = { from, to: marked.indexOf('›') - 1 };
     try {
-      trackedFormat(text, range, op, context(ada, ['k3x9', 'm4n5', 'p6q7']));
+      trackedFormat(text, range, op, context(ada, IDS));
     } catch (error) {
       if (error instanceof EditError) return error;
       throw error;
@@ -124,13 +127,7 @@ describe('where nothing narrower than a replacement holding their change reads r
   const bold = { kind: 'inline', format: 'bold', on: true } as const;
 
   it('asks to make it without tracking where that keeps their change pending', () => {
-    for (const [marked, op] of [
-      ['a ‹and›<!--ins b2b2-->\\<!--/b2b2--> y.\n', bold],
-      [
-        'x_ <!--ins b2b2-->q<!--/b2b2--> ‹and›_y.\n',
-        { kind: 'inline', format: 'italic', on: true },
-      ],
-    ] as const) {
+    for (const [marked, op] of [['a ‹and›<!--ins b2b2-->\\<!--/b2b2--> y.\n', bold]] as const) {
       const error = refusalOf(marked, op);
       expect(error.message, marked).toBe(TAKES_IN);
       expect(pendingInTheWay(error)).toBe(false);
@@ -160,4 +157,37 @@ describe('where nothing narrower than a replacement holding their change reads r
       expect(pendingInTheWay(error)).toBe(true);
     }
   });
+});
+
+describe('a format over the author’s own change, with theirs elsewhere in the paragraph (#2493)', () => {
+  // The Epic folded Bo's insertion into the replacement; round 1 asked to accept it, though it is
+  // not in the way: the replacement of the least text that holds Ada's own insertion is written.
+  for (const [marked, op, written] of [
+    [
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--ins k2k2-->vo ‹ch<!--/k2k2-->arlie› delta echo.',
+      { kind: 'inline', format: 'bold', on: true },
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--del t2v3 arlie--><!--ins r8s9-->vo **charlie**<!--/r8s9--> delta echo.',
+    ],
+    [
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo ‹ch<!--ins k2k2-->arl<!--/k2k2-->ie› delta echo.',
+      { kind: 'inline', format: 'code', on: true },
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo <!--del t2v3 chie--><!--ins r8s9-->`charlie`<!--/r8s9--> delta echo.',
+    ],
+    [
+      // Round 1 asked to make it without tracking: Ada's words alone are replaced.
+      'x_ <!--ins b2b2-->q<!--/b2b2--> ‹and›_y.',
+      { kind: 'inline', format: 'italic', on: true },
+      'x_ <!--ins b2b2-->q<!--/b2b2--> <!--sub p6q7 and-->*and*<!--/p6q7-->_y.',
+    ],
+  ] as const) {
+    it(`${op.kind === 'inline' ? op.format : op.kind}: ${marked}`, () => {
+      const text = file(marked.replace('‹', '').replace('›', ''), { b2b2: 'bo', k2k2: 'ada' });
+      const range = { from: marked.indexOf('‹'), to: marked.indexOf('›') - 1 };
+      const done = trackedFormat(text, range, op, context(ada, IDS));
+      const after = applyChanges(text, done.changes);
+      expect(after.slice(0, parse(after).ledgerRange?.from).trimEnd()).toBe(written);
+      expect(parse(after).ledger.marks.b2b2).toEqual(parse(text).ledger.marks.b2b2);
+      expectSound(marked, after);
+    });
+  }
 });

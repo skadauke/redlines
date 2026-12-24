@@ -91,6 +91,7 @@ export type {
 export {
   CODE_LINK,
   CODE_PICTURE,
+  drainAnchorNotices,
   fineFormat,
   trackedFormat,
   trackedFormatRanges,

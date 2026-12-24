@@ -633,6 +633,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'BOX_START', 'widen', 'inventory #149'],
   [
     'packages/format/src/formatting.ts',
+    'codeAcrossAnchor(name, comment)',
+    'keep',
+    "#2493 round 2: Code over part of another person's highlight or comment grows their anchor to the code span's edges (format §5, #1601) and is written; refused, in words that name it, only where §5 places no such anchor (a backtick or `*`, `_`, `~` right outside the span) or the file already has their marker starting a line of text (`line-start-marker`), where no format mark beside it reads right in every order. It replaces THEIRS_FIRST there, which named a decision that doesn't exist",
+  ],
+  [
+    'packages/format/src/formatting.ts',
     "Front matter can't be formatted.",
     'disable',
     'inventory #140',
@@ -1353,6 +1359,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a notice that tells, or shows an error that has its own tier',
   ],
   ['plugins/formatting/src/index.ts', 'ALREADY_CODE', 'disable', 'already a code block'],
+  [
+    'plugins/formatting/src/index.ts',
+    'said',
+    'info',
+    "#2493 round 2, not a refusal; the notice after Code that took another person's highlight or comment out to the code span's edges, which says so (`drainAnchorNotices`)",
+  ],
   [
     'plugins/formatting/src/index.ts',
     'ITEMS_LEFT(...whoseMarks(theirs))',

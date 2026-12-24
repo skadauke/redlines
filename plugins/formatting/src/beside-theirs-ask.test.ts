@@ -35,7 +35,7 @@ function mount(marked: string, tracking: boolean, answers: UntrackedAnswer[]) {
     tracking,
     askUntracked: {
       ask: (_reason, words) => {
-        asked.push(words.title);
+        asked.push(words.detail ? `${words.title} | ${words.detail}` : words.title);
         return Promise.resolve(answers.shift() ?? 'cancel');
       },
       skip: () => false,
@@ -57,7 +57,10 @@ describe('an inline format that only a replacement holding their change could tr
     const cancel = mount(marked, true, ['cancel']);
     expect(cancel.editor.commands.run('format.bold')).toBe(true);
     await settle();
-    expect(cancel.asked).toHaveLength(1);
+    // It names whose change it is, and what happens to it.
+    expect(cancel.asked).toEqual([
+      "This change can't be tracked apart from Bo Chen's pending change next to it. Make the edit without tracking? | Bo Chen's change stays as it is. Without tracking, the edit leaves no change to accept or reject.",
+    ]);
     expect(cancel.editor.getDoc()).toBe(cancel.doc);
     const make = mount(marked, true, ['make']);
     expect(make.editor.commands.run('format.bold')).toBe(true);
@@ -94,4 +97,18 @@ describe('an inline format that only a replacement holding their change could tr
     expect(asked).toEqual([]);
     expect(editor.getDoc()).toContain('**and**');
   });
+});
+
+describe('Code over part of his highlight (#2493)', () => {
+  for (const tracking of [true, false]) {
+    it(`grows his highlight to the code and says so, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const hl = mount('Alpha bravo ‹ch<!--hl b2b2-->arlie›<!--/b2b2--> delta echo.', tracking, []);
+      expect(hl.editor.commands.run('format.code')).toBe(true);
+      const after = hl.editor.getDoc();
+      expect(after).toContain('<!--hl b2b2-->');
+      expect(after.replace(/<!--[^]*?-->/g, '')).toContain('Alpha bravo `charlie` delta echo.');
+      expect(hl.refused).toEqual(["Bo Chen's highlight now covers all of the code."]);
+      expect(hl.asked).toEqual([]);
+    });
+  }
 });

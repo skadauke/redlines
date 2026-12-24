@@ -560,7 +560,10 @@ its case; each is a bug. The list is what has been found, not a count of what is
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at
   the seam of a paragraph made of their insertion, or a deletion's, is written as the replacement of
   the paragraph where the fine form leaves other texts in some orders (`ordersDifferNear`); a run
-  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. The
+  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise.
+  Code over part of their highlight or comment moves its marker to the code span's edge, as §5
+  places an anchor whose end falls in code, and is written beside it where every order reads
+  right (`codeOverTheirAnchor`, #2493). The
   insertion `_f_` between letters (`x ca<ins _f_>é`), whose own file reads the underscores as
   emphasis where its view does not (the marker is punctuation to the run), is a file no key writes
   since #1306: text typed or deleted in the author's own pending change is read at its markers as a
