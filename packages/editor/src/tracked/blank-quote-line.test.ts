@@ -597,7 +597,14 @@ describe('under an empty item, the bytes written', () => {
     `> - a\n>   - b\n>   -<!--sub d4nj \\n>-->\n>x<!--/d4nj-->\n>   two ${BDF}`,
   ]);
   // Two blank lines: the paragraph takes the second's place, one blank line on each side.
-  ROWS.push(['`> -` above two blank lines', '> -\n>\n>\n> two', 1, false, false, '> -\n>\n> x\n>\n> two']);
+  ROWS.push([
+    '`> -` above two blank lines',
+    '> -\n>\n>\n> two',
+    1,
+    false,
+    false,
+    '> -\n>\n> x\n>\n> two',
+  ]);
   for (const [name, doc, at, end, tc, want] of ROWS)
     for (const nl of ['\n', '\r\n'])
       it(`${name}, caret at the ${end ? 'end' : 'start'}, Track Changes ${tc ? 'on' : 'off'}${nl === '\r\n' ? ', CRLF' : ''}`, () => {
