@@ -279,7 +279,11 @@ function lazyLineEdited(text: string, edits: readonly TextChange[]): 'item' | 'r
   // Or a line that looks like one, which the edit makes a lazy line: read in its paragraph, from
   // the blank line above it to the one under it, in the newest view after the edit.
   if (!looksLikeAStart(view.text.slice(view.text.lastIndexOf('\n', lo - 1) + 1))) return false;
-  const after = applyChanges(view.text, edits);
+  // (A move's edits come in the order it makes them, not the text's.)
+  const after = applyChanges(
+    view.text,
+    edits.toSorted((a, b) => a.from - b.from || a.to - b.to),
+  );
   const end = hi + after.length - view.text.length;
   let start = after.lastIndexOf('\n', lo - 1) + 1;
   for (let lines = 0; start > 0 && lines < 200; lines++) {
