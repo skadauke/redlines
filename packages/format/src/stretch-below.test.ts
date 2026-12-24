@@ -21,8 +21,6 @@ import { ada, context } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { newestView } from './views.ts';
 
-const LEDGER =
-  "\n<!-- redlines\n# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-10-30T09:00Z}\n-->\n";
 const IDS = [
   'm7zd',
   'nhd8',
@@ -55,127 +53,127 @@ const bos = (file: string) =>
 const bodyOf = (file: string) => file.slice(0, file.indexOf('\n<!-- redlines'));
 const lines = (file: string) => newestView(file).text.replace(/\r/g, '').split('\n');
 
-// [the shape (list, the block after it, where the caret is, Bo's mark), the start with ‸ for the
-// caret and ⏎ for a line break, the paste, the body written, or 'asked']
+// [the shape (list, the block after it, where the caret is, Bo's mark), the start (its ledger too)
+// with ‸ for the caret and ⏎ for a line break, the paste, the body written, or 'asked']
 const ROWS: [string, string, string, string][] = [
   [
-    'quoted/para/gap+ins-two',
-    'before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9-->⏎‸>⏎> ⏎>⏎> para after⏎',
-    '- pqa\n> - pqb',
-    'before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9--><!--sub dg2p \\n-->⏎- pqa⏎> - pqb<!--/dg2p-->>⏎> ⏎>⏎> para after⏎',
+    "quoted/para/gap+ins-two",
+    "before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9-->⏎‸>⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb",
+    "before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9--><!--sub dg2p \\n-->⏎- pqa⏎> - pqb<!--/dg2p-->>⏎> ⏎>⏎> para after⏎",
   ],
   [
-    'quoted/para/gap+ins-before',
-    'before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎‸>⏎> ⏎>⏎> para after⏎',
-    '- pqa\n> - pqb',
-    'before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two<!--sub dg2p \\n-->⏎- pqa⏎> - pqb<!--/dg2p-->>⏎> ⏎>⏎> para after⏎',
+    "quoted/para/gap+ins-before",
+    "before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎‸>⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb",
+    "before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two<!--sub dg2p \\n-->⏎- pqa⏎> - pqb<!--/dg2p-->>⏎> ⏎>⏎> para after⏎",
   ],
   [
-    'quoted/para/gap+ins-after',
-    'before⏎⏎> - one⏎> - two⏎‸>⏎> ⏎>⏎> para after<!--ins k3x9--> bo<!--/k3x9-->⏎',
-    '- pqa\n> - pqb',
-    'before⏎⏎> - one⏎> - two<!--sub dg2p \\n-->⏎- pqa⏎> - pqb<!--/dg2p-->>⏎> ⏎>⏎> para after<!--ins k3x9--> bo<!--/k3x9-->⏎',
+    "quoted/para/gap+ins-after",
+    "before⏎⏎> - one⏎> - two⏎‸>⏎> ⏎>⏎> para after<!--ins k3x9--> bo<!--/k3x9-->⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb",
+    "before⏎⏎> - one⏎> - two<!--sub dg2p \\n-->⏎- pqa⏎> - pqb<!--/dg2p-->>⏎> ⏎>⏎> para after<!--ins k3x9--> bo<!--/k3x9-->⏎",
   ],
   [
-    'quoted/para/gap+del-one',
-    'before⏎⏎> - <!--del k3x9 o-->⏎>   ne⏎> - two⏎‸>⏎> ⏎>⏎> para after⏎',
-    '* pqa\n> * pqb',
-    'before⏎⏎> - <!--del k3x9 o-->⏎>   ne⏎> - two<!--sub dg2p \\n-->⏎* pqa⏎> * pqb<!--/dg2p-->>⏎> ⏎>⏎> para after⏎',
+    "quoted/para/gap+del-one",
+    "before⏎⏎> - <!--del k3x9 o-->⏎>   ne⏎> - two⏎‸>⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "* pqa\n> * pqb",
+    "before⏎⏎> - <!--del k3x9 o-->⏎>   ne⏎> - two<!--sub dg2p \\n-->⏎* pqa⏎> * pqb<!--/dg2p-->>⏎> ⏎>⏎> para after⏎",
   ],
   [
-    'quoted/none/under+sub-one',
-    'before⏎⏎> - <!--sub k3x9 one-->⏎>   bo<!--/k3x9-->⏎> - two⏎‸> ⏎',
-    '- pqa\n> - pqb',
-    'before⏎⏎> - <!--sub k3x9 one-->⏎>   bo<!--/k3x9-->⏎> - two<!--sub v3pb \\n-->⏎- pqa⏎> - pqb<!--/v3pb-->> ⏎',
+    "quoted/none/under+sub-one",
+    "before⏎⏎> - <!--sub k3x9 one-->⏎>   bo<!--/k3x9-->⏎> - two⏎‸> ⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb",
+    "before⏎⏎> - <!--sub k3x9 one-->⏎>   bo<!--/k3x9-->⏎> - two<!--sub v3pb \\n-->⏎- pqa⏎> - pqb<!--/v3pb-->> ⏎",
   ],
   [
-    'quoted/para/under+ins-before',
-    'before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎> ⏎‸>⏎> para after⏎',
-    '- pqa\n> - pqb\n',
-    'before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two<!--sub j4m9 \\n> -->⏎> ⏎- pqa⏎> - pqb<!--/j4m9-->⏎>⏎> para after⏎',
+    "quoted/para/under+ins-before",
+    "before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎> ⏎‸>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb\n",
+    "before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two<!--sub j4m9 \\n> -->⏎> ⏎- pqa⏎> - pqb<!--/j4m9-->⏎>⏎> para after⏎",
   ],
   [
-    'quoted/para/gap+ins-before',
-    'before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎>⏎> ‸⏎>⏎> para after⏎',
-    '- pqa\n> - pqb\n',
-    'before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two<!--sub t58x \\n>\\n> -->⏎>⏎> - pqa⏎> - pqb⏎<!--/t58x-->⏎>⏎> para after⏎',
+    "quoted/para/gap+ins-before",
+    "before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎>⏎> ‸⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb\n",
+    "before<!--ins k3x9--> bo<!--/k3x9-->⏎⏎> - one⏎> - two<!--sub t58x \\n>\\n> -->⏎>⏎> - pqa⏎> - pqb⏎<!--/t58x-->⏎>⏎> para after⏎",
   ],
   [
-    'quoted/para/gap+ins-two',
-    'before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9-->⏎>‸⏎> ⏎>⏎> para after⏎',
-    '- pqa\n> - pqb\n',
-    'before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9--><!--sub t58x \\n>-->⏎>- pqa⏎> - pqb⏎<!--/t58x-->⏎> ⏎>⏎> para after⏎',
+    "quoted/para/gap+ins-two",
+    "before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9-->⏎>‸⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb\n",
+    "before⏎⏎> - one⏎> - two<!--ins k3x9--> bo<!--/k3x9--><!--sub t58x \\n>-->⏎>- pqa⏎> - pqb⏎<!--/t58x-->⏎> ⏎>⏎> para after⏎",
   ],
   [
-    'quotedNested/para/gap+sub-two',
-    'before⏎⏎> - one⏎>   - <!--sub k3x9 two-->⏎>     bo<!--/k3x9-->⏎‸>⏎> ⏎>⏎> para after⏎',
-    '- pqa\n>   - pqn',
-    'before⏎⏎> - one⏎>   - <!--sub k3x9 two-->⏎>     bo<!--/k3x9--><!--sub dg2p \\n-->⏎- pqa⏎>   - pqn<!--/dg2p-->>⏎> ⏎>⏎> para after⏎',
+    "quotedNested/para/gap+sub-two",
+    "before⏎⏎> - one⏎>   - <!--sub k3x9 two-->⏎>     bo<!--/k3x9-->⏎‸>⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n>   - pqn",
+    "before⏎⏎> - one⏎>   - <!--sub k3x9 two-->⏎>     bo<!--/k3x9--><!--sub dg2p \\n-->⏎- pqa⏎>   - pqn<!--/dg2p-->>⏎> ⏎>⏎> para after⏎",
   ],
   [
-    'quoted/para/gap+cmt-two',
-    'before⏎⏎> - one⏎> - <!--cmt k3x9-->⏎>   two<!--/k3x9-->⏎‸>⏎> ⏎>⏎> para after⏎',
-    '- pqa\n> - pqb\n\n> A sentence.',
-    'before⏎⏎> - one⏎> - <!--cmt k3x9-->⏎>   two<!--/k3x9--><!--sub f738 \\n-->⏎- pqa⏎> - pqb⏎⏎> A sentence.<!--/f738-->>⏎> ⏎>⏎> para after⏎',
+    "quoted/para/gap+cmt-two",
+    "before⏎⏎> - one⏎> - <!--cmt k3x9-->⏎>   two<!--/k3x9-->⏎‸>⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎comments:⏎  k3x9:⏎    by: bo⏎    at: 2026-10-30T09:00Z⏎    quote: |-⏎      two⏎    text: |-⏎      hm⏎-->⏎",
+    "- pqa\n> - pqb\n\n> A sentence.",
+    "before⏎⏎> - one⏎> - <!--cmt k3x9-->⏎>   two<!--/k3x9--><!--sub f738 \\n-->⏎- pqa⏎> - pqb⏎⏎> A sentence.<!--/f738-->>⏎> ⏎>⏎> para after⏎",
   ],
   [
-    'dash/para/gap+ins-two',
-    'before⏎⏎- one⏎- two<!--ins k3x9--> bo<!--/k3x9-->⏎⏎⏎‸⏎para after⏎',
-    '* pqa\n* pqb',
-    'before⏎⏎- one⏎- two<!--ins k3x9--> bo<!--/k3x9--><!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎',
+    "dash/para/gap+ins-two",
+    "before⏎⏎- one⏎- two<!--ins k3x9--> bo<!--/k3x9-->⏎⏎⏎‸⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "* pqa\n* pqb",
+    "before⏎⏎- one⏎- two<!--ins k3x9--> bo<!--/k3x9--><!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎",
   ],
   [
-    'nested/para/gap+del-three',
-    'before⏎⏎- one⏎  - two⏎- <!--del k3x9 t-->⏎  hree⏎⏎‸⏎⏎para after⏎',
-    '- pqa\n- pqb\n\nA sentence.',
-    'before⏎⏎- one⏎  - two⏎- <!--del k3x9 t-->⏎  hree<!--sub m7zd \\n\\n-->⏎⏎- pqa⏎- pqb⏎⏎A sentence.<!--/m7zd-->⏎⏎para after⏎',
+    "nested/para/gap+del-three",
+    "before⏎⏎- one⏎  - two⏎- <!--del k3x9 t-->⏎  hree⏎⏎‸⏎⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n- pqb\n\nA sentence.",
+    "before⏎⏎- one⏎  - two⏎- <!--del k3x9 t-->⏎  hree<!--sub m7zd \\n\\n-->⏎⏎- pqa⏎- pqb⏎⏎A sentence.<!--/m7zd-->⏎⏎para after⏎",
   ],
   [
-    'task/para/gap+ins-one',
-    'before⏎⏎- [ ] one<!--ins k3x9--> bo<!--/k3x9-->⏎- [x] two⏎⏎‸⏎⏎para after⏎',
-    '- pqa\n- pqb\n\nA sentence.',
-    'before⏎⏎- [ ] one<!--ins k3x9--> bo<!--/k3x9-->⏎- [x] two<!--sub m7zd \\n\\n-->⏎⏎- pqa⏎- pqb⏎⏎A sentence.<!--/m7zd-->⏎⏎para after⏎',
+    "task/para/gap+ins-one",
+    "before⏎⏎- [ ] one<!--ins k3x9--> bo<!--/k3x9-->⏎- [x] two⏎⏎‸⏎⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n- pqb\n\nA sentence.",
+    "before⏎⏎- [ ] one<!--ins k3x9--> bo<!--/k3x9-->⏎- [x] two<!--sub m7zd \\n\\n-->⏎⏎- pqa⏎- pqb⏎⏎A sentence.<!--/m7zd-->⏎⏎para after⏎",
   ],
   [
-    'loose/para/gap+ins-one',
-    'before⏎⏎- one<!--ins k3x9--> bo<!--/k3x9-->⏎⏎- two⏎⏎⏎‸⏎para after⏎',
-    '* pqa\n* pqb',
-    'before⏎⏎- one<!--ins k3x9--> bo<!--/k3x9-->⏎⏎- two<!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎',
+    "loose/para/gap+ins-one",
+    "before⏎⏎- one<!--ins k3x9--> bo<!--/k3x9-->⏎⏎- two⏎⏎⏎‸⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "* pqa\n* pqb",
+    "before⏎⏎- one<!--ins k3x9--> bo<!--/k3x9-->⏎⏎- two<!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎",
   ],
   [
-    'num/para/gap+ins-one',
-    'before⏎⏎1. one<!--ins k3x9--> bo<!--/k3x9-->⏎2. two⏎⏎⏎‸⏎para after⏎',
-    '* pqa\n* pqb',
-    'before⏎⏎1. one<!--ins k3x9--> bo<!--/k3x9-->⏎2. two<!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎',
+    "num/para/gap+ins-one",
+    "before⏎⏎1. one<!--ins k3x9--> bo<!--/k3x9-->⏎2. two⏎⏎⏎‸⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "* pqa\n* pqb",
+    "before⏎⏎1. one<!--ins k3x9--> bo<!--/k3x9-->⏎2. two<!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎",
   ],
   [
-    'star3/para/gap+ins-one',
-    'before⏎⏎* one<!--ins k3x9--> bo<!--/k3x9-->⏎* two⏎* three⏎⏎⏎‸⏎para after⏎',
-    '* pqa\n* pqb',
-    'before⏎⏎* one<!--ins k3x9--> bo<!--/k3x9-->⏎* two⏎* three<!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎',
+    "star3/para/gap+ins-one",
+    "before⏎⏎* one<!--ins k3x9--> bo<!--/k3x9-->⏎* two⏎* three⏎⏎⏎‸⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "* pqa\n* pqb",
+    "before⏎⏎* one<!--ins k3x9--> bo<!--/k3x9-->⏎* two⏎* three<!--sub h5d2 \\n\\n\\n-->⏎⏎⏎* pqa⏎* pqb<!--/h5d2-->⏎para after⏎",
   ],
   [
-    'dash/para/gap+sub-before',
-    '<!--sub k3x9 before-->⏎‸⏎bo<!--/k3x9-->⏎⏎- one⏎- two⏎⏎⏎⏎para after⏎',
-    '- pqa\n- pqb\n',
+    "dash/para/gap+sub-before",
+    "<!--sub k3x9 before-->⏎‸⏎bo<!--/k3x9-->⏎⏎- one⏎- two⏎⏎⏎⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n- pqb\n",
     'asked',
   ],
   [
-    'dash/para/gap+cmt-before',
-    '<!--cmt k3x9-->⏎‸⏎before<!--/k3x9-->⏎⏎- one⏎- two⏎⏎⏎⏎para after⏎',
-    '- pqa\n- pqb\n',
+    "dash/para/gap+cmt-before",
+    "<!--cmt k3x9-->⏎‸⏎before<!--/k3x9-->⏎⏎- one⏎- two⏎⏎⏎⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎comments:⏎  k3x9:⏎    by: bo⏎    at: 2026-10-30T09:00Z⏎    quote: |-⏎      before⏎    text: |-⏎      hm⏎-->⏎",
+    "- pqa\n- pqb\n",
     'asked',
   ],
   [
-    'quoted/para/gap+sub-before',
-    '<!--sub k3x9 before-->⏎‸⏎bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎>⏎> ⏎>⏎> para after⏎',
-    '- pqa\n> - pqb\n',
+    "quoted/para/gap+sub-before",
+    "<!--sub k3x9 before-->⏎‸⏎bo<!--/k3x9-->⏎⏎> - one⏎> - two⏎>⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
+    "- pqa\n> - pqb\n",
     'asked',
   ],
   [
-    'quoted/para/gap+cmt-before',
-    '<!--cmt k3x9-->⏎‸⏎before<!--/k3x9-->⏎⏎> - one⏎> - two⏎>⏎> ⏎>⏎> para after⏎',
-    '- pqa\n> - pqb\n',
+    "quoted/para/gap+cmt-before",
+    "<!--cmt k3x9-->⏎‸⏎before<!--/k3x9-->⏎⏎> - one⏎> - two⏎>⏎> ⏎>⏎> para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎comments:⏎  k3x9:⏎    by: bo⏎    at: 2026-10-30T09:00Z⏎    quote: |-⏎      before⏎    text: |-⏎      hm⏎-->⏎",
+    "- pqa\n> - pqb\n",
     'asked',
   ],
 ];
@@ -184,7 +182,7 @@ describe('blocks put below a list that holds his change: the blank stretch repla
   for (const [shape, start, paste, written] of ROWS) {
     for (const eol of ['\n', '\r\n'] as const) {
       it(`${shape}: ${JSON.stringify(paste)}${eol === '\n' ? '' : ' (CRLF)'}`, () => {
-        const marked = `${start.replaceAll('⏎', '\n')}${LEDGER}`.replace(/\n/g, eol);
+        const marked = start.replaceAll('⏎', '\n').replace(/\n/g, eol);
         const at = marked.indexOf('‸');
         const text = marked.replace('‸', '');
         const edit = { from: at, to: at, insert: paste.replace(/\n/g, eol) };

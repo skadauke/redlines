@@ -110,13 +110,14 @@ describe('blocks pasted below a list that holds another person’s change (#2320
       '* pqa\n> * pqb',
       'stretch',
     ],
-    // Three items and his deletion are more marks than the orders are read for: asked.
+    // Three items: the blank stretch replaced, one mark beside his deletion (#2435's review, round
+    // 3), where the writer's form with a split for each item was more marks than are read.
     [
-      'his change in the quote’s next block, three items: asked',
+      'his change in the quote’s next block, three items: the blank stretch replaced',
       '> * item 0 words\n> * item 1 words\n> * item 2 words\n> * item 3 words\n>\n> \n>\n> para <!--del k3x9 bo--> after\n' +
         LEDGER,
       '* pq0\n> * pq1\n> * pq2',
-      'asked',
+      'stretch',
     ],
   ];
   for (const [name, text, insert, wanted] of rows) {
@@ -136,7 +137,7 @@ describe('blocks pasted below a list that holds another person’s change (#2320
         expect(body).toMatch(/^- one <!--ins k3x9-->other<!--\/k3x9-->\r?\n- <!--sub /);
       } else if (wanted === 'stretch') {
         // Only the quote's blank stretch under the list is in the replacement's old text.
-        expect(body).toMatch(/two<!--sub [a-z0-9]{4} \\n>\\n> -->/);
+        expect(body).toMatch(/(two|item 3 words)<!--sub [a-z0-9]{4} \\n>\\n> -->/);
         expect(readsOtherAsIs(file)).toBe(false);
       } else {
         expect(body).not.toContain('<!--sub ');

@@ -137,7 +137,7 @@ import {
 import { applyChanges } from './changes.ts';
 import { TAKES_IN } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
-import { reject } from './decide.ts';
+import { reject, rejectAll } from './decide.ts';
 import { trackedFormat } from './formatting.ts';
 import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
@@ -7316,6 +7316,27 @@ function insertedAfterBlockAbove(
     const first = minOf(ends.map((e) => e.from));
     const last = maxOf(ends.map((e) => e.to));
     if (ordersReadNear(file, first, last) !== 'alike') return false;
+    // A mark on the body's last blank lines, before the ledger: rejecting every mark of the file
+    // there can lose a line break of the original (a paste in front of a quote's `>` on the line
+    // under the list, where the original's last line is `> `). Read there only, as the file's
+    // decisions read, since it costs the file (#2435's review, round 3).
+    // (the ledger's range starts with the blank lines in front of its comment)
+    const ledger = text.indexOf('<!-- redlines', body);
+    const atEnd = (c: TextChange) =>
+      c.from <= (ledger < 0 ? text.length : ledger) &&
+      /^\s*$/.test(text.slice(Math.min(c.from, body), body)) &&
+      c.insert.includes('<!--') &&
+      !c.insert.includes('<!-- redlines');
+    if (done.changes.some(atEnd)) {
+      try {
+        if (newestView(applyChanges(file, rejectAll(file))).text !== originalView(file).text) {
+          return false;
+        }
+      } catch (error) {
+        if (error instanceof EditError) return false;
+        throw error;
+      }
+    }
     return true;
   }
 }
