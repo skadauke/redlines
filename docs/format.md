@@ -2473,6 +2473,21 @@ end it for every other reader, so there they are refused. Accepting a split
 removes the marker. Rejecting it removes the marker and the break, and the original view leaves the
 break out.
 
+**Return at the start of an item's text that begins with another person's change.** Where an
+item's text starts with another person's pending insertion, substitution or deletion, the split of
+Return there stands in front of its opener, which then follows the new item's bullet, where it
+starts no line: `- aa`⏎`- <!--split m2bd-->`⏎`- <!--ins k3x9-->Z<!--/k3x9-->bb` (#2406). Their
+change stays whole and theirs, and goes down with the item's text. The caret on either side of the
+hidden opener is the same place to the eye, and the split is written there from both. Past the
+opener, the split stood inside their insertion, and rejecting the author's changes no longer gave
+the file back. The same holds where their opener is alone on the item's line with its carrier, as the format
+writes a change typed at an item's text start (`- <!--ins k3x9-->`⏎`  Z<!--/k3x9-->bb`): from the
+caret before the opener or after the carrier, the split goes in front of the opener. The caret
+after the carrier is the same place to the eye, and the edit is made and judged there. Where that
+write would take another person's mark in (a callout's first item), the edit is written as before,
+and refused. A task's caret after the carrier is still asked about, since the new item's box with
+nothing after it reads otherwise (#2500).
+
 **A blank line and an item in an item's text.** An empty item can't start a list under a line of
 text, so Return at the start of the first item of a list that stands under the text of its own
 item, which puts an empty item above it, puts a blank line between the text and the new list, and
@@ -2890,7 +2905,25 @@ the list.
 
 A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
 next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
-on the line after it. GFM reads the box and the text on the next line as the item's, and no reader
+on the line after it. A replacement of a task's text, or of its first block, where no edit is in
+front of the box's end, starts after the box too (`- [x] <!--sub k3x9 two-->`⏎`  two`⏎`- [ ] pqa`…,
+items that hold code pasted at a task's end, #2043), except over another person's mark or a
+comment in the text after the box, which that replacement would hold: only where that write fails,
+or isn't tried, or the edit is white space typed right after the box, does the replacement take the
+box in, from the bullet's end. Tasks pasted into an empty item that is no task, after another
+item, are written with the item's marker again, so that the change holds the marker and the box
+stays behind it (`- one<!--sub k3x9 \n- -->`⏎`- [ ] pqa`…): an insertion after the bullet would put
+its opener between the bullet and the new box, where a reader with GFM's task lists draws no
+checkbox. Pasted at the start of an item after another, they are new items at the end of the
+previous one, the item left as it is (`- one<!--ins k3x9--><!--split m2bd-->`⏎`- [ ] pqa`…). In a
+list's first item the change would start at the list's start, and be the list's replacement: it is
+written so only where no pending mark or comment is in the list, another person's or the author's
+own (rejecting the paste would take her earlier words with it), and else as an insertion after the
+bullet, which keeps every mark (its box is then drawn as text, #2545). The items go in at the
+previous item's end only after a line of its paragraph's text; after a fence, code, a table, a
+quote or a nested list, as an insertion after the bullet. Tasks that hold code, pasted into an item
+that is no task in a list that holds a task, are typed as text, where the code block is refused as
+before (#2545). GFM reads the box and the text on the next line as the item's, and no reader
 shows that line break: the suites' oracle reads it as the space of `- [ ] Three` (§12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
