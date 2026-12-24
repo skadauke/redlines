@@ -241,10 +241,11 @@ describe('a list type changes its own level only (#2339)', () => {
         off: {
           caret: '- pw⏎  1. c‸w⏎  1. sw⏎     - kw <ins>bo</ins>⏎- d',
         },
+        // Bo's insertion stays a change of its own inside the sibling's change of kind (#2252):
+        // the list is numbered as Track Changes off numbers it, with nothing left out.
         on: {
-          caret: '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw⏎    - kw <ins>bo</ins>⏎- d',
-          refusal:
-            "Some items of this list keep their type beside another person's pending change: accept or reject it, then change them.",
+          caret:
+            '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  1. <fmt was=ul was=column=2>⏎     sw⏎     - kw <ins>bo</ins></fmt>⏎- d',
         },
       },
       {

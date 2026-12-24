@@ -32,7 +32,9 @@ isn't held*, and a gap is a bug.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
    no fine form can write soundly is written as a replacement of the smallest unit that holds it,
    with other people's pending changes in its old text (except on a link reference definition's
-   lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997),
+   lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997;
+   and a block command, which keeps their edit a change of its own inside a change of kind where a
+   bounded reading proves every order alike: #2252, format §3.12),
    or, where no unit can be written, made
    without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). One
    exception: a list command that touches an item with no text never takes a pending change or a
@@ -484,6 +486,15 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
+
+- A block command whose change of kind would keep another person's change live (#2252) is read in
+  the blocks it changes and one block on each side, not the whole file: a mark further away that a
+  decision there could reach is not read. Rejecting the change of kind is refused where their
+  opener would then start a line, so a list's or a quote's marker in front of their mark at a
+  paragraph's start falls back to the replacement that takes their mark in (#2563). The check that
+  a decision refused in some order counts as reading otherwise (`refusedIsOtherwise` of
+  `ordersReadNear`) is kept, but no row found so far tells it from the others: 2,230 rows of the
+  review's families and a search of mixed marks run the same with it off.
 
 - A tracked letter typed inside a reference link's label (`See [foo] here.`, `[food]: …` elsewhere)
   is written inside the brackets, where the file reads no link and the newest view reads one: the

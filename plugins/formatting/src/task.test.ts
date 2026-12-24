@@ -147,10 +147,13 @@ describe('task boxes that cannot change', () => {
     const notices: string[] = [];
     const editor = mount(doc, true, notices);
     click(editor, 0);
-    // The item is a replacement that holds Bob's insertion in its old text (format §3.12, #808).
+    // A change of the box's state beside Bob's insertion, which stays a change of its own (#2252);
+    // the replacement that held it in its old text (format §3.12, #808) only where that can't hold.
     expect(notices).toEqual([]);
-    expect(editor.getDoc()).toContain('<!--sub');
-    expect(editor.getDoc()).toContain('[x] item');
+    expect(editor.getDoc()).toMatch(
+      /^- \[x\] item <!--ins bbk2-->added<!--\/bbk2--><!--fmt [a-z0-9]{4} \+check-->/,
+    );
+    expect(editor.getDoc()).not.toContain('<!--sub');
   });
 
   it('checks the box over a pending change that follows the bracket', () => {

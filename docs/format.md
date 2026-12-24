@@ -400,7 +400,9 @@ code `inside-code`, except that code can be turned off in code.
 **Other people's changes.** A tracked format change is refused (with Track Changes off it is written
 beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
-message "Accept or reject the changes in this paragraph first." (`no-legal-placement`). The
+message "Accept or reject the changes in this paragraph first." (`no-legal-placement`); a block
+command writes a change of kind around their change instead, where one holds ("Another person's
+change in a block a command changes", §3.12, #2252). The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
 an insertion with a break in it joins two paragraphs. Comments and highlights don't count, and nor
 do changes in other paragraphs, though those in the same list, table or block quote are tried with
@@ -1332,8 +1334,10 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   live, and nothing is struck. Each paragraph is then a quote of its own (`> One⏎⏎> Two`), where
   Track Changes off makes one quote of them: a mark of a change of type changes one block, and a
   `>` line between two of them would belong to no mark, so rejecting both would leave an empty
-  quote. Where another person's change in a paragraph leaves no place for the mark, it is the
-  replacement that Paragraph › Quote wrote, byte for byte (`quote-level.test.ts`).
+  quote. Another person's pending insertion, deletion or substitution in a paragraph's text stays a
+  change of its own inside that paragraph's mark, where the bounded reading of §3.12 proves it
+  ("Another person's change in a block a command changes", #2252). Where it leaves no place for the
+  mark, it is the replacement that Paragraph › Quote wrote, byte for byte (`quote-level.test.ts`).
 - *Tracked, a replacement where no change of kind can say it.* A heading, a list or its items,
   code, a table, a quote in a quote or in an item, a quote of several blocks, a quote with a lazy
   line or no space after its `>`, and an alert: a heading's or a list's type is what stays, and a
@@ -5027,6 +5031,46 @@ decision (`besideDelimiter` in `table-settle.ts`; a backslash counts there as `*
 as asked when none does. A change that holds the whole table, another person's replacement of it, is one
 of the decisions read. An untracked edit that cuts a delimiter of a pending bold is not widened: it is no
 tracked write.
+
+**Another person's change in a block a command changes (#2252).** A block command (a heading,
+Body on a heading, Bullets, Numbers, Checkboxes, Quote, a task's box) on a block that holds another person's
+pending insertion, deletion or substitution, tracked, where the write as before would take their
+change into a replacement's old text or is refused, writes a change of kind around the block's
+text where one holds there (a task's box checked beside it too), and their edit stays a change of
+its own: live, theirs,
+with its own card (`<!--fmt m7w2 was=p-->⏎⏎## a1 one <!--ins k3x9-->Z<!--/k3x9--> three.<!--/m7w2-->`).
+The author's change of kind holds none of theirs, so accepting it asks nothing (#2398's question is
+for a replacement that holds their change). It is kept only where a bounded reading proves it:
+read once for the command, on the blocks its changes touch and one block on each side, with the
+ledger's entries for the marks there alone (a tight bullet list of one-line items beside them is
+read from its item next to them), every order of deciding the marks there reads as its newest
+view and refuses no decision, every other person's mark is live and theirs, accepting the
+author's marks gives the bytes Track Changes off writes, and rejecting them gives the bytes
+before, or the same with another person's older-form opener at the paragraph's start on a line of
+its own (§3.3), which reads alike. Under a heading's `#`s their opener at the start of the
+paragraph's text starts no line, and stays where it is. Where a command takes the first item of a
+list out of the list as one block (a heading, Body) and their change is in the rest of the list,
+the item alone is replaced, from its marker, and their change stays out of the replacement
+(`<!--sub m7w2 - a1 one.-->⏎## a1 one.<!--/m7w2-->⏎- b1 <!--ins k3x9-->Z<!--/k3x9--> two.`), where
+the item is one item in the newest view and their change is in no other item of it; with their
+change in the item right under it, which the item's replacement reaches, it is written as before.
+
+It is not kept, and the command writes as before it (a replacement that takes their change into
+its old text, whose card says so and whose Accept asks first, #2398, or the refusal or the
+question it gave), where:
+- the reading is past its bounds: more than four marks in the blocks it reads, more than a hundred
+  states, or more than 8 KB of those blocks;
+- their opener starts the paragraph's text and the command puts a list's marker or a quote's in
+  front of it: rejecting the author's change of kind would leave their opener at the start of the
+  line (§3.2), and decide refuses it (#2563);
+- another person's pending deletion or substitution above holds a line that opens raw HTML that
+  runs past a blank line (`<pre>`, `<script>`, `<style>`, `<textarea>`): rejecting it could reopen
+  the block over the change of kind;
+- no change of kind says the command (above: a heading, an item or a quote in a quote put in a
+  quote, a nested item, a lazy line, a heading's run, a paragraph with a hard break); where Track
+  Changes on refused those before, it still does.
+
+Comments and highlights are no changes: they stay where they are, as before.
 
 **The old text holds other people's marks.** The old text of a replacement may hold another
 person's pending marks, in a table's cells and elsewhere: they stay in the payload, and every

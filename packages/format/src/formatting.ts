@@ -62,6 +62,7 @@ import {
   BOX_IN_HEADING,
   TAKES_IN,
   isBlockOp,
+  kindTrial,
   narrowerMovePlanned,
   narrowerOrAsBefore,
   planBlock,
@@ -69,6 +70,8 @@ import {
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds, theirsKeptOut, widenedAtOnce } from './edits-widen.ts';
+import { excerptOf } from './excerpt.ts';
+import { maxOf, minOf } from './many.ts';
 import { besideGrid } from './grid-beside.ts';
 import { GRID_TRACK, closedUnder, gridEdits, gridParts, gridsStand } from './grid-table.ts';
 import type { GridEdits } from './grid-table.ts';
@@ -78,6 +81,7 @@ import type { Unit } from './widen-units.ts';
 import { foldsOwn, refusedFor, widenedCellFormat } from './table-widen.ts';
 import {
   heardAsTables,
+  ordersReadNear,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   forgetWidenings,
@@ -85,6 +89,7 @@ import {
   Untrackable,
   widen,
   widenedSoFar,
+  firstItemOutOn,
 } from './widen.ts';
 import {
   DELIMITER,
@@ -130,8 +135,9 @@ import {
 import type { Place } from './inline.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { markerRanges } from './markers.ts';
-import { serializeLedger } from './ledger-write.ts';
+import { serializeLedger, setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
+import { heldChangesOf } from './payload-marks.ts';
 import { scan } from './scan.ts';
 import { fineEdits as trackedEdits, type TrackedEdits } from './track.ts';
 import type {
@@ -1464,6 +1470,7 @@ function planFormat(
   tracked: boolean,
   author: Person | undefined,
   shared?: Planning,
+  kindPast?: KindPast,
 ): Plan {
   if (range.from < 0 || range.to < range.from || range.to > text.length) {
     throw new RangeError(
@@ -1551,7 +1558,13 @@ function planFormat(
         throw others ? refused(IN_PARAGRAPH) : error;
       }
       if (!plan) continue;
-      if (others || (tracked && othersIn(planning, plan.extent))) throw refused(IN_PARAGRAPH);
+      if (others || (tracked && othersIn(planning, plan.extent))) {
+        // A change of kind, written around the text, keeps another person's change in it a change
+        // of its own (format §3.12, #2252): tried first, and kept only where the bounded reading
+        // proves every order alike (`keptKind`).
+        if (plan.kind !== 'mark' || !kindPast?.on) throw refused(IN_PARAGRAPH);
+        kindPast.used = true;
+      }
       taken = plan.extent.to;
       const lines = {
         from: Math.min(near.from, plan.extent.from),
@@ -1629,6 +1642,27 @@ function planFormat(
 function bodyWithoutEnd(text: string, parsed: Parsed = parse(text)): string {
   const range = parsed.ledgerRange;
   return (range ? text.slice(0, range.from) : text).replace(/[\r\n]+$/, '');
+}
+
+/**
+ * `body` with each opener of a mark that starts a paragraph's text at the top level, in the older
+ * form (`<!--ins k3x9-->Z…`), on a line of its own (`<!--ins k3x9-->⏎⏎Z…`), as the next edit writes
+ * it (format §3.3): the same text, id and author, which accept and reject read alike (#2252).
+ */
+function openersOnTheirLines(body: string, eol = body.includes('\r\n') ? '\r\n' : '\n'): string {
+  const breaks: number[] = [];
+  for (const mark of parse(body).marks) {
+    const [first] = mark.segments;
+    if (!first || first.carrier) continue;
+    const at = first.open.from;
+    if (at !== 0 && !/\n[ \t]*\r?\n$/.test(body.slice(0, at))) continue;
+    if (!/^[^\s<]/.test(body.slice(first.open.to))) continue;
+    breaks.push(first.open.to);
+  }
+  let out = body;
+  for (const at of breaks.toSorted((x, y) => y - x))
+    out = out.slice(0, at) + eol + eol + out.slice(at);
+  return out;
 }
 
 /** The message of a change that came out other than it should. */
@@ -2106,7 +2140,9 @@ function walkOrders(
     if (reading === 'otherwise' || wrongIn(a) > wrongIn(b)) throw refused(NEAR_PENDING);
     if (reading === 'unsure') throw new TryEveryMark();
     if (fresh.length > 0 && undecided.length === 0 && !accepted) {
-      if (bodyWithoutEnd(a, parsedOf(a)) !== bodyWithoutEnd(b, parsedOf(b))) {
+      const bodyA = bodyWithoutEnd(a, parsedOf(a));
+      const bodyB = bodyWithoutEnd(b, parsedOf(b));
+      if (bodyA !== bodyB && bodyA !== openersOnTheirLines(bodyB, eolOf(b))) {
         throw refused(NEAR_PENDING);
       }
     }
@@ -2488,17 +2524,21 @@ export function trackedFormat(
   ctx: EditContext,
 ): TrackedEdits {
   return withDialect(ctx.dialect, () =>
-    op.kind === 'quote'
-      ? quoteTracked(text, range, op.on, ctx)
-      : // Beside a grid table, never another person's change in the old text (#2289).
-        besideGrid(
-          text,
-          ctx,
-          formatOrWidened(text, range, op, ctx),
-          () => formatOnView(text, range, op),
-          () => untrackedFormat(text, range, op, { dialect: ctx.dialect }),
-        ),
+    blockCommand(text, op, ctx, (made) => trackedFormatIn(text, range, op, made)),
   );
+}
+
+function trackedFormatIn(text: string, range: Range, op: FormatOp, ctx: EditContext): TrackedEdits {
+  return op.kind === 'quote'
+    ? quoteTracked(text, range, op.on, ctx)
+    : // Beside a grid table, never another person's change in the old text (#2289).
+      besideGrid(
+        text,
+        ctx,
+        formatOrWidened(text, range, op, ctx),
+        () => formatOnView(text, range, op),
+        () => untrackedFormat(text, range, op, { dialect: ctx.dialect }),
+      );
 }
 
 /** A format change as a tracked change: in a grid table its own form, else its fine form, or where
@@ -2734,7 +2774,18 @@ export function trackedFormatRanges(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => {
+  return withDialect(ctx.dialect, () =>
+    blockCommand(text, op, ctx, (made) => trackedFormatRangesIn(text, ranges, op, made)),
+  );
+}
+
+function trackedFormatRangesIn(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+): TrackedEdits {
+  {
     if (op.kind === 'quote') {
       const [range, ...more] = ranges;
       if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
@@ -2751,7 +2802,7 @@ export function trackedFormatRanges(
         (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
       );
     }
-  });
+  }
 }
 
 /** A range that lies in the text, or the error every writer throws for one that doesn't. */
@@ -2937,9 +2988,220 @@ function formatTracked(
   // Lines moved back under a narrower marker, where that write is refused, stay where they stood,
   // as before #2477: with the ids the first try drew.
   const recorded = recordIds(ctx);
-  return narrowerOrAsBefore(
-    () => formatTrackedOnce(text, ranges, op, recorded.ctx, checking),
-    () => formatTrackedOnce(text, ranges, op, recorded.replay(), checking),
+  const once = (made: EditContext, kindPast?: KindPast) =>
+    narrowerOrAsBefore(
+      () => formatTrackedOnce(text, ranges, op, made, checking, kindPast),
+      () => formatTrackedOnce(text, ranges, op, recorded.replay(), checking, kindPast),
+    );
+  if (!kindOn || !kindTry) return once(recorded.ctx);
+  return kindOrAsBefore(text, ranges, op, ctx, once, recorded);
+}
+
+/**
+ * A block command's write (#2252): as before first, with a list's first item taken out alone where
+ * the command takes it out of the list (a heading, Body: `firstItemOut`); and only where that write
+ * takes another person's change into a replacement's old text, or is refused, the change of kind
+ * that keeps their change a change of its own (`kindTry`), where the bounded reading proves it.
+ * As before where `withoutKindPast` turns it off.
+ */
+function blockCommand(
+  text: string,
+  op: FormatOp,
+  ctx: EditContext,
+  run: (made: EditContext) => TrackedEdits,
+): TrackedEdits {
+  if (!isBlockOp(op) || !kindOn) return run(ctx);
+  const was = { item: firstItemOutOn.on, kind: kindTry, trial: kindTrial.on };
+  firstItemOutOn.on = op.kind === 'block' && /^(?:p|h[1-6])$/.test(op.to);
+  const recorded = recordIds(ctx);
+  try {
+    kindTry = false;
+    kindTrial.on = false;
+    let before: TrackedEdits | undefined;
+    let failure: unknown;
+    try {
+      before = run(recorded.ctx);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      failure = error;
+    }
+    if (before && !foldsOthers(text, before, ctx.author.handle)) return before;
+    kindTry = true;
+    kindTrial.on = true;
+    try {
+      const kind = run(recorded.replay());
+      if (!foldsOthers(text, kind, ctx.author.handle)) return kind;
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+    if (before) return before;
+    throw failure;
+  } finally {
+    firstItemOutOn.on = was.item;
+    kindTry = was.kind;
+    kindTrial.on = was.trial;
+  }
+}
+
+/** Whether a new replacement of `written` holds another person's pending change in its old text. */
+function foldsOthers(text: string, written: TrackedEdits, me: string): boolean {
+  if (!text.includes('<!--')) return false;
+  const ids = new Set(written.markIds);
+  const parsed = parse(applyChanges(text, written.changes));
+  return parsed.marks.some(
+    (mark) =>
+      ids.has(mark.id) &&
+      heldChangesOf(parsed, mark).some((held) => held.entry.by !== me && !ids.has(held.id)),
+  );
+}
+
+/** Whether `formatTracked` tries the change of kind (`blockCommand`'s second write). */
+let kindTry = false;
+
+/** `formatTracked`'s write with the change of kind tried first (#2252). */
+function kindOrAsBefore(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+  once: (made: EditContext, kindPast?: KindPast) => TrackedEdits,
+  recorded: ReturnType<typeof recordIds>,
+): TrackedEdits {
+  // A change of kind over another person's change, where the bounded reading proves it (#2252);
+  // else the write as before, which takes their change into a replacement (§3.12).
+  const kind: KindPast = { on: true, used: false };
+  try {
+    const written = once(recorded.ctx, kind);
+    if (!kind.used || keptKind(text, ranges, op, ctx, written)) return written;
+  } catch (error) {
+    if (!kind.used || !(error instanceof EditError)) throw error;
+  }
+  return once(recorded.replay());
+}
+
+/** Whether a change of kind may stand over another person's change: `on`, asked; `used`, it did. */
+interface KindPast {
+  on: boolean;
+  used: boolean;
+}
+
+/** Whether block commands try the change of kind over another person's change (#2252); off only in
+ * the differential that compares with the writes before it. */
+let kindOn = true;
+
+/** `run` as block commands were written before #2252. */
+export function withoutKindPast<T>(run: () => T): T {
+  const was = kindOn;
+  kindOn = false;
+  try {
+    return run();
+  } finally {
+    kindOn = was;
+  }
+}
+
+/** The longest stretch of body the reading of a change of kind takes, in characters: past it the
+ * change of kind is not kept (#2252). */
+const KIND_BYTES = 8_192;
+
+/**
+ * Whether a change of kind written over another person's pending change holds (#2252), read once
+ * for the command on the blocks its changes touch and one block on each side (`excerptOf`), with
+ * the ledger's entries for the marks there alone, never the whole of a long file: every other
+ * person's mark is live and theirs, every order of deciding the marks there reads as its newest view
+ * and refuses no decision (`ordersReadNear`: four marks at most, and a hundred states), accepting
+ * the author's new marks gives the bytes Track Changes off writes, and rejecting them the bytes
+ * before. Past the bounds it does not hold: the write as before.
+ */
+function keptKind(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+  written: TrackedEdits,
+): boolean {
+  const [range] = ranges;
+  if (!range || ranges.length !== 1 || written.markIds.length === 0) return false;
+  const parsed = parse(text);
+  const ledger = parsed.ledgerRange?.from ?? text.length;
+  const body = written.changes.filter((change) => change.from < ledger);
+  if (body.length === 0) return false;
+  // Raw HTML that a pending deletion above could reopen over the change (#2252's third point).
+  if (rawAboveInPending(text, parsed, minOf(body.map((change) => change.from)))) return false;
+  const whole = applyChanges(text, written.changes);
+  // The blocks around the changes in the file before, and the same blocks with the changes made,
+  // each with the ledger's entries for its marks.
+  const part = excerptOf(text, parsed, body, { shortest: 0, items: true });
+  const at = (n: number) => (part ? part.toExcerpt(n) : n);
+  const bodyAt = part?.ledgerAt ?? ledger;
+  const local = body.map((change) => ({ ...change, from: at(change.from), to: at(change.to) }));
+  const head = part ? part.text.slice(0, part.ledgerAt) : text.slice(0, ledger);
+  const ledgerAfter = parse(whole).ledgerRange?.from ?? whole.length;
+  const before = { text: part ? trimmedLedger(part.text) : text, ledgerAt: bodyAt };
+  const after = {
+    text: trimmedLedger(applyChanges(head, local) + whole.slice(ledgerAfter)),
+    ledgerAt: positionAfter(local, bodyAt),
+  };
+  const low = minOf(local.map((change) => change.from));
+  const lowAfter = positionAfter(local, low);
+  const highAfter = maxOf(local.map((change) => positionAfter(local, change.to)));
+  if (before.ledgerAt > KIND_BYTES || after.ledgerAt > KIND_BYTES) return false;
+  try {
+    const read = parse(after.text);
+    const others = parse(before.text).marks.filter((mark) => mark.entry.by !== ctx.author.handle);
+    if (
+      !others.every((mark) =>
+        read.marks.some((m) => m.id === mark.id && m.entry.by === mark.entry.by),
+      )
+    ) {
+      return false;
+    }
+    if (ordersReadNear(after.text, lowAfter, highAfter, true) !== 'alike') {
+      return false;
+    }
+    // Rejected, the file before, or the same with another person's older-form opener on a line of
+    // its own (format §3.3), which reads alike.
+    const rejected = bodyWithoutEnd(
+      applyChanges(after.text, rejectMarks(after.text, written.markIds)),
+    );
+    const old = bodyWithoutEnd(before.text);
+    if (rejected !== old && rejected !== openersOnTheirLines(old, eolOf(text))) return false;
+    const caret = { from: at(range.from), to: at(range.to) };
+    const untracked = formatUntracked(before.text, caret, op, ctx, { everyMark: true });
+    const accepted = applyChanges(after.text, acceptMarks(after.text, written.markIds));
+    return bodyWithoutEnd(accepted) === bodyWithoutEnd(applyChanges(before.text, untracked));
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
+}
+
+/** `text` with a ledger of the entries of its body's marks and threads alone. */
+function trimmedLedger(text: string): string {
+  const parsed = parse(text);
+  if (!parsed.ledgerRange) return text;
+  const ids = new Set(parsed.marks.map((mark) => mark.id));
+  const marks = Object.fromEntries(
+    Object.entries(parsed.ledger.marks).filter(([id]) => ids.has(id)),
+  );
+  const comments = parsed.ledger.comments.filter((thread) => ids.has(thread.id));
+  return applyChanges(text, setLedger(text, { ...parsed.ledger, marks, comments }));
+}
+
+/** Whether another person's pending deletion or substitution above `at` holds a line that opens raw
+ * HTML of the kinds that run past a blank line (`<pre>`, `<script>`, `<style>`, `<textarea>`):
+ * rejecting it could reopen the block over what is below. */
+function rawAboveInPending(text: string, parsed: Parsed, at: number): boolean {
+  return parsed.marks.some(
+    (mark) =>
+      (mark.kind === 'del' || mark.kind === 'sub') &&
+      mark.segments[0]!.open.from < at &&
+      /<(?:pre|script|style|textarea)\b/i.test(
+        text.slice(
+          mark.segments[0]!.open.from,
+          (mark.segments.at(-1)!.close ?? mark.segments.at(-1)!.open).to,
+        ),
+      ),
   );
 }
 
@@ -2949,6 +3211,7 @@ function formatTrackedOnce(
   op: FormatOp,
   ctx: EditContext,
   checking: Checking,
+  kindPast?: KindPast,
 ): TrackedEdits {
   const [first] = ranges;
   if (first === undefined) return { changes: [], markIds: [], extendedIds: [] };
@@ -2959,7 +3222,7 @@ function formatTrackedOnce(
   // From the last, as formatting one range after the other would: the first refusal is the last
   // cell's.
   for (const range of ranges.toReversed()) {
-    const plan = planFormat(text, range, op, true, ctx.author, planning);
+    const plan = planFormat(text, range, op, true, ctx.author, planning, kindPast);
     planning = plan.planning;
     blocks.push(...plan.blocks);
   }

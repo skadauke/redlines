@@ -6,7 +6,9 @@
 // - Every change the list's replacement would take in is the author's own: asked as the block keys
 //   ask (format §3.13), "Making this edit accepts your … pending changes"; Make Edit accepts them
 //   and makes the command tracked on the list they leave, Cancel changes nothing.
-// - Another person's change would be taken in: refused, in words that say what to do.
+// - Another person's change in the list: a first item is taken out alone, from its marker, and
+//   their change stays theirs (#2252); a numbered middle item is refused, in words that say what
+//   to do.
 // Make Edit writes the command tracked where a write holds on what accepting leaves (a numbered
 // middle item: the list's replacement, its old text the list before the item was typed), else as
 // Track Changes off writes it (a first item, whose list's replacement would fold your other words).
@@ -181,16 +183,38 @@ describe('a change of kind on your own new item that only accepting can make (#2
         expect(made.asked).toHaveLength(1);
         expect(made.after).toBe(doc);
       });
-      it(`refuses, saying what to do, where Bo's change would be taken in: ${label}`, async () => {
+      it(`keeps Bo's change his: the first item alone, or refused saying what to do: ${label}`, async () => {
         const doc = shape(where, marker, 'bo', eol);
         const made = await run(doc, command, 'make');
         expect(made.asked).toEqual([]);
+        if (where === 'first') {
+          // The first item is taken out alone, from its marker (#2252): its replacement's old
+          // text is the item before Ada typed hers, and Bo's words further down stay his, live.
+          const written = parse(made.after);
+          expect(written.marks.filter((mark) => mark.entry.by === 'bo')).toHaveLength(
+            parse(doc).marks.filter((mark) => mark.entry.by === 'bo').length,
+          );
+          expect(made.after).toMatch(
+            new RegExp(`^<!--sub [a-z0-9]{4} ${marker.replace(/[[\].]/g, '\\$&')}one-->`),
+          );
+          const view = newestView(doc);
+          const c = view.text.indexOf('fresh') + 1;
+          let off: string | undefined;
+          try {
+            off = applyChanges(
+              view.text,
+              untrackedFormat(view.text, { from: c, to: c }, { kind: 'block', to: 'p' }),
+            );
+          } catch {
+            off = undefined;
+          }
+          if (off !== undefined) expect(newestView(made.after).text).toBe(off);
+          expectSound(label, made.after);
+          return;
+        }
         expect(made.after).toBe(doc);
-        // The first item's refusals named what to do already ("Accept or reject your new text
-        // and its line breaks first."); the numbered middle item's now do.
-        expect(made.notices).toHaveLength(1);
-        if (where === 'middle') expect(made.notices[0]).toBe(LIST_PENDING);
-        else expect(made.notices[0]).toMatch(/Accept or reject/);
+        // The numbered middle item's refusal names what to do.
+        expect(made.notices).toEqual([LIST_PENDING]);
       });
     }
 });

@@ -215,28 +215,19 @@ describe('a list type where Bo’s insertion is in the level (#2339, #2378)', ()
     });
   }
 
-  // Asked first, and nothing written before the answer: the question says that the other items
-  // keep their type, Make Edit changes his item alone, and Cancel leaves the level as it was
-  // (#2378's second review).
-  for (const [body, word, command, made] of BO_ROWS) {
-    it(`${JSON.stringify(body)}, caret in Bo’s item: asked first, made untracked alone on Make Edit`, async () => {
-      const { editor, asked, details } = mount(`${body}${LEDGER}`, true, ['make'], true, word);
+  // Tracked, with no question (#2252): his item's type is a change of kind around his insertion,
+  // which stays a change of his own; the other items keep their type, as before.
+  for (const [body, word, command] of BO_ROWS) {
+    it(`${JSON.stringify(body)}, caret in Bo’s item: tracked, his insertion a change of its own`, async () => {
+      const { editor, asked } = mount(`${body}${LEDGER}`, true, [], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
-      expect(asked).toHaveLength(1);
-      expect(details).toEqual([ONLY_THIS('pending change')]);
+      expect(asked).toEqual([]);
       const doc = editor.getDoc();
-      expect(doc.startsWith(made)).toBe(true);
+      expect(doc).toMatch(
+        /^1\. <!--fmt [a-z0-9]{4} was=ul-->\n {3}wick <!--ins k3x9-->oil<!--\/k3x9--><!--\/[a-z0-9]{4}-->\n- glass brass\n- flame soot\n/,
+      );
       expect(doc).not.toContain('<!-\\-ins');
-      expect(doc).not.toContain('<!--fmt ');
-    });
-
-    it(`${JSON.stringify(body)}, caret in Bo’s item: the level as it was on Cancel`, async () => {
-      const { editor, asked } = mount(`${body}${LEDGER}`, true, ['cancel'], true, word);
-      expect(editor.commands.run(command)).toBe(true);
-      await settle();
-      expect(asked).toHaveLength(1);
-      expect(editor.getDoc()).toBe(`${body}${LEDGER}`);
     });
   }
 });
@@ -246,21 +237,14 @@ describe('a list type where Bo’s insertion is in the level (#2339, #2378)', ()
 // insertion live, its sublist moved with its marker, the other item as it was.
 describe('a list type in Bo’s item that holds a sublist (#2378)', () => {
   const body = '- cw <!--ins k3x9-->bo<!--/k3x9-->\n  - kw\n- sw';
-  it('asked first; Make Edit changes his item alone, his insertion kept', async () => {
-    const { editor, asked, details, refused } = mount(
-      `${body}${LEDGER}`,
-      true,
-      ['make'],
-      true,
-      'cw',
-    );
+  it('tracked, no question: his item alone, its sublist moved with its marker, his insertion live (#2252)', async () => {
+    const { editor, asked, refused } = mount(`${body}${LEDGER}`, true, [], true, 'cw');
     expect(editor.commands.run('block.ol')).toBe(true);
     await settle();
-    expect(asked).toHaveLength(1);
-    expect(details).toEqual([ONLY_THIS('pending change')]);
-    expect(refused).toEqual([]);
-    expect(editor.getDoc().startsWith('1. cw <!--ins k3x9-->bo<!--/k3x9-->\n   - kw\n- sw\n')).toBe(
-      true,
+    expect(asked).toEqual([]);
+    expect(refused).toEqual([LEFT]);
+    expect(editor.getDoc()).toMatch(
+      /^1\. <!--fmt [a-z0-9]{4} was=ul was=column=2-->\n {3}cw <!--ins k3x9-->bo<!--\/k3x9-->\n {3}- kw<!--\/[a-z0-9]{4}-->\n- sw\n/,
     );
   });
 });

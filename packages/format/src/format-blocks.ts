@@ -64,6 +64,10 @@ const refused = (reason: string) => new EditError(reason, 'no-legal-placement');
 
 const NOT_A_TYPE =
   "This block can't change type: Markdown writes it in a way a change couldn't give back. Change it in Plain.";
+
+/** Whether a block command's change of kind is being tried (`blockCommand` in formatting.ts, #2252). */
+export const kindTrial = { on: false };
+
 export const INSIDE =
   "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
 export const ON_ITS_OWN =
@@ -2455,7 +2459,12 @@ export function planBlock(
       paragraph,
       op.kind === 'indent' || op.kind === 'check',
       op.kind === 'indent' && tracked,
-      tracked || op.kind !== 'block',
+      // Another person's mark that starts a paragraph's text, under a heading's `#`s: read as with
+      // Track Changes off, in the change of kind's trial (`kindTrial`), where the mark stays where it
+      // starts the text (#2252). Its opener then
+      // follows the `#`s, and the change of kind keeps it a change of its own.
+      (tracked && !(kindTrial.on && op.kind === 'block' && /^h[1-6]$/.test(op.to))) ||
+        op.kind !== 'block',
     );
   } catch (error) {
     // An item that is already of the type asked for changes in nothing, also where the marks that

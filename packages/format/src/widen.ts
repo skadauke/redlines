@@ -1054,6 +1054,12 @@ function tryRung(
 ): Widened | undefined {
   let meant = intended;
   // The new text: the unit as the newest view has it, with the edits made.
+  // The first item of a list that leaves it, where another person's change is in the rest of the
+  // list: the item from its marker (`firstItemOut`, #2252).
+  // It is written as a block at the top of the document: the marker is in its old text.
+  if (!wholeBlocks && firstItemOutOn.on && firstItemOut(text, parsed, view, rung, ctx)) {
+    rung = { ...rung, from: rung.lineFrom, prefix: '' };
+  }
   const viewFrom = view.map.fromSource(rung.from);
   let viewTo = view.map.fromSource(rung.to);
   // A unit that ends the body, whose last mark is another person's format change spelled in the view
@@ -1424,6 +1430,50 @@ function sameFrame(
   }
   if (top.length !== 1 || only?.kind !== 'list') return false;
   return kind === 'list' || only.children.length === 1;
+}
+
+/** Whether the rung writer takes a list's first item out alone (`firstItemOut`): on only for a
+ * block command (`formatTracked`, #2252), never for a key's or a paste's write. */
+export const firstItemOutOn = { on: false };
+
+/**
+ * Whether the rung is the first item of a list at the top of the document, which the edit makes one
+ * block that is no list, above the rest of the list, where another person's pending change is in the
+ * rest of the list and none is in the item (#2252): the item alone is replaced, and their change
+ * stays out of the replacement, where the list's rung would take it into its old text (the review of
+ * #1754). `<!--sub … - a1-->⏎## a1<!--/sub-->⏎- b1 <!--ins k3x9-->…`. The rung is the item's one
+ * paragraph, which is then written from the item's marker as a block at the top of the document;
+ * the gate reads the file as after any other rung.
+ */
+function firstItemOut(
+  text: string,
+  parsed: Parsed,
+  view: ReturnType<typeof newestView>,
+  rung: Rung,
+  ctx: EditContext,
+): boolean {
+  // The item's one paragraph, under its marker at the top of the document.
+  if (rung.kind !== 'block' || !/^(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(rung.prefix)) return false;
+  // The first item: a blank line, or the start of the file, above it.
+  if (!/(?:^|\n[ \t]*\r?\n)$/.test(text.slice(0, rung.lineFrom))) return false;
+  // One item in the newest view: not a split of the author's that makes it two, the edit in the
+  // second (a numbered item typed under the first).
+  const shown = view.text.slice(view.map.fromSource(rung.lineFrom), view.map.fromSource(rung.to));
+  if (/\n[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/m.test(shown)) return false;
+  // More of the list under it, with the same marker's kind.
+  const rest = /^\r?\n(?:[-*+]|\d{1,9}[.)])[ \t]/.exec(text.slice(rung.to));
+  if (!rest) return false;
+  const theirsIn = (from: number, to: number) =>
+    parsed.marks.some(
+      (mark) =>
+        mark.entry.by !== ctx.author.handle &&
+        mark.kind !== 'cmt' &&
+        mark.kind !== 'hl' &&
+        mark.segments.some((s) => s.open.from < to && (s.close?.to ?? s.open.to) > from),
+    );
+  if (theirsIn(rung.lineFrom, rung.to)) return false;
+  const listEnd = blankAfter(text, rung.to)?.from ?? parsed.ledgerRange?.from ?? text.length;
+  return theirsIn(rung.to, listEnd);
 }
 
 /** Whether a rung is a list whose container holds any blocks: at the top of the document, or in
@@ -2635,12 +2685,14 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
  * How `file` reads in every order of deciding the marks of the paragraphs from `first` to `last`
  * (`ordersReadOtherwiseNear`): `alike` as its newest view in each, `otherwise` in one at least, and
  * `unread` where there are more of them, or of the states, than are read, or a mark runs out of
- * them: a limit of the reading, not a finding.
+ * them: a limit of the reading, not a finding. With `refusedIsOtherwise`, a decision refused in some
+ * state is `otherwise` too, where it would end only that order (a change of kind's reading, #2252).
  */
 export function ordersReadNear(
   file: string,
   first: number,
   last: number,
+  refusedIsOtherwise = false,
 ): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
@@ -2704,6 +2756,7 @@ export function ordersReadNear(
           next = applyChanges(current, decide(current, mark.id));
         } catch (error) {
           if (!(error instanceof EditError)) throw error;
+          if (refusedIsOtherwise) return false;
           continue;
         }
         // The ledger changes with a decision; the stretch is what comes before it.

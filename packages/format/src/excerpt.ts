@@ -19,6 +19,9 @@ export interface Excerpt {
 export interface ExcerptBounds {
   blocks?: number;
   shortest?: number;
+  /** A tight bullet list of one-line items on either side is read from its item next to the
+   * changes alone, not whole (#2252): a list of a thousand items costs what one does. */
+  items?: boolean;
 }
 
 /** A line that starts a block at the top level and no list, quote, fence, table or HTML: the text
@@ -37,7 +40,7 @@ export function excerptOf(
   text: string,
   parsed: Parsed,
   changes: readonly TextChange[],
-  { blocks = 2, shortest = 20_000 }: ExcerptBounds = {},
+  { blocks = 2, shortest = 20_000, items = false }: ExcerptBounds = {},
 ): Excerpt | undefined {
   const ledger = parsed.ledgerRange;
   if (!ledger || ledger.from < shortest) return undefined;
@@ -73,8 +76,23 @@ export function excerptOf(
     while (last > at && /\s/.test(text[last - 1] ?? '')) last--;
     return last;
   };
-  const from = back(low, blocks);
-  const to = on(high, blocks);
+  let from = back(low, blocks);
+  let to = on(high, blocks);
+  if (items) {
+    // A neighbor that is a tight bullet list of one-line items, at the top level: its item next to
+    // the changes stands for it.
+    const bullets = (block: string) =>
+      block.split(/\r?\n/).every((line) => /^[-*+][ \t]\S/.test(line));
+    const firstEnd = blankAfter(text, from)?.from;
+    if (firstEnd !== undefined && firstEnd < low && bullets(text.slice(from, firstEnd))) {
+      from = text.lastIndexOf('\n', firstEnd - 1) + 1;
+    }
+    const lastStart = blankBefore(text, to - 1)?.to;
+    if (lastStart !== undefined && lastStart > high && bullets(text.slice(lastStart, to))) {
+      const line = text.indexOf('\n', lastStart);
+      to = line === -1 || line > to ? to : line - (text[line - 1] === '\r' ? 1 : 0);
+    }
+  }
   if (to === undefined || to - from > ledger.from / 2) return undefined;
   const above = text.slice(0, from);
   if (opens(above) || opens(text.slice(from, to))) return undefined;

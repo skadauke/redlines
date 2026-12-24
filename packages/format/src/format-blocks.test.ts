@@ -927,8 +927,11 @@ describe('Body on an item of a tight list (#2082)', () => {
             // the way, and they decide it first): the first item, with Bo's words in the list,
             // which a replacement of the list would take in and no insertion can say before it;
             // a numbered item in the middle beside Bo's words.
+            // The first item with Bo's words further down the list is taken out alone, from its
+            // marker, Bo's words left out of the replacement (#2252); with his words in the item
+            // right under it, which the item's replacement would reach, refused as before.
             const refused =
-              (where === 'first' && near !== 'none') ||
+              (where === 'first' && near === 'above') ||
               (marker === '1. ' && where === 'middle' && near !== 'none');
             if (refused) {
               expect(() => write(), label).toThrow(EditError);
