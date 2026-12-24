@@ -23,6 +23,34 @@ const BLANK = /^[ \t>]*\r?$/;
  */
 const HOLDS_NOTHING = (part: string) => !/<|\]:|`|~~~|\$\$|:::|^ {4}|^\t/m.test(part);
 
+/** A blank line: a line break, spaces or tabs, and a line break, LF or CRLF. */
+const BLANK_LINE = /\n[ \t]*\r?\n/y;
+
+/**
+ * The last blank line that starts before `at`: `from` at its first line break (its `\r` where it has
+ * one), `to` past its second. Undefined where there is none. Written for CRLF files as well as LF
+ * ones (`\n\n` is never in a CRLF file). (One swap from `blankBefore` in `blank-lines.ts`, #2483,
+ * once it is on the Epic.)
+ */
+export function blankBefore(text: string, at: number): Cut | undefined {
+  for (let i = text.lastIndexOf('\n', at - 1); i >= 0; i = text.lastIndexOf('\n', i - 1)) {
+    BLANK_LINE.lastIndex = i;
+    const match = BLANK_LINE.exec(text);
+    if (match) return { from: text[i - 1] === '\r' ? i - 1 : i, to: i + match[0].length };
+  }
+  return undefined;
+}
+
+/** The first blank line that starts at or after `at`, as `blankBefore` gives it. */
+export function blankAfter(text: string, at: number): Cut | undefined {
+  const any = /\n[ \t]*\r?\n/g;
+  any.lastIndex = Math.max(0, at);
+  const match = any.exec(text);
+  if (!match) return undefined;
+  const i = match.index;
+  return { from: text[i - 1] === '\r' && i - 1 >= at ? i - 1 : i, to: i + match[0].length };
+}
+
 /** Whether every write is worked out on the whole text: for the tests that compare the two. */
 let readingWhole = false;
 
@@ -52,8 +80,8 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
   const ledgerRange = parse(text).ledgerRange;
   // What is left out below ends at the ledger, or, where there is none, at the body's last block:
   // a ledger the write adds is written after it, never before text left out.
-  const finalBlock = text.replace(/\s+$/, '').lastIndexOf('\n\n');
-  const ledger = ledgerRange?.from ?? (finalBlock < 0 ? 0 : finalBlock + 2);
+  const body = text.replace(/\s+$/, '');
+  const ledger = ledgerRange?.from ?? blankBefore(body, body.length)?.to ?? 0;
   // The block's last line: the line above the blank lines over the edit.
   let last = lineStart(text, edit.from);
   do {
@@ -82,26 +110,34 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
     }
   }
   // Above: to the last blank line before the kept text.
-  const blank = text.lastIndexOf('\n\n', top - 1);
-  if (blank > 0 && !/^[ \t]/.test(text.slice(blank + 2, top + 1))) {
-    const above = text.slice(0, blank + 2);
-    const lastBlock = above.slice(above.lastIndexOf('\n\n', blank - 1) + 2);
+  const blank = blankBefore(text, top);
+  if (blank && blank.from > 0 && !/^[ \t]/.test(text.slice(blank.to, top + 1))) {
+    const above = text.slice(0, blank.to);
+    const lastBlock = above.slice(blankBefore(above, blank.from)?.to ?? 0);
     if (HOLDS_NOTHING(above) && !/^[ \t>]*([-*+]|\d{1,9}[.)])([ \t]|\r?$)/m.test(lastBlock)) {
-      cuts.unshift({ from: 0, to: blank + 2 });
+      cuts.unshift({ from: 0, to: blank.to });
     }
   }
-  // Below: past the first blank line under a line of text that starts a block of its own.
+  // Below: past the first blank line under a line of text that starts a block of its own, and past
+  // the last of what the tail holds (a marker, a definition, a fence: `HOLDS_NOTHING`), so that a
+  // marker in the paragraph under the edit keeps only the text to the next blank line in.
+  const tail = text.slice(edit.to, ledger);
+  let past = edit.to;
+  for (const held of tail.matchAll(/<|\]:|`|~~~|\$\$|:::|^ {4}|^\t/gm)) {
+    past = edit.to + held.index + held[0].length;
+  }
   const below = /\n([^\s>\-*+\d][^\n]*)\n(?:[ \t]*\r?\n)+/g;
-  below.lastIndex = edit.to;
-  const next = below.exec(text);
-  if (next) {
+  below.lastIndex = Math.max(edit.to, lineStart(text, past) - 1);
+  for (let next = below.exec(text); next; next = below.exec(text)) {
     const from = next.index + next[0].length;
-    // Its first line no item, quote or indent, which could join a list above it.
+    if (from >= ledger) break;
+    // Its first line no item, quote or indent, which could join a list above it; and nothing held
+    // from its line on (only the first try or two, from the line of the last thing held, can fail).
     const first = text.slice(from, lineEnd(text, from));
-    const joins = /^([ \t>]|([-*+]|\d{1,9}[.)])([ \t]|\r?$))/.test(first);
-    if (from < ledger && !joins && HOLDS_NOTHING(text.slice(next.index, ledger))) {
-      cuts.push({ from, to: ledger });
-    }
+    if (/^([ \t>]|([-*+]|\d{1,9}[.)])([ \t]|\r?$))/.test(first)) continue;
+    if (!HOLDS_NOTHING(text.slice(next.index, ledger))) continue;
+    cuts.push({ from, to: ledger });
+    break;
   }
   return cuts.filter((cut) => cut.to > cut.from && (cut.to <= edit.from || cut.from >= edit.to));
 }

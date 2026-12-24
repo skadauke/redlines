@@ -35,6 +35,7 @@ import { indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
+import { blankAfter, blankBefore } from './read-near.ts';
 import { scan } from './scan.ts';
 import {
   intact,
@@ -2650,13 +2651,11 @@ export function ordersReadNear(
 ): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
-  const startOf = (at: number) => {
-    const before = file.lastIndexOf('\n\n', Math.max(0, at - 1));
-    return before < 0 ? 0 : before + 2;
-  };
+  // Blank lines found in a CRLF file as in an LF one (#2435's review).
+  const startOf = (at: number) => blankBefore(file, Math.max(0, at - 1) + 1)?.to ?? 0;
   const endOf = (at: number) => {
-    const after = file.indexOf('\n\n', Math.min(at, end));
-    return after < 0 || after > end ? end : after;
+    const after = blankAfter(file, Math.min(at, end))?.from;
+    return after === undefined || after > end ? end : after;
   };
   let near = startOf(first);
   let from: number;

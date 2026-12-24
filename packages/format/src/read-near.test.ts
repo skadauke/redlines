@@ -37,11 +37,15 @@ function written(text: string, edit: TextChange): string {
   }
 }
 
-/** The paste on the empty line marked `‸`. */
-function pasted(doc: string, insert: string): { text: string; edit: TextChange } {
-  const at = doc.indexOf('‸');
-  const text = doc.replace('‸', '') + LEDGER;
-  return { text, edit: { from: at, to: at, insert } };
+type Eol = 'lf' | 'crlf';
+const crlf = (text: string, eol: Eol) => (eol === 'crlf' ? text.replace(/\r?\n/g, '\r\n') : text);
+
+/** The paste on the empty line marked `‸`, in a file of `eol` line breaks. A CRLF file holds no
+ * `\n\n`: every blank line there is found as in an LF one (#2435's review). */
+function pasted(doc: string, insert: string, eol: Eol = 'lf'): { text: string; edit: TextChange } {
+  const whole = crlf(doc + LEDGER, eol);
+  const at = whole.indexOf('‸');
+  return { text: whole.replace('‸', ''), edit: { from: at, to: at, insert: crlf(insert, eol) } };
 }
 
 const items = (n: number, line: (i: number) => string) =>
@@ -93,6 +97,13 @@ const rows: [string, string, string[]][] = [
   // Below: an item, a quote or indented text past the blank line could join what is kept.
   ['an item below', `Intro.\n\n${list(60)}\n\n‸\n\npara\n\n- more\n`, ['above', 'items']],
   ['indented text below', `Intro.\n\n${list(60)}\n\n‸\n\npara\n\n  more\n`, ['above', 'items']],
+  // A marker in the paragraph below: what is left out starts past it, at the next blank line under a
+  // line of its own, so that one marker below keeps no more than its own paragraph in.
+  [
+    'a marker in the paragraph below',
+    `Intro.\n\n${items(60, (i) => `- item ${i}`)}\n\n‸\n\npara ${BO}\n\nmore\n\nlast\n`,
+    ['above', 'items', 'below'],
+  ],
   [
     'an unclosed fence below',
     `Intro.\n\n${list(60)}\n\n‸\n\npara\n\n\`\`\`\ncode\n`,
@@ -103,49 +114,93 @@ const rows: [string, string, string[]][] = [
 afterEach(() => readWhole(false));
 
 describe('what is left out of the reading', () => {
-  for (const [name, doc, out] of rows) {
-    it(name, () => {
-      const { text, edit } = pasted(doc, '* pqa\n* pqb');
-      const cuts = cutsFor(text, edit);
-      const above = cuts.some((cut) => cut.from === 0);
-      const below = cuts.some((cut) => cut.from > edit.from);
-      const between = cuts.some((cut) => cut.from > 0 && cut.to < edit.from);
-      expect({ above, items: between, below }).toEqual({
-        above: out.includes('above'),
-        items: out.includes('items'),
-        below: out.includes('below'),
+  for (const eol of ['lf', 'crlf'] as const)
+    for (const [name, doc, out] of rows) {
+      it(`${name} (${eol})`, () => {
+        const { text, edit } = pasted(doc, '* pqa\n* pqb', eol);
+        const cuts = cutsFor(text, edit);
+        const above = cuts.some((cut) => cut.from === 0);
+        const below = cuts.some((cut) => cut.from > edit.from);
+        const between = cuts.some((cut) => cut.from > 0 && cut.to < edit.from);
+        expect({ above, items: between, below }).toEqual({
+          above: out.includes('above'),
+          items: out.includes('items'),
+          below: out.includes('below'),
+        });
+        // Never Bo's change, and never the list's first item or its last three.
+        for (const cut of cuts) {
+          expect(text.slice(cut.from, cut.to)).not.toContain('<!--');
+          expect(text.slice(cut.from, cut.to)).not.toContain('- item 1\r');
+        }
       });
-      // Never Bo's change, and never the list's first item or its last three.
-      for (const cut of cuts) expect(text.slice(cut.from, cut.to)).not.toContain('<!--');
-    });
-  }
+    }
 });
 
 describe('the write read near is the write read whole', () => {
-  for (const [name, doc] of rows) {
-    for (const insert of ['* pqa\n* pqb', '- pqa\n- pqb', '- pqa\n- pqb\n', 'pqa']) {
-      it(`${name} ← ${JSON.stringify(insert)}`, () => {
-        const quoted = doc.includes('> ‸') ? insert.replace(/\n(?!$)/g, '\n> ') : insert;
-        const indented = doc.includes('  ‸') ? insert.replace(/\n(?!$)/g, '\n  ') : quoted;
-        const { text, edit } = pasted(doc, indented);
-        const near = written(text, edit);
-        readWhole(true);
-        expect(near).toBe(written(text, edit));
-      }, 60_000);
+  for (const eol of ['lf', 'crlf'] as const)
+    for (const [name, doc] of rows) {
+      for (const insert of ['* pqa\n* pqb', '- pqa\n- pqb', '- pqa\n- pqb\n', 'pqa']) {
+        it(`${name} ← ${JSON.stringify(insert)} (${eol})`, () => {
+          const quoted = doc.includes('> ‸') ? insert.replace(/\n(?!$)/g, '\n> ') : insert;
+          const indented = doc.includes('  ‸') ? insert.replace(/\n(?!$)/g, '\n  ') : quoted;
+          const { text, edit } = pasted(doc, indented, eol);
+          const near = written(text, edit);
+          readWhole(true);
+          expect(near).toBe(written(text, edit));
+        }, 60_000);
+      }
     }
-  }
 });
 
 describe('a file with no ledger yet', () => {
   // The ledger the write adds goes after the body's last block, which is never left out.
-  it('keeps the ledger at the end', () => {
-    const text = `Title.\n\nIntro.\n\n${items(60, (i) => `- item ${i}`)}\n\n\n\npara\n\nmore\n\nlast\n`;
-    const at = text.indexOf('\n\n\n\npara') + 2;
-    const edit = { from: at, to: at, insert: '* pqa\n* pqb' };
-    expect(cutsFor(text, edit).every((cut) => cut.to <= text.indexOf('last'))).toBe(true);
-    const near = written(text, edit);
-    expect(near).toMatch(/last\n+<!-- redlines/);
-    readWhole(true);
-    expect(near).toBe(written(text, edit));
-  });
+  for (const eol of ['lf', 'crlf'] as const)
+    it(`keeps the ledger at the end (${eol})`, () => {
+      const text = crlf(
+        `Title.\n\nIntro.\n\n${items(60, (i) => `- item ${i}`)}\n\n‸\n\npara\n\nmore\n\nlast\n`,
+        eol,
+      );
+      const at = text.indexOf('‸');
+      const doc = text.replace('‸', '');
+      const edit = { from: at, to: at, insert: crlf('* pqa\n* pqb', eol) };
+      const cuts = cutsFor(doc, edit);
+      expect(cuts.some((cut) => cut.from === 0)).toBe(true);
+      expect(cuts.every((cut) => cut.to <= doc.indexOf('last'))).toBe(true);
+      const near = written(doc, edit);
+      expect(near).toMatch(/last\r?\n+<!-- redlines/);
+      readWhole(true);
+      expect(near).toBe(written(doc, edit));
+    });
 });
+
+describe.runIf(process.env.REDLINES_COST === 'check')(
+  'the cost of a paste below a list in a long file, LF and CRLF (#2435’s review)',
+  () => {
+    // 3,000 paragraphs, a list of 500 items with Bo's insertion in item 2, the paste a blank line
+    // below, a paragraph, 3,000 paragraphs more: half a megabyte. Each blank line is found in a CRLF
+    // file as in an LF one, so the text above and below is left out of the reading in both.
+    const median = (eol: Eol, mark: 'list' | 'below') => {
+      const paras = (word: string) =>
+        Array.from({ length: 3000 }, (_, i) => `${word} paragraph ${i} of the text.`).join('\n\n');
+      const list = items(500, (i) => `- item ${mark === 'list' && i === 2 ? `${BO} ` : ''}${i}`);
+      const under = mark === 'below' ? `para ${BO}` : 'para';
+      const { text, edit } = pasted(
+        `${paras('Above')}\n\n${list}\n\n‸\n\n${under}\n\n${paras('Below')}\n`,
+        '* pqa\n* pqb',
+        eol,
+      );
+      const times: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        written(text, edit);
+        times.push(performance.now() - t0);
+      }
+      return times.sort((a, b) => a - b)[2]!;
+    };
+    for (const eol of ['lf', 'crlf'] as const)
+      for (const mark of ['list', 'below'] as const)
+        it(`Bo's insertion ${mark === 'list' ? 'in the list' : 'in the paragraph below'} (${eol}): under 150 ms`, () => {
+          expect(median(eol, mark)).toBeLessThan(150);
+        }, 120_000);
+  },
+);

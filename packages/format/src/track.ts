@@ -195,7 +195,7 @@ import type {
   TextChange,
 } from './types.ts';
 import { crossesIntoBlockAbove } from './fine-crossing.ts';
-import { writtenNear } from './read-near.ts';
+import { blankAfter, writtenNear } from './read-near.ts';
 
 /** Pending text that can hold other text: an insertion or a substitution, in one segment. */
 interface Container {
@@ -7059,6 +7059,9 @@ function insertedAfterBlockAbove(
   const start = lineStart(text, edit.from);
   const trimmed = edit.insert.replace(/\r?\n$/, '');
   const tries: TextChange[] = [];
+  const body = parse(text).ledgerRange?.from ?? text.length;
+  // The end of the block above (its last line's, before a `\r`), where there is one.
+  let above: number | undefined;
   // The line above, past blank lines (quote markers aside), with text: the block's last line.
   let line = start;
   while (line > 0) {
@@ -7068,6 +7071,7 @@ function insertedAfterBlockAbove(
     const end = lineEnd(text, line) - (text[lineEnd(text, line) - 1] === '\r' ? 1 : 0);
     const gap = text.slice(end, edit.from);
     if (end !== start) {
+      above = end;
       tries.push({ from: end, to: end, insert: gap + edit.insert });
       if (trimmed !== edit.insert) tries.push({ from: end, to: end, insert: gap + trimmed });
     }
@@ -7076,10 +7080,55 @@ function insertedAfterBlockAbove(
   // The blocks without their last line break, where they are put: an insertion after a definition
   // or a table row can't be written (a marker there ends it), and this can (#2320's review).
   if (trimmed !== edit.insert) tries.push({ ...edit, insert: trimmed });
+  const insertions = tries.length;
+  // Last, replacements of the blank stretch the paste is put in, and nothing more, each with the
+  // text Track Changes off writes there (#2435's review): from the end of the block above to the
+  // paste (a quote's own `⏎>⏎> `), or past it to the next block (the blank lines after a table's
+  // last row); and the paste written in front of the next block, as a replacement of that block by
+  // the paste and it. Each holds no other person's change in its old text.
+  const plain = applyChanges(text, [edit]);
+  const grown = edit.insert.length - (edit.to - edit.from);
+  // The start of the next line with text after the edit's line (quote markers aside), in the body.
+  let next: number | undefined;
+  for (let at = lineEnd(text, edit.to); at < body; at = lineEnd(text, at)) {
+    at += text[at] === '\r' ? 2 : 1;
+    if (at >= body) break;
+    if (!/^[ \t>]*\r?$/.test(text.slice(at, lineEnd(text, at)))) {
+      next = at;
+      break;
+    }
+  }
+  const stretch = (from: number, to: number) => {
+    if (from <= to && from <= edit.from && to >= edit.to && to <= body) {
+      tries.push({ from, to, insert: plain.slice(from, to + grown) });
+    }
+  };
+  if (above !== undefined) {
+    stretch(above, edit.to);
+    stretch(above, Math.min(body, lineEnd(text, edit.to) + 1));
+    if (next !== undefined) stretch(above, next);
+  }
+  if (next !== undefined && edit.from === edit.to && trimmed.trim() !== '') {
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const prefix = /^[ \t>]*/.exec(text.slice(lineStart(text, edit.from), edit.from))![0];
+    const blank = prefix.replace(/[ \t]+$/, '');
+    const nextEnd = blankAfter(text, next)?.from ?? body;
+    if (/^>?$/.test(blank) && nextEnd <= body) {
+      tries.push({
+        from: next,
+        to: nextEnd,
+        insert: `${trimmed.replace(/\r?\n/g, `${eol}${prefix}`)}${eol}${blank}${eol}${prefix}${text.slice(next + prefix.length, nextEnd)}`,
+      });
+    }
+  }
   const asked = readAlikeTarget(text, edit);
   const theirs = othersOf(text, ctx.author.handle);
-  for (const change of tries) {
+  for (const [index, change] of tries.entries()) {
     if (change.insert.trim() === '') continue;
+    const replaces = index >= insertions;
+    if (replaces && (change.from === change.to || takesOthers(text, [change], ctx.author.handle))) {
+      continue;
+    }
     let done: TrackedEdits;
     try {
       done = editsWideningIn(text, [change], again(), false);
@@ -7090,9 +7139,12 @@ function insertedAfterBlockAbove(
     // An insertion: nothing of the body is taken out or replaced (the ledger aside). Where the
     // blocks are put, the fine write's own unit may be (the line break after a table row), with no
     // other person's change in it (`othersOf` below).
-    const body = parse(text).ledgerRange?.from ?? text.length;
-    const put = change.from === edit.from;
-    if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) continue;
+    // A replacement of the stretch: nothing of the body outside it.
+    const put = change.from === edit.from && !replaces;
+    if (replaces) {
+      if (done.changes.some((c) => c.from < body && (c.from < change.from || c.to > change.to)))
+        continue;
+    } else if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) continue;
     const file = applyChanges(text, done.changes);
     if (othersOf(file, ctx.author.handle) !== theirs) continue;
     if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) continue;
