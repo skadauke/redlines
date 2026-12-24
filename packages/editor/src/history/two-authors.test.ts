@@ -657,3 +657,65 @@ describe('Undo of a step another person touched, by its text alone, and nothing 
     expect(parse(text).warnings).toEqual([]);
   });
 });
+
+describe('Undo, Undo, Redo, Redo of a Return and a letter beside the other’s letter (the review of #2541, I1)', () => {
+  // Ada, Track Changes off, presses Return at the start of `apples` and types `x`; Bo, tracked,
+  // types `Q` after it. Ada's Undo leaves his opener on a line of its own (its carrier); the
+  // empty paragraph her Return opened is opened again by Redo, and the file has its bytes back.
+  for (const [name, doc] of [
+    ['quote', '> apples\n'],
+    ['item', '- apples\n- pears\n'],
+    ['quoted item', '> - apples\n> - pears\n'],
+  ] as const) {
+    for (const eol of ['\n', '\r\n']) {
+      it(`${name}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+        const text = doc.replace(/\n/g, eol);
+        const sentA: ChangeSet[] = [];
+        const sentB: ChangeSet[] = [];
+        const A = window(text, 'ada', false, sentA);
+        const B = window(text, 'bo', true, sentB);
+        A.view.dispatch({ selection: { anchor: text.indexOf('apples') } });
+        runScopeHandlers(A.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+        parsed(A);
+        const caret = A.view.state.selection.main.head;
+        typeIn(A, caret, 'x');
+        forward(sentA, B, 'ada');
+        const x = B.view.state.doc.toString().indexOf('xapples') + 1;
+        typeIn(B, x, 'Q');
+        forward(sentB, A, 'bo');
+        const files = [A.getDoc()];
+        for (let i = 0; i < 2; i++) {
+          expect(() => undoSayingWhy(A.view)).not.toThrow();
+          parsed(A);
+          forward(sentA, B, 'ada');
+          expect(parse(A.getDoc()).warnings).toEqual([]);
+          files.push(A.getDoc());
+        }
+        expect(newestView(A.getDoc()).text).toContain('Qapples');
+        for (let i = 1; i >= 0; i--) {
+          expect(() => redoSayingWhy(A.view)).not.toThrow();
+          parsed(A);
+          forward(sentA, B, 'ada');
+          expect(A.getDoc()).toBe(files[i]);
+        }
+      });
+    }
+  }
+
+  it('leaves an empty paragraph the file has, above an opener on its own line, as it is', () => {
+    const text =
+      '> \n>\n> <!--ins b2b2-->\n>\n> Q<!--/b2b2-->apples\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b2b2: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
+    const sentA: ChangeSet[] = [];
+    const A = window(text, 'ada', false, sentA);
+    const before = A.getDoc();
+    typeIn(A, text.indexOf('apples') + 6, 'z');
+    undoSayingWhy(A.view);
+    parsed(A);
+    expect(A.getDoc()).toBe(before);
+    redoSayingWhy(A.view);
+    parsed(A);
+    undoSayingWhy(A.view);
+    parsed(A);
+    expect(A.getDoc()).toBe(before);
+  });
+});
