@@ -450,6 +450,48 @@ export function listDocument(random: () => number): string {
 }
 
 /**
+ * Loose list items of four to seven paragraphs each (#2204), at the column of their text (`- `,
+ * `1. `, `10. `) and, for some, a nested item with paragraphs of its own: the item's own line is
+ * then four or more blank lines above its later paragraphs. Bo's pending insertions and italics, and
+ * Ada's, are in some of the later paragraphs, between plain paragraphs above and below the list.
+ * The ledger names them: Bo's ids start with `b`, Ada's with `d`.
+ */
+export function looseItemsDocument(random: () => number): string {
+  const below = (n: number) => Math.floor(random() * n);
+  const pick = <T>(items: readonly T[]): T => items[below(items.length)] as T;
+  const words = (count: number) => Array.from({ length: count }, () => pick(PLAIN)).join(' ');
+  const marks: string[] = [];
+  const mark = (): string => {
+    const roll = below(10);
+    if (roll > 1) return '';
+    const by = below(2) === 0 ? 'bo' : 'ada';
+    const id = `${by === 'bo' ? 'b' : 'd'}${'cdfg'[marks.length % 4]}${'hjkm'[Math.floor(marks.length / 4) % 4]}${'npqr'[Math.floor(marks.length / 16) % 4]}`;
+    marks.push(`  ${id}: {by: ${by}, at: 2026-12-22T10:00Z}`);
+    return roll === 0
+      ? ` <!--ins ${id}-->${words(1)}<!--/${id}-->`
+      : ` <!--fmt ${id} +italic-->*${words(1)}*<!--/${id}-->`;
+  };
+  const paragraph = (lead: string) =>
+    `${lead}${words(2 + below(3))}${mark()} ${words(1 + below(3))}`;
+  const item = (indent: string, marker: string, depth: number): string => {
+    const pad = indent + ' '.repeat(marker.length);
+    const parts = [paragraph(indent + marker)];
+    for (let n = 3 + below(4); n > 0; n--) {
+      if (depth === 0 && below(6) === 0) parts.push(item(pad, '- ', 1));
+      else parts.push(paragraph(pad));
+    }
+    return parts.join('\n\n');
+  };
+  const marker = pick(['- ', '1. ', '10. ']);
+  const items = Array.from({ length: 1 + below(3) }, (_, i) =>
+    item('', marker.startsWith('1') ? `${Number.parseInt(marker, 10) + i}. ` : marker, 0),
+  );
+  const body = [paragraph(''), ...items, paragraph('')].join('\n\n');
+  if (marks.length === 0) return `${body}\n`;
+  return `${body}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n${marks.join('\n')}\n-->\n`;
+}
+
+/**
  * Lists of different markers side by side (`-`, `+`, `*`, `1.`, `1)`), at the same and at different
  * depths, with a line of text above or under them or none, and a blank line between them or none:
  * the shapes where one list's end and another's start meet, and an empty item can or can't start a
