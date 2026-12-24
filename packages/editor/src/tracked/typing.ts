@@ -2431,23 +2431,26 @@ function acceptPlan(
   backward: boolean,
   why?: EditError,
   tracking = false,
+  /** The marks the refusal named (`why.marks`), on Make Edit too, where `why` is gone. */
+  named = why?.marks,
 ): { tracked: Tracked; words: UntrackedWords } | null {
-  // The changes the refusal names (#2472): those alone first, the question naming only them. Past
-  // them, the ladder, in the words of any other acceptance.
-  const named = why?.message.startsWith(TAKES_THEIRS) ? (why.marks ?? []) : [];
-  if (named.length > 0) {
-    const marks = parsed.marks.filter((mark) => named.includes(mark.id));
+  // The changes a refusal that they would be taken into the author's names (#2472): those alone
+  // first, the question naming only them. Past them, the ladder, in the words of any other
+  // acceptance.
+  const first = why?.message.startsWith(TAKES_THEIRS) ? (named ?? []) : [];
+  if (first.length > 0) {
+    const marks = parsed.marks.filter((mark) => first.includes(mark.id));
     const made =
-      marks.length === named.length && acceptedThen(state, text, marks, edits, backward, tracking);
+      marks.length === first.length && acceptedThen(state, text, marks, edits, backward, tracking);
     // (Where the edit's write after them would take in another mark, the ladder decides it too.)
-    if (made && keepsOthers(text, parsed, named, made)) {
+    if (made && keepsOthers(text, parsed, first, made)) {
       return { tracked: made, words: acceptWords(state, parsed, marks, '', why) };
     }
   }
-  for (const { marks, where } of acceptLadder(text, parsed, edits)) {
+  for (const { marks, where } of acceptLadder(text, parsed, edits, named)) {
     const made = acceptedThen(state, text, marks, edits, backward, tracking);
     if (made) {
-      const words = acceptWords(state, parsed, marks, where, named.length > 0 ? undefined : why);
+      const words = acceptWords(state, parsed, marks, where, first.length > 0 ? undefined : why);
       return { tracked: made, words };
     }
   }
@@ -2528,6 +2531,8 @@ function acceptLadder(
   text: string,
   parsed: Parsed,
   edits: readonly { from: number; to: number }[],
+  /** The marks the refusal named, wherever they are (`EditError.marks`): tried last, alone. */
+  named: readonly string[] = [],
 ): { marks: MarkRange[]; where: string }[] {
   const unit = unitAround(text, parsed, edits);
   const { range, before, after } = unit;
@@ -2560,6 +2565,8 @@ function acceptLadder(
     [...own, ...above],
     [...own, ...below],
     [...own, ...above, ...below],
+    // (the marks an edit would hide in code further down than the units next to it, #2484)
+    parsed.marks.filter((mark) => named.includes(mark.id) && mark.kind !== 'cmt'),
   ];
   const tried = new Set<string>();
   const ladder: { marks: MarkRange[]; where: string }[] = [];
@@ -2659,8 +2666,12 @@ function untrackedSpec(
  * tracked, after the acceptance. */
 const acceptTrackedAnnotation = Annotation.define<boolean>();
 
-/** Put with it where the question answers a refusal that names the changes to accept (#2472): Make
- * Edit accepts those, as the question said. */
+/** Put on it with the marks the refusal named (`EditError.marks`), which Make Edit accepts from
+ * wherever they are (the review of #2484). */
+const acceptNamedAnnotation = Annotation.define<readonly string[]>();
+
+/** Put on it with the refusal itself where it names the changes it would take into the author's
+ * (#2472): Make Edit tries those first, as the question did. */
 const acceptWhyAnnotation = Annotation.define<EditError>();
 
 /**
@@ -2676,14 +2687,18 @@ function acceptedTracked(
   why?: EditError,
 ): TransactionSpec | null {
   const start = tr.startState;
+  // (On Make Edit the refusal is gone: what it named and, for #2472's, itself ride on the edit.)
+  const asked = why ?? tr.annotation(acceptWhyAnnotation);
+  const named = asked?.marks ?? tr.annotation(acceptNamedAnnotation);
   const plan = acceptPlan(
     start,
     start.doc.toString(),
     start.field(parsedField),
     edits,
     backward,
-    why,
+    asked,
     true,
+    named,
   );
   if (!plan) return null;
   if (tr.annotation(untrackedAnswerAnnotation) !== true) {
@@ -2693,7 +2708,8 @@ function acceptedTracked(
       [
         ...annotationsOfTransaction(tr),
         acceptTrackedAnnotation.of(true),
-        ...(why?.marks ? [acceptWhyAnnotation.of(why)] : []),
+        ...(named ? [acceptNamedAnnotation.of(named)] : []),
+        ...(asked?.message.startsWith(TAKES_THEIRS) ? [acceptWhyAnnotation.of(asked)] : []),
       ],
       plan.words,
     );
@@ -2804,10 +2820,7 @@ const typingFilter = EditorState.transactionFilter.of((tr) => {
   }
   if (start.field(trackingField) && answered && tr.annotation(acceptTrackedAnnotation)) {
     // Make Edit on the question of accepting: the changes around it accepted, the edit tracked.
-    return (
-      acceptedTracked(tr, keepingSpaces(tr, edits), backward, tr.annotation(acceptWhyAnnotation)) ??
-      {}
-    );
+    return acceptedTracked(tr, keepingSpaces(tr, edits), backward) ?? {};
   }
   if (start.field(trackingField) && !answered) {
     return trackedSpec(tr, keepingSpaces(tr, edits), backward, edits);
