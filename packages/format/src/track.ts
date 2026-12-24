@@ -8823,10 +8823,11 @@ function boxAsTask(
     let out = applyChanges(base, made.changes);
     // A checked box (`[x]`, `[X]`): the task's new syntax checked, in the same format change, whose
     // rejection writes the bullet back whatever the box.
-    if (own[2] !== '[ ]') {
+    const check = own[2]?.[1] ?? ' ';
+    if (check !== ' ') {
       const box = out.indexOf('[ ]', at);
       if (box < 0 || box > out.indexOf('\n', at)) return undefined;
-      out = out.slice(0, box + 1) + own[2][1] + out.slice(box + 2);
+      out = out.slice(0, box + 1) + check + out.slice(box + 2);
       // Rejecting it gives the item as it was.
       const fmt = made.markIds[0];
       const body = (t: string) => t.slice(0, parse(t).ledgerRange?.from ?? t.length);
