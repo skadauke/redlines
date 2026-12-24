@@ -557,20 +557,40 @@ function widenIn(
       );
     }
     gaveUp = undefined;
-    const done = tryRung(
-      text,
-      parsed,
-      view,
-      intended,
-      sorted,
-      closed,
-      ctx,
-      id,
-      index,
-      blocks,
-      region,
-      whole !== undefined,
-    );
+    // A block of one line whose container's marker the edit takes off (Backspace in front of a
+    // heading's `#` in a quote or an item): its line, from the line's start, before the container
+    // around it, which can hold another person's mark further down (#2496).
+    const lineRung = lineOutOfContainer(text, parsed, closed, sorted, view, ctx.author.handle);
+    const done =
+      (lineRung &&
+        tryRung(
+          text,
+          parsed,
+          view,
+          intended,
+          sorted,
+          lineRung,
+          ctx,
+          id,
+          index,
+          blocks,
+          region,
+          whole !== undefined,
+        )) ||
+      tryRung(
+        text,
+        parsed,
+        view,
+        intended,
+        sorted,
+        closed,
+        ctx,
+        id,
+        index,
+        blocks,
+        region,
+        whole !== undefined,
+      );
     if (!done && gaveUp === 'heading-run') ownLine.add(span);
     // The unit with the block after it is kept only where micromark reads its file as the newest
     // view (the check of the oracle's reader), else the ladder ends in an alert.
@@ -647,6 +667,68 @@ function widenIn(
     undefined,
     others({ from: sourceFrom, to: sourceTo }),
   );
+}
+
+/**
+ * The rung of a block of one line from its line's start, its container's prefix in it, where the
+ * edits take some of that prefix off and stay on the line, and another person has a mark further
+ * down in the container (#2496): the line's own replacement leaves their mark outside it. Undefined
+ * for any other rung.
+ */
+function lineOutOfContainer(
+  text: string,
+  parsed: Parsed,
+  rung: Rung,
+  edits: readonly TextChange[],
+  view: ReturnType<typeof newestView>,
+  author: string,
+): Rung | undefined {
+  if (rung.kind !== 'block' || rung.units.length !== 1 || !/[>*+\-\d]/.test(rung.prefix)) {
+    return undefined;
+  }
+  const line = text.slice(rung.lineFrom, rung.to);
+  if (/[\r\n]/.test(line)) return undefined;
+  const lineFrom = view.map.fromSource(rung.lineFrom);
+  const from = view.map.fromSource(rung.from);
+  const to = view.map.fromSource(rung.to);
+  if (!edits.some((edit) => edit.from < from)) return undefined;
+  if (edits.some((edit) => edit.from < lineFrom || edit.to > to || /[\r\n]/.test(edit.insert))) {
+    return undefined;
+  }
+  const end = topBlockEnd(text, rung.to);
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some((segment) => segment.open.from >= rung.to && segment.open.from < end),
+  );
+  if (!theirs) return undefined;
+  return { ...rung, from: rung.lineFrom, prefix: '', parent: undefined };
+}
+
+/**
+ * The end of the top-level block whose line ends at `at`: the start of the first line after it
+ * that starts at the margin with text that no container marks, or the line after a blank line
+ * that has no indent or quote mark. Read line by line, LF or CRLF.
+ */
+function topBlockEnd(text: string, at: number): number {
+  const ends = /\r?\n/g;
+  ends.lastIndex = at;
+  let blank = false;
+  for (let match = ends.exec(text); match; match = ends.exec(text)) {
+    const from = match.index + match[0].length;
+    const next = text.indexOf('\n', from);
+    const line = text.slice(from, next < 0 ? text.length : next).replace(/\r$/, '');
+    if (line.startsWith('<!-- redlines')) return from;
+    if (/^[ \t]*$/.test(line)) {
+      blank = true;
+      continue;
+    }
+    const marked = /^(?:[ \t]|>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))/.test(line);
+    if (!marked || (blank && !/^(?:[ \t]|>)/.test(line))) return from;
+    blank = false;
+    ends.lastIndex = from;
+  }
+  return text.length;
 }
 
 /**

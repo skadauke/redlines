@@ -4894,7 +4894,13 @@ and the replacement may leave each of them, or mend it, and must add none; micro
 the file with the replacement is held the same way, run by run against the newest view, so that a
 closer the shapes allow but micromark reads as text (in indented code) is not written (#1372).
 Otherwise of
-the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
+the next larger one: a block, then its list item, its list, and the quote that holds it. A block of
+one line whose container's marks the edit takes off (Backspace in front of a heading's `#` in a quote
+or an item), where another person has a mark further down in that quote or item, is first tried
+from its line's start, the quote marks or the bullet in its old text (`<!--sub k3x9 > # Harbor-->`⏎⏎`#
+Harbor<!--/k3x9-->`⏎`>`⏎`> Ledger <!--ins q7tz-->two<!--/q7tz-->.`): the quote's or the item's
+replacement would hold their mark in its old text, where it is no longer theirs to decide (#2496). A
+unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
 outside it takes the blocks it spans into the unit. A half of a move of blocks (§3.14) takes in the
 whole move: its other half, its splits, and the text after each split's break, which deciding the
