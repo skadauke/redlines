@@ -13,6 +13,7 @@ import {
   EditorSelection,
   type EditorState,
   type Line,
+  type Text,
 } from '@codemirror/state';
 import { TAKES_IN, type FormatOp, type MarkRange } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
@@ -236,7 +237,7 @@ const MARKER_START = /^<!--(?:\/[a-z0-9]+|(?:ins|del|sub|split|fmt|hl|cmt) [a-z0
  * whatever pending change of another person's is on it (#2222's third review).
  */
 const ENDS_PARAGRAPH =
-  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[|<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|script|section|style|table|textarea|ul)(?:[ \t>]|\/>|$))/i;
+  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul)(?:[ \t>]|\/>|$))/i;
 
 /**
  * Whether Return at the end of a block writes as at a GitHub alert's first line, `[!NOTE]`, in a
@@ -1467,7 +1468,16 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
   const caret = at + insert.length;
   let merged = false;
   changes.push({ from: at, insert });
-  if (!(!outside && isAlertLine(state, block)) && !blankAfter(state, last)) {
+  // Right above a line that starts an HTML block (a person's comment, a block tag; not a marker of
+  // a pending change, nor the ledger), the empty paragraph needs no blank line under it: that line
+  // ends the paragraph typed in it, as Markdown reads it. Written there, the blank line would part
+  // the quote from the line below with a change that takes in another person's pending change in
+  // the quote (#2417).
+  if (
+    !(!outside && isAlertLine(state, block)) &&
+    !blankAfter(state, last) &&
+    !htmlBelow(doc, last)
+  ) {
     // The block below is right under this one: the empty paragraph gets a blank line below it too.
     const next = neighbours(state, block).next;
     const below = next ? blankOf(continuation(state, next)) : '';
@@ -1783,6 +1793,25 @@ function lazyStart(next: string, syntax: number, cont: string): string | null {
   if (BLOCK_START.test(next.slice(syntax))) return null;
   return `${blank.slice(own.length)}\n${cont}`;
 }
+
+/** Whether the line under `line` starts an HTML block that ends a paragraph (`ENDS_PARAGRAPH`: a
+ * person's comment, `<?`, `<!` and a letter, CDATA, a block tag), and is neither a marker of a
+ * pending change, which is hidden, nor the ledger's opening line. */
+function htmlBelow(doc: Text, line: Line): boolean {
+  if (line.number >= doc.lines) return false;
+  const next = doc.line(line.number + 1).text;
+  const start = next.trimStart();
+  return (
+    ENDS_PARAGRAPH.test(next) &&
+    start.startsWith('<') &&
+    !MARKER_START.test(start) &&
+    !LEDGER_START.test(start)
+  );
+}
+
+/** The ledger's opening line, which a reader takes as the ledger with one line break before it
+ * (format §5.1, §9.5): no HTML line of the person's. */
+const LEDGER_START = /^<!-- redlines(?:\s|$)/;
 
 /** Return in the middle of a block's text: two blocks of its kind, the caret at the second's start. */
 function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit {
