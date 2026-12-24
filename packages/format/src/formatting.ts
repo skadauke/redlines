@@ -2656,7 +2656,9 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
   }
   try {
     const heardBefore = widenedSoFar();
-    const done = widen(text, edits, recorded.replay(), true, level.lines);
+    // The ids it draws are drawn again by a write that leaves other people's marks out (below).
+    const drawing = recordIds(recorded.replay());
+    const done = widen(text, edits, drawing.ctx, true, level.lines);
     // Another person's mark that ends at the unit's edge is decided with the block next to it, and
     // the replacement would not read alike in every order with it (#107).
     if (done.touchingOthers.length > 0) throw new Untrackable('no-unit', '');
@@ -2670,7 +2672,7 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
     // leaves theirs out is written, if one reads right (#2411); else this one stands, and the card
     // of the change says what it holds (#2325). The unit told of is the one written.
     const heardFirst = widenedSoFar();
-    const kept = theirsKeptOut(text, edits, recorded.replay(), done, level.lines);
+    const kept = theirsKeptOut(text, edits, drawing.replay(true), done, level.lines);
     if (kept && !foldsOwn(parsed, kept.changes, ctx)) {
       forgetWideningsBetween(heardBefore, heardFirst);
       return kept;

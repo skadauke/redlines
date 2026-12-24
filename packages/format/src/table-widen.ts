@@ -361,7 +361,7 @@ export function widenedCellFormat(
     // (#2411); else it stands, and the card of the change says what it holds (#2325).
     if (op.kind === 'block' && outsideCells && !asks && !empty) {
       const heardFirst = widenedSoFar();
-      const kept = theirsKeptOut(text, edits, recorded.replay(), done);
+      const kept = theirsKeptOut(text, edits, recorded.replay(true), done);
       if (kept && !foldsOwn(parsed, kept.changes, ctx)) {
         forgetWideningsBetween(heardBefore, heardFirst);
         return kept;

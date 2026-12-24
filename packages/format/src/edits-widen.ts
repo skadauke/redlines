@@ -253,7 +253,13 @@ function apartFrom(
  * replacement that follows a refused fine write takes the ids that write took, as each way of
  * writing an edit does.
  */
-export function recordIds(ctx: EditContext): { ctx: EditContext; replay: () => EditContext } {
+export function recordIds(ctx: EditContext): {
+  ctx: EditContext;
+  /** With `again`, the ids drawn are drawn over again once they run out, and no new one: for a
+   * write tried in place of the one that drew them, which may try more rungs, each a write of its
+   * own (#2411). */
+  replay: (again?: boolean) => EditContext;
+} {
   const random = ctx.random;
   if (!random) return { ctx, replay: () => ctx };
   const drawn: Uint8Array[] = [];
@@ -266,11 +272,12 @@ export function recordIds(ctx: EditContext): { ctx: EditContext; replay: () => E
         return bytes;
       },
     },
-    replay: () => {
+    replay: (again = false) => {
       let next = 0;
       return {
         ...ctx,
         random: (n) => {
+          if (again && next >= drawn.length && drawn.length > 0) next = 0;
           const bytes = drawn[next++];
           return bytes?.length === n ? bytes : random(n);
         },
