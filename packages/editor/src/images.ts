@@ -30,8 +30,21 @@ import {
 import { authorFacet, parsedField } from './tracked/field.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
-import { askUntrackedEdit, untrackedAskFacet, untrackedWords } from './tracked/ask.ts';
-import { RAW_READ_ONLY, rawIsReadOnly, refusedEditEffect } from './tracked/typing.ts';
+import {
+  answeredAlready,
+  askUntrackedEdit,
+  runOf,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+  untrackedWords,
+} from './tracked/ask.ts';
+import {
+  RAW_READ_ONLY,
+  rawIsReadOnly,
+  refusedEditEffect,
+  trackingField,
+} from './tracked/typing.ts';
 import { treeThrough } from './blocks/structure.ts';
 
 /** Why an image doesn't go where the caret is in code, which would show the link as it is. */
@@ -410,6 +423,11 @@ interface Wrap {
   ask?: true | undefined;
   /** Already the place that leaves every other person's change whole (`whole`). */
   placed?: true | undefined;
+  /** Where the picture went instead of where it was put, and whose change made it: said once it is
+   * written, or asked in these words where it is written without tracking (#2443 review). */
+  moved?: { where: string; whose: string } | undefined;
+  /** Where the picture was put, before `pictureGap` moved it to a block of its own. */
+  origin?: number | undefined;
 }
 
 /** Other people's pending changes, each with its segments' text: what a drop must leave as it is. */
@@ -587,18 +605,76 @@ function blocksWithTheirs(state: EditorState, pos: number): { from: number; to: 
   return top || from < to ? { from, to } : null;
 }
 
+/** The question where a picture goes in only without tracking: whose change, and where it goes. */
+function askWords(wrap: Wrap): string {
+  const moved = wrap.moved;
+  return untrackedTitle(
+    moved
+      ? `A picture here would change ${moved.whose}. It can go ${moved.where}, but only as an edit that isn’t tracked.`
+      : 'A picture here would change another person’s change.',
+  );
+}
+
+/** Whose pending change is in the blocks `run`, as the words name a person: "Bo Chen's change". */
+function theirName(state: EditorState, run: { from: number; to: number }): string {
+  const parsed = state.field(parsedField, false);
+  const author = state.facet(authorFacet)?.handle;
+  const mark = parsed?.marks.find(
+    (each) =>
+      each.entry.by !== author &&
+      each.segments.some(
+        ({ open, close }) => open.from <= run.to && (close ?? open).to >= run.from,
+      ),
+  );
+  const by = mark?.entry.by;
+  if (!by || by === 'unknown') return 'another person’s change';
+  const name = parsed?.ledger.people.find((person) => person.handle === by)?.name ?? by;
+  return `${name}’s change`;
+}
+
+/** The block that starts at `pos` as the words name it: the list, the quote, the table, or the text. */
+function blockWord(state: EditorState, pos: number): string {
+  const text = state.doc.lineAt(pos).text.replace(/^(?:<!--[^]*?-->)+/, '');
+  if (/^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(text)) return 'the list';
+  if (/^[ \t]*>/.test(text)) return 'the quote';
+  if (/^[ \t]*\|/.test(text)) return 'the table';
+  return 'the text';
+}
+
 /**
  * The place beside the blocks that hold `pos` (`blocksWithTheirs`) where a picture, a block of its
  * own, leaves every other person's change whole (`wholeForOthers`): after them, else in front of
  * them; tracked where the editing rules write it so, else without tracking, which is asked about.
  * Null where none does.
  */
-function whole(state: EditorState, pos: number): (Wrap & { pos: number; ask?: true }) | null {
+function whole(
+  state: EditorState,
+  pos: number,
+  origin = pos,
+): (Wrap & { pos: number; ask?: true }) | null {
   const run = blocksWithTheirs(state, pos);
   const places: (Wrap & { pos: number })[] = [];
+  // Put on an item's bullet: the start of its text, the nearest place, in the text as a paste there is.
+  const line = state.doc.lineAt(origin);
+  const bullet = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/.exec(line.text);
+  if (bullet && origin < line.from + bullet[0].length) {
+    places.push({ pos: line.from + bullet[0].length, before: '', after: '', placed: true });
+  }
   if (run) {
-    places.push({ pos: state.doc.lineAt(run.to).to, before: '\n\n', after: '' });
-    places.push({ pos: run.from, before: '', after: '\n\n' });
+    const whose = theirName(state, run);
+    const block = blockWord(state, run.from);
+    places.push({
+      pos: state.doc.lineAt(run.to).to,
+      before: '\n\n',
+      after: '',
+      moved: { where: `after ${block}`, whose },
+    });
+    places.push({
+      pos: run.from,
+      before: '',
+      after: '\n\n',
+      moved: { where: `in front of ${block}`, whose },
+    });
   }
   const tracked = places.find(
     (place) =>
@@ -606,8 +682,9 @@ function whole(state: EditorState, pos: number): (Wrap & { pos: number; ask?: tr
       wholeForOthers(state, { from: place.pos, to: place.pos }, place),
   );
   if (tracked) return tracked;
-  const untracked = places.find((place) =>
-    wholeForOthers(state, { from: place.pos, to: place.pos }, place, true),
+  const untracked = places.find(
+    (place) =>
+      place.moved && wholeForOthers(state, { from: place.pos, to: place.pos }, place, true),
   );
   return untracked ? { ...untracked, ask: true } : null;
 }
@@ -641,6 +718,9 @@ function wholeForOthers(
   const author = state.facet(authorFacet)?.handle;
   const mine = (mark: MarkRange) => mark.entry.by === author;
   const theirs = (mark: MarkRange) => mark.entry.by !== author;
+  // The author's side is decided by the write itself: written with no mark of theirs (Track Changes
+  // off, or the untracked write), the picture is in every order, and only the blocks are compared.
+  const anyMine = parse(written).marks.some(mine) && !untracked;
   const blocks = (view: string) =>
     view
       .replace(PROBE, '')
@@ -658,7 +738,7 @@ function wholeForOthers(
         const theirsFirst = applyChanges(second, own(second, mine));
         for (const file of [mineFirst, theirsFirst]) {
           const got = newestView(file).text;
-          if (own === rejectAll && !untracked ? got !== want : blocks(got) !== blocks(want)) {
+          if (own === rejectAll && anyMine ? got !== want : blocks(got) !== blocks(want)) {
             return false;
           }
           // The picture on a line of its own or in a line's text, never in front of a block's marker.
@@ -832,6 +912,7 @@ function holdSpot(
     return holdSpot(view, { from: gap.pos, to: gap.pos }, notice, {
       before: gap.before,
       after: gap.after,
+      origin: range.from,
     });
   }
   const reason = refusal(state, range.from, range.to, wrap);
@@ -841,14 +922,22 @@ function holdSpot(
   }
   // Beside another person's pending change, the picture goes where every order of deciding the two
   // people's changes gives a sound file; where it is, else in the list's own gap (#2412).
-  if (!wrap?.item && !wrap?.placed && !wholeForOthers(state, range, wrap)) {
-    const place = whole(state, range.from);
+  // With Track Changes off the picture is written where it was put, as any typing is: no change of
+  // the author's is there to decide, and nothing is asked (#2443 review).
+  if (
+    state.field(trackingField, false) &&
+    !wrap?.item &&
+    !wrap?.placed &&
+    !wholeForOthers(state, range, wrap)
+  ) {
+    const place = whole(state, range.from, wrap?.origin);
     if (place) {
       return holdSpot(view, { from: place.pos, to: place.pos }, notice, {
         before: place.before,
         after: place.after,
         placed: true,
         ...(place.ask ? { ask: true as const } : {}),
+        ...(place.moved ? { moved: place.moved } : {}),
       });
     }
   }
@@ -856,6 +945,9 @@ function holdSpot(
   plugin.held.add(spot);
   /** Used, let go, or lost with its document: nothing more is written. */
   let spent = false;
+  /** Where it is written without tracking: the person said so before the picture was saved. */
+  let approved = false;
+  const ask = wrap?.ask ? wrap : null;
   const letGo = () => {
     spent = true;
     return view.plugin(spots)?.held.delete(spot) ?? false;
@@ -908,10 +1000,28 @@ function holdSpot(
       held.add(end);
       // A block of its own, dropped between blocks, leaves what is above it where it is.
       const kept = wrap ? keepAbove(view, from) : null;
+      if (wrap?.ask && approved) {
+        try {
+          view.dispatch({
+            changes: {
+              from,
+              to: spot.to,
+              insert: wrap.before + paths.map(imageLink).join('\n\n') + wrap.after,
+            },
+            userEvent: 'input.image',
+            annotations: untrackedAnswerAnnotation.of(true),
+          });
+        } finally {
+          letGo();
+          held.delete(end);
+          kept?.();
+        }
+        return view.state.doc !== before;
+      }
       if (wrap?.ask) {
         try {
           return askUntrackedEdit(view, {
-            title: untrackedWords('untrackable').title,
+            title: askWords(wrap),
             changes: [
               {
                 from,
@@ -946,6 +1056,10 @@ function holdSpot(
       kept?.();
       // The editing rules refused it, and said why through `onNotice`: nothing was written.
       if (view.state.doc === before) return false;
+      // Somewhere else than where it was put: the person is told where, and why.
+      if (wrap?.moved) {
+        notice?.(`The picture went ${wrap.moved.where}, which keeps ${wrap.moved.whose} whole.`);
+      }
       // A block of its own leaves the caret where it was: the links are above or below it.
       if (atSpot && !wrap) {
         // The caret is at the end of the links, as a paste leaves it, where the preview draws the
@@ -972,6 +1086,29 @@ function holdSpot(
       return true;
     },
     release: () => void letGo(),
+    // Where the picture can only go in without tracking, the person is asked before it is saved:
+    // on Cancel nothing is saved, and nothing is left behind (#2443 review).
+    ...(ask
+      ? {
+          ready: async () => {
+            const title = askWords(ask);
+            const asker = view.state.facet(untrackedAskFacet);
+            if (!asker) {
+              // Nobody to ask, in an embed that set no asker: nothing is saved, and the person is told.
+              notice?.(`The picture wasn’t added. ${title}`);
+              return false;
+            }
+            if (answeredAlready(view.state, 'untrackable', Date.now(), title)) {
+              approved = true;
+              return true;
+            }
+            const answer = await asker.ask('untrackable', untrackedWords('untrackable', { title }));
+            approved = answer === 'make' && view.dom.isConnected;
+            if (approved) view.dispatch({ effects: runOf('untrackable', Date.now(), title) });
+            return approved;
+          },
+        }
+      : {}),
   };
 }
 
