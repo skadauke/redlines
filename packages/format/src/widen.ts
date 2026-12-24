@@ -2341,7 +2341,8 @@ export function stretchReplacement(
   );
   if (!done) return undefined;
   const changes = changesBetween(text, done);
-  if (payloadMarksOf(parse(done)).length > 0 || readsOtherMicromark(text, changes, true)) {
+  // (read near it, line for line, below: stricter than `readsOtherMicromark`, and local in CRLF)
+  if (payloadMarksOf(parse(done)).length > 0) {
     return undefined;
   }
   // (its newest view is the edit's, and rejecting it gives the file back, byte for byte)

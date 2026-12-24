@@ -6565,7 +6565,6 @@ export function trackedEdits(
       if (
         before &&
         payloadMarksOf(parse(applyChanges(text, before.changes))).length === 0 &&
-        !readsOtherMicromark(text, before.changes) &&
         readsAsNewestNear(applyChanges(text, before.changes), ...bodyRange(text, before.changes)) &&
         !changesReadOtherwiseInOrders(text, edits, before.changes)
       ) {
