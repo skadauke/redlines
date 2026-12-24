@@ -468,8 +468,9 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   yoursHead.id = uniqueId();
   yours.setAttribute('aria-labelledby', yoursHead.id);
   // Add Agent… adds what isn't listed already (#1887): the agents Redlines runs always have their
-  // rows, which say how to install a program that isn't there, so it adds an OpenClaw agent, on
-  // this Mac or on another computer. Without the guided setup there is nothing to add.
+  // rows, which say how to install a program that isn't there. Its menu starts from the kind of
+  // agent (#2348): today OpenClaw alone, on this Mac or on another computer; another kind is one
+  // more entry. Without the guided setup there is nothing to add.
   const add = guided
     ? addAgent(
         () => [{ label: 'OpenClaw…', run: () => guided.openSetup() }],
