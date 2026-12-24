@@ -119,4 +119,47 @@ test.describe('a change that holds another person’s pending changes @review', 
     await j.settle();
     expect(await j.text(), 'Undo gives the file back').toBe(DOC);
   });
+
+  // #2193: the review bar moves on only once the decision is made. After Cancel it stays on
+  // Claude's change, with the keyboard in the bar; after Accept it goes on to Bo's insertion.
+  test('the review bar’s Accept asks first, and moves on only after Accept', async ({ start }) => {
+    const doc = DOC.replace(
+      'The log is kept in the drawer by the door.',
+      'The log is kept<!--ins w2rf--> in the drawer<!--/w2rf--> by the door.',
+    ).replace(
+      '  pgxz: {by: bo, at: 2026-12-21T09:20Z}',
+      '  pgxz: {by: bo, at: 2026-12-21T09:20Z}\n  w2rf: {by: bo, at: 2026-12-21T09:40Z}',
+    );
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    expect(await j.text()).toBe(doc);
+    expect(await j.menu('Review Changes')).toBe(true);
+    const panel = j.page.locator('.rl-review-panel');
+    const count = panel.locator('.rl-bar-count');
+    await expect(count).toHaveText('Change 1 of 2');
+    const sheet = j.page.locator('.rl-sheet');
+
+    await j.press('a');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.rl-sheet-title')).toHaveText(QUESTION);
+    await expect(count, 'nothing moves while it asks').toHaveText('Change 1 of 2');
+    await expect(sheet).toHaveAttribute('data-ready', '');
+    await j.press('Escape');
+    await expect(sheet).toBeHidden();
+    await j.settle();
+    expect(await j.text(), 'Cancel accepts nothing').toBe(doc);
+    await expect(count, 'after Cancel, the bar is on the same change').toHaveText('Change 1 of 2');
+    await expect(panel.locator('.rl-rp-body')).toContainText('Claude');
+    await expect(panel, 'the keyboard is back in the bar').toBeFocused();
+    await j.shot('holds-pending-bar-cancelled');
+
+    await panel.getByRole('button', { name: 'Accept' }).click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute('data-ready', '');
+    await sheet.getByRole('button', { name: 'Accept' }).click();
+    await expect(sheet).toBeHidden();
+    await j.settle();
+    expect(await j.text()).toContain(NEW);
+    await expect(count, 'after Accept, the bar is on Bo’s insertion').toHaveText('Change 1 of 1');
+    await expect(panel.locator('.rl-rp-body')).toContainText('Bo Chen');
+  });
 });

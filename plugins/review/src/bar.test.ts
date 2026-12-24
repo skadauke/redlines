@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
-import { barClickHandlers, currentChange, type Editor } from '@redlines/editor';
+import {
+  barClickHandlers,
+  currentChange,
+  type Editor,
+  type UntrackedAnswer,
+  type UntrackedAsker,
+} from '@redlines/editor';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EditError } from '@redlines/format';
+import { EditError, encodePayload } from '@redlines/format';
 import { panelPlace } from './bar.ts';
 import { button, file, mount, PEOPLE, press, REFUSAL, thread, unmountAll } from './test-helpers.ts';
 
@@ -950,4 +956,102 @@ describe('the review panel', () => {
     review.startReview();
     expect(panelOf(editor).querySelector('.rl-rp-body')?.getAttribute('aria-live')).toBe('polite');
   });
+});
+
+/**
+ * Claude's heading holds Bo's two pending changes in its old text (#2325), so its Accept asks
+ * first; Bo's insertion after it is the next change. The bar moves on only once the person answers
+ * Accept: after Cancel it stays on Claude's change, with the keyboard where it was (#2193).
+ */
+describe('the review bar and an Accept that asks first', () => {
+  const OLD =
+    'The keeper trims the wicks<!--ins t2nq--> each night.<!--split pgxz-->\n\nCotton wicks<!--/t2nq--> burn clean.';
+  const held = file(
+    [
+      `<!--sub k3x9 ${encodePayload(OLD)}-->`,
+      '',
+      'The keeper trims the wicks each night.',
+      '',
+      '## Cotton wicks burn clean.<!--/k3x9-->',
+      '',
+      'The log is kept<!--ins w2rf--> in the drawer<!--/w2rf-->.',
+    ].join('\n'),
+    [
+      ...PEOPLE,
+      'marks:',
+      '  k3x9: {by: claude-ada, at: 2026-10-31T09:30Z}',
+      '  t2nq: {by: bo, at: 2026-10-31T09:20Z}',
+      '  pgxz: {by: bo, at: 2026-10-31T09:20Z}',
+      '  w2rf: {by: bo, at: 2026-10-31T09:35Z}',
+    ],
+  );
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const panelOf = (editor: Editor) => bar(editor)!;
+  /** A host whose sheet answers each question with the next of `answers`. */
+  const asking = (answers: UntrackedAnswer[]) => {
+    const asked: string[] = [];
+    const ask: UntrackedAsker = {
+      ask: (_reason, words) => {
+        asked.push(words.title);
+        return Promise.resolve(answers.shift() ?? 'cancel');
+      },
+      skip: () => false,
+    };
+    return { asked, ask };
+  };
+  const ways = {
+    'the A key': (editor: Editor) => press(panelOf(editor), 'a'),
+    'the Accept button': (editor: Editor) => button(panelOf(editor), 'Accept').click(),
+  };
+
+  for (const [way, accept] of Object.entries(ways)) {
+    it(`with ${way}, Cancel leaves the bar on the change, the keyboard in the bar`, async () => {
+      const { asked, ask } = asking(['cancel']);
+      const { editor, review } = mount(held, { real: true, ask });
+      review.startReview();
+      expect(count(editor)).toBe('Change 1 of 2');
+      accept(editor);
+      // Nothing moves while the question is open.
+      expect(count(editor)).toBe('Change 1 of 2');
+      expect(selected(editor)).toContain('<!--sub k3x9');
+      await tick();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain('also holds 2 pending changes by Bo Chen');
+      expect(editor.getDoc()).toBe(held);
+      expect(count(editor)).toBe('Change 1 of 2');
+      expect(selected(editor)).toContain('<!--sub k3x9');
+      expect(document.activeElement).toBe(panelOf(editor));
+    });
+
+    it(`with ${way}, Accept in the sheet accepts it, and then the bar moves on`, async () => {
+      const { asked, ask } = asking(['make']);
+      const { editor, review } = mount(held, { real: true, ask });
+      review.startReview();
+      accept(editor);
+      expect(count(editor)).toBe('Change 1 of 2');
+      await tick();
+      expect(asked).toHaveLength(1);
+      expect(editor.getDoc()).not.toContain('k3x9');
+      expect(count(editor)).toBe('Change 1 of 1');
+      expect(selected(editor)).toBe('<!--ins w2rf--> in the drawer<!--/w2rf-->');
+    });
+  }
+
+  for (const [way, reject] of Object.entries({
+    'the R key': (editor: Editor) => press(panelOf(editor), 'r'),
+    'the Reject button': (editor: Editor) => button(panelOf(editor), 'Reject').click(),
+  })) {
+    it(`with ${way}, Reject asks nothing and moves on at once`, async () => {
+      const { asked, ask } = asking([]);
+      const { editor, review } = mount(held, { real: true, ask });
+      review.startReview();
+      reject(editor);
+      expect(editor.getDoc()).not.toContain('k3x9');
+      // Bo's two changes are back, before Bo's insertion: the bar is on the insertion.
+      expect(count(editor)).toBe('Change 3 of 3');
+      await tick();
+      expect(asked).toEqual([]);
+      expect(selected(editor)).toBe('<!--ins w2rf--> in the drawer<!--/w2rf-->');
+    });
+  }
 });
