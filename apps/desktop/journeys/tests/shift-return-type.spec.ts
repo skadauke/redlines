@@ -75,12 +75,12 @@ const ROWS: Row[] = [
 ];
 
 /**
- * Wrong at the Epic's head (#2559): in a quote, a letter typed right after ⇧↩ mid-line goes after
- * the space in front of the next word (`> one\⏎>  xtwo`), and with Track Changes on the paragraph
- * is a substitution. Held as expected failures until #2559 is fixed, which takes this away.
+ * Wrong at the Epic's head (#2574): in a quoted item, with Track Changes on, ⇧↩ mid-line writes a
+ * replacement of the text it carries down, not an insertion. Held as expected failures until #2574
+ * is fixed. (#2559, the letter after the carried space in a quote, is fixed.)
  */
-const KNOWN = (shape: string, where: string, text: string) =>
-  shape.startsWith('>') && where === 'mid' && text !== ' ';
+const KNOWN = (shape: string, where: string, text: string, tracking: boolean) =>
+  shape.startsWith('> - ') && where === 'mid' && text !== ' ' && tracking;
 
 const typed = (text: string) => (text === ' ' ? 'a space' : `"${text}"`);
 
@@ -90,7 +90,7 @@ test.describe('typing right after ⇧↩ @blocks', () => {
       test(`${shape}, ${where === 'mid' ? 'mid-line' : 'at the end'}, ${typed(text)}, Track Changes ${tracking ? 'on' : 'off'}`, async ({
         start,
       }) => {
-        test.fail(KNOWN(shape, where, text), '#2559');
+        test.fail(KNOWN(shape, where, text, tracking), '#2574');
         const doc = `## Head\n\n${shape}\n\nAfter.\n`;
         const j = await start({ doc, tracking, view: 'redlines' });
         const at = doc.indexOf(shape) + (where === 'mid' ? shape.indexOf(' two') : shape.length);
