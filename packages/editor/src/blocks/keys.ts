@@ -6,7 +6,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
-  type ChangeSet,
+  ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
@@ -96,6 +96,7 @@ import {
   type ParseClock,
   pastedItems,
   planListPaste,
+  outermostList,
   planRest,
 } from './paste.ts';
 import {
@@ -701,12 +702,26 @@ export function pasteListItems(
   const rest = (): void => {
     const trailing = pasted.at(-1)?.trailing;
     if (!trailing) return;
-    const planned = planRest(view.state, pasted, clock);
-    if (planned && step({ ...planned, joinsNewest: true })) return;
-    // After the line of the last pasted item. With Track Changes off the caret is after it, where
-    // the items' step put it; with it on, the caret the tracked layer leaves can stand on another
-    // line (#2123), and the item is found in what the step wrote.
+    // The end of the last pasted item. With Track Changes off the caret is after it, where the
+    // items' step put it; with it on, the caret the tracked layer leaves can stand on another line
+    // (#2123), and the item is found in what the step wrote.
     const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
+    const itemEnd = at ?? view.state.selection.main.head;
+    // Where the tracked layer widened the items' step to the list's replacement beside another
+    // person's mark, what followed goes after the whole list, as before (#2395 review).
+    const widened =
+      !!written &&
+      written.after === view.state &&
+      mySubs(written.after) > mySubs(written.before) &&
+      othersMarkIn(written.before, 0, written.before.doc.length);
+    const planned = widened
+      ? planRest(view.state, pasted, clock, itemEnd, 'list')
+      : planRestPlaced(view.state, pasted, clock, itemEnd);
+    if (planned && step({ ...planned, joinsNewest: true })) {
+      caretAfterItems(view, pasted, trailing);
+      return;
+    }
+    // Where that isn't made, after the line of the last pasted item.
     const end = view.state.doc.lineAt(at ?? view.state.selection.main.head).to;
     step({
       changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
@@ -761,6 +776,19 @@ export function pasteListItems(
     if (!planned) return false;
     const first = probe(state, planned);
     if (first === 'refused' || (tasks && unfineInTasks(state, planned))) return false;
+    // With Track Changes on, the items and what followed them in one insertion where that is made as
+    // it is: the rest written as a step after the items' own insertion may have none.
+    const trailing = pasted.at(-1)?.trailing;
+    const whole =
+      first === 'made' && trailing && state.field(trackingField, false)
+        ? planItemsWithRest(state, planned, pasted, clock)
+        : null;
+    if (whole) {
+      if (!applyKeyEdit(view, whole)) return false;
+      if (view.state.doc.eq(state.doc)) return true;
+      caretAfterItems(view, pasted, trailing!);
+      return finish(state.doc);
+    }
     if (!applyKeyEdit(view, planned)) return false;
     // Asked about: the question writes it, or nothing.
     if (first === 'asked' || view.state.doc.eq(state.doc)) return true;
@@ -805,9 +833,191 @@ export function pasteListItems(
   // join); the step keeps the name of the first, Paste. The plan was made on the text without the
   // selection above; where it is gone after the real deletion, or isn't made, the text goes in.
   const items = planListPaste(view.state, pasted, clock);
-  if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
+  // With Track Changes on, the items and what followed them as one insertion, as at a caret.
+  const trailing = pasted.at(-1)?.trailing;
+  const whole =
+    items && trailing && view.state.field(trackingField, false)
+      ? planItemsWithRest(view.state, items, pasted, clock)
+      : null;
+  if (whole && step({ ...whole, userEvent: 'delete.selection', join: true })) {
+    caretAfterItems(view, pasted, trailing!);
+  } else if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
   else asText();
   return finish(deleted);
+}
+
+/**
+ * What followed a pasted list, right after the last pasted item (`planRest`, #2342), with Track
+ * Changes on or off: there, else right after the item's text, wherever the edit is made as it is and
+ * lies in no other person's change; else after the whole list, as before, which the base wrote
+ * soundly beside their changes.
+ */
+function planRestPlaced(
+  state: EditorState,
+  pasted: PastedItem[],
+  clock: ParseClock,
+  at: number,
+): KeyEdit | null {
+  for (const where of ['item', 'inside'] as const) {
+    const edit = planRest(state, pasted, clock, at, where);
+    if (!edit) return null;
+    if (!inOthersChange(state, edit) && !unfine(state, edit)) return edit;
+  }
+  // Beside another person's change, after the whole list, as before; else the tracked layer widens
+  // the split to the list's replacement, which reads as Track Changes off does.
+  const list = outermostList(state, at, clock);
+  if (list && othersMarkIn(state, list.from, list.to)) {
+    return planRest(state, pasted, clock, at, 'list');
+  }
+  return planRest(state, pasted, clock, at, 'item');
+}
+
+/** How many replacements of the author's own the text holds. */
+function mySubs(state: EditorState): number {
+  const me = state.facet(authorFacet)?.handle;
+  return state
+    .field(parsedField)
+    .marks.filter((mark) => mark.kind === 'sub' && mark.entry.by === me).length;
+}
+
+/** Whether a mark of another person has a marker in `from`–`to`. */
+function othersMarkIn(state: EditorState, from: number, to: number): boolean {
+  const me = state.facet(authorFacet)?.handle;
+  return state
+    .field(parsedField)
+    .marks.some(
+      (mark) =>
+        mark.entry.by !== me &&
+        mark.segments.some(
+          ({ open, close }) =>
+            (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+        ),
+    );
+}
+
+/**
+ * The items and what followed them as one edit (#2342), where the items' plan is a plain one: the
+ * tracked layer writes it as one insertion, where the rest written after the items' own insertion
+ * as a second step has no fine form (at an item's start or in its middle). Null where it isn't
+ * made as it is, or lies in another person's change.
+ */
+function planItemsWithRest(
+  state: EditorState,
+  planned: KeyEdit,
+  pasted: PastedItem[],
+  clock: ParseClock,
+): KeyEdit | null {
+  const plain = ['changes', 'selection', 'userEvent', 'caretAfterText'];
+  if (Object.keys(planned).some((key) => !plain.includes(key))) {
+    return null;
+  }
+  const items = ChangeSet.of(planned.changes, state.doc.length);
+  const mid = state.update({ changes: items, selection: planned.selection, filter: false }).state;
+  // The end of the last pasted item, in what the items' plan wrote: the caret it leaves can be on
+  // the line after it, where the item it was pasted in the middle of goes on.
+  const text = lastPastedText(pasted);
+  let at = -1;
+  items.iterChanges((_fromA, _toA, fromB, toB, inserted) => {
+    const found = inserted.toString().lastIndexOf(text);
+    if (text && found >= 0 && toB > fromB) at = fromB + found + text.length;
+  });
+  if (at < 0) return null;
+  const rest = planRest(mid, pasted, clock, at, 'item');
+  if (!rest) return null;
+  const restSet = ChangeSet.of(rest.changes, mid.doc.length);
+  const both = items.compose(restSet);
+  const changes: { from: number; to: number; insert: string }[] = [];
+  both.iterChanges((from, to, _fromB, _toB, inserted) => {
+    const last = changes.at(-1);
+    if (last && from - last.to <= 1) {
+      last.insert += state.sliceDoc(last.to, from) + inserted.toString();
+      last.to = to;
+    } else changes.push({ from, to, insert: inserted.toString() });
+  });
+  const edit: KeyEdit = {
+    changes,
+    selection: planned.selection.map(restSet, -1),
+    userEvent: planned.userEvent,
+    ...(planned.caretAfterText ? { caretAfterText: planned.caretAfterText } : {}),
+  };
+  if (inOthersChange(mid, rest)) return null;
+  // After code, the blank line in front of the next item is the closer's own line, which the
+  // tracked layer puts it on: written again, the insertion would leave two once accepted (#2395).
+  // The blank line goes after the closing fence, whatever follows it: at the end of the insertion, or
+  // in front of the marker of the item the paste split.
+  const [only] = changes;
+  const closer = /(\n[ \t>]*(?:```|~~~)[^\n]*)\n[ \t>]*(?=\n[^\n]*$|$)/;
+  if (changes.length === 1 && only && closer.test(only.insert)) {
+    const shorter: KeyEdit = {
+      ...edit,
+      changes: [{ ...only, insert: only.insert.replace(closer, '$1') }],
+    };
+    if (!unfine(state, shorter)) return shorter;
+  }
+  return unfine(state, edit) ? null : edit;
+}
+
+/** Whether an edit's first change lies strictly inside another person's change, from its opener
+ * to its closer (a comment over a list too), or right in front of one that starts on the next line
+ * (a comment on the item below): a split there has no order that decides it (#2395). */
+function inOthersChange(state: EditorState, edit: KeyEdit): boolean {
+  const first = ChangeSet.of(edit.changes, state.doc.length);
+  let at = -1;
+  first.iterChangedRanges((from) => {
+    if (at < 0) at = from;
+  });
+  if (at < 0) return false;
+  const me = state.facet(authorFacet)?.handle;
+  const line = state.doc.lineAt(at);
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).to : line.to;
+  return state.field(parsedField).marks.some((mark) => {
+    if (mark.entry.by === me) return false;
+    const start = mark.segments[0]?.open.from;
+    const last = mark.segments.at(-1);
+    const end = last ? (last.close ?? last.content).to : undefined;
+    if (start === undefined || end === undefined) return false;
+    return (at > start && at < end) || (start >= at && start <= next);
+  });
+}
+
+/** Whether the tracked layer has no fine form for `edit`: it would widen it, refuse it or ask. */
+function unfine(state: EditorState, edit: KeyEdit): boolean {
+  return state
+    .update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      annotations: probeAnnotation.of(true),
+    })
+    .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+}
+
+/**
+ * The caret after the last pasted item once what followed it went in: where the tracked layer
+ * wrote the list's replacement, the caret it leaves is at the replacement's edge. Found in the
+ * text the step wrote: the last pasted item's text, the last one in front of what followed.
+ */
+function caretAfterItems(
+  view: EditorView,
+  pasted: readonly PastedItem[],
+  trailing: string[],
+): void {
+  const last = view.state.field(lastChange, false);
+  const text = lastPastedText(pasted);
+  const rest = trailing.find((line) => line.trim() !== '')?.trim();
+  if (!last || !text || !rest) return;
+  let from = -1;
+  last.changes.iterChangedRanges((_fromA, _toA, fromB) => {
+    if (from < 0) from = fromB;
+  });
+  const doc = view.state.doc.toString();
+  const restAt = doc.indexOf(rest, Math.max(0, from));
+  if (restAt < 0) return;
+  const textAt = doc.lastIndexOf(text, restAt);
+  if (textAt < 0 || textAt < from - text.length - 1) return;
+  const caret = textAt + text.length;
+  if (view.state.selection.main.head === caret) return;
+  view.dispatch({ selection: EditorSelection.cursor(caret), userEvent: 'select' });
 }
 
 /** The last change to the text: the text it was made to, and its changes. */
@@ -913,6 +1123,13 @@ function leaveNestedItem(view: EditorView): boolean {
   return true;
 }
 
+/** Whether the caret is on the open empty line Shift-Return left. */
+function onOpenLine(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -926,6 +1143,11 @@ const returnKey = blockKey((view) => {
     // paragraph below the block (two steps: replacing the line break in one edit would leave the
     // split pending).
     if (!takeBackEmptyLine(view)) return true;
+    // After Shift-Return again on it (#2338), the line it was held on before is open again: every
+    // one is taken back, so that Return starts the item as after one Shift-Return.
+    for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
+      if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
+    }
     const again = planReturn(view.state);
     return again
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
@@ -1007,6 +1229,34 @@ const nothingAt = (state: EditorState): KeyEdit => ({
   userEvent: 'input.break.line',
 });
 
+/**
+ * Shift-Return on the empty line Shift-Return opened at a paragraph's end (#2338): one more hard
+ * break, a line of only a backslash where the empty line was, and the empty line under it. Kept in
+ * the record of Returns with the first: leaving the line with nothing typed takes them all back,
+ * since breaks at a paragraph's end read as none.
+ */
+function breakAgainOnLine(view: EditorView): boolean {
+  const { state } = view;
+  const open = openBlock(state);
+  const { head } = state.selection.main;
+  if (!open?.line || head < open.empty.from || head > open.empty.to) return false;
+  const line = state.doc.lineAt(head);
+  const lead = state.sliceDoc(line.from, head);
+  if (!/^[ \t>]*$/.test(lead)) return false;
+  const insert = `\\\n${lead}`;
+  return applyKeyEdit(view, {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length),
+    userEvent: 'input.break.line',
+    open: { at: head, assoc: 1, down: 1, line: true },
+    caretInOpen: true,
+    record: true,
+    // With Track Changes on, the line and its break are the author's own insertion already, which
+    // this line break goes into as it is (#2338).
+    plain: true,
+  });
+}
+
 const shiftReturnKey = blockKey((view) => {
   const { main } = view.state.selection;
   if (!main.empty) {
@@ -1045,6 +1295,7 @@ const shiftReturnKey = blockKey((view) => {
     return true;
   }
   if (leaveNestedItem(view)) return true;
+  if (breakAgainOnLine(view)) return true;
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
@@ -1126,7 +1377,7 @@ const paragraphKey = (forward: boolean, extend: boolean) =>
   });
 
 /**
- * ⌥← and ⌥→ (with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
+ * ⌥← and ⌥→ (Ctrl off the Mac; with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
  * line break in other Mac apps: the word move goes on from the end of the text above, or the start
  * of the text below, never resting in the hidden lines between. Inside the text it is CodeMirror's.
  */
@@ -1705,8 +1956,11 @@ export function blockKeys(): Extension {
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },
         { key: 'Shift-Alt-ArrowDown', run: paragraphKey(true, true) },
-        { key: 'Alt-ArrowLeft', run: groupKey(false, false) },
-        { key: 'Alt-ArrowRight', run: groupKey(true, false) },
+        // The word move: ⌥ on the Mac, Ctrl elsewhere, as CodeMirror's own (#2309): a caret that
+        // CodeMirror's word-left put at column 0 would be put back by the resting filter. A word
+        // selection is no caret, which the filter leaves be: its ⇧ forms stay as they were.
+        { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', run: groupKey(false, false) },
+        { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', run: groupKey(true, false) },
         { key: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
         { key: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
         { key: 'Tab', run: tabKey(false) },

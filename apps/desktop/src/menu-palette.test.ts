@@ -63,7 +63,7 @@ describe('the menu bar and the command palette (#1192)', () => {
     const missing = placedRows(model, state())
       .filter(
         ({ key, row }) =>
-          !row.id?.startsWith('command:') && !HAND_WRITTEN.has(key) && !(key in LEFT_OUT),
+          !row.id?.startsWith('command:') && !(key in HAND_WRITTEN) && !(key in LEFT_OUT),
       )
       .filter(({ key }) => !ids.has(`menu.${key}`))
       .map(({ key }) => key);
@@ -75,7 +75,7 @@ describe('the menu bar and the command palette (#1192)', () => {
 
   it('names no row in its lists that the menu bar doesn’t have', () => {
     const keys = new Set(placedRows(model, state()).map(({ key }) => key));
-    for (const key of [...HAND_WRITTEN, ...Object.keys(LEFT_OUT)]) {
+    for (const key of [...Object.keys(HAND_WRITTEN), ...Object.keys(LEFT_OUT)]) {
       expect(keys.has(key), key).toBe(true);
     }
   });
@@ -147,5 +147,29 @@ describe('the menu bar and the command palette (#1192)', () => {
       expect(found(word), word).toContain('Forward to “Long document.md”');
     }
     expect(found('previous')).not.toContain('Forward to “Long document.md”');
+  });
+
+  it('has Select More and Select All, as the Edit menu does (#2354)', () => {
+    const selectMore = vi.fn();
+    const selectAll = vi.fn();
+    const spied = new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          name === 'selectMore' ? selectMore : name === 'selectAll' ? selectAll : vi.fn(),
+      },
+    ) as unknown as MenuCommands;
+    const lines = menuPaletteCommands(
+      appMenuModel(spied, registry),
+      () => state(),
+      () => undefined,
+    ).filter(({ title }) => /^Select (More|All)$/.test(title));
+    expect(lines.map(({ title }) => title)).toEqual(['Select More', 'Select All']);
+    for (const line of lines) {
+      expect(line.synonyms).toContain('Edit');
+      line.run?.();
+    }
+    expect(selectMore).toHaveBeenCalledOnce();
+    expect(selectAll).toHaveBeenCalledOnce();
   });
 });

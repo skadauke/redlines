@@ -77,6 +77,13 @@ export interface MenuCommands {
   /** Pastes the clipboard's plain text at the selection. */
   pastePlain(): void;
   /**
+   * ⌘A: the selection grows by one step, out to the whole document (#2354); in a text field, the
+   * field's text.
+   */
+  selectMore(): void;
+  /** ⇧⌘A: the whole document at once; in a text field, the field's text. */
+  selectAll(): void;
+  /**
    * Undo, which goes to the document's history, or to the text field that has the keys: a comment
    * box, the find bar, a Preferences field (`MenuState.inDocument`).
    */
@@ -110,6 +117,11 @@ export interface MenuCommands {
    */
   writeToLog?(): void;
   revealDevLog?(): void;
+  /**
+   * Help › Welcome to Redlines, in every build (#2351): the app's own document to try it in, here
+   * when the window holds nothing, and otherwise in a window of its own.
+   */
+  welcomeDocument(): void;
   /** Help › Replay Onboarding, in dev builds only (#1206): the first-launch sheet and tour again. */
   replayOnboarding?(): void;
   /**
@@ -195,7 +207,6 @@ interface StandardRow {
     | 'Cut'
     | 'Copy'
     | 'Paste'
-    | 'SelectAll'
     | 'Fullscreen'
     | 'CloseWindow'
     | 'Minimize'
@@ -545,7 +556,21 @@ export function appMenuModel(
           accelerator: 'Shift+CmdOrCtrl+V',
           action: () => commands.pastePlain(),
         },
-        { item: 'SelectAll' },
+        // The app's own items, not the Mac's Select All: ⌘A grows the selection by steps and ⇧⌘A
+        // takes everything (#2354). The editor's keymap has both keys; in a text field the menu's
+        // row selects the field's text, as the Mac's item would.
+        {
+          text: 'Select More',
+          accelerator: 'CmdOrCtrl+A',
+          action: () => commands.selectMore(),
+          keyInMenuOnly: true,
+        },
+        {
+          text: 'Select All',
+          accelerator: 'Shift+CmdOrCtrl+A',
+          action: () => commands.selectAll(),
+          keyInMenuOnly: true,
+        },
       ]),
     },
     { title: 'Insert', rows: withCommands('insert', []) },
@@ -732,6 +757,8 @@ export function appMenuModel(
       title: 'Help',
       helpMenu: true,
       rows: [
+        { text: 'Welcome to Redlines', action: () => commands.welcomeDocument() },
+        SEPARATOR,
         { text: 'Report a Problem…', action: () => commands.reportProblem() },
         { text: 'Reveal Log', action: () => commands.revealCrashLog() },
         ...(commands.writeToLog && commands.revealDevLog

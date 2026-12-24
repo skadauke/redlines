@@ -26,7 +26,7 @@ import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
 import { blockRunAt } from '@redlines/format';
 import { dragBlockAt } from '../blocks/drag.ts';
-import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
+import { handleDots, markScale, objectHandleDescription, objectHandleLabel } from './handles.ts';
 import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
 import { leaveAhead, picturesAhead, takeAhead } from './image-ahead.ts';
 
@@ -134,7 +134,8 @@ const LEAST_WIDTH = 24;
 /** How near the image's own size a drag ends to give the image its own size again, in px. */
 const SNAP = 4;
 
-/** The width of a resize handle's strip (the theme's `.rl-image-handle`). */
+/** The width of a resize handle's strip at 100% (the theme's `.rl-image-handle`), which follows the
+ * text size within limits (`markScale`, #2357). */
 const HANDLE_WIDTH = 14;
 
 /** The text column's width at `line`, in px as it is on screen: what an image may fill. */
@@ -597,9 +598,10 @@ function readHandles(
   const line = wrap.closest('.cm-line')?.getBoundingClientRect();
   const box = frame.getBoundingClientRect();
   if (!line || box.width === 0) return null;
+  const width = Math.round(HANDLE_WIDTH * markScale(frame));
   return {
-    left: box.left - HANDLE_WIDTH < line.left,
-    right: box.right + HANDLE_WIDTH > line.right,
+    left: box.left - width < line.left,
+    right: box.right + width > line.right,
   };
 }
 
@@ -747,9 +749,21 @@ export function aloneInItsLine(state: EditorState, node: { from: number; to: num
       if (box) from += box[0].length;
     }
   }
+  if (from === line.from && block !== null && block.from < line.from && line.number > 1) {
+    // The block began on a line above: after a hard break (`\` or two spaces), or under a callout's
+    // opener (`> [!NOTE]`), the picture starts a line of its own as drawn, and this line's quote
+    // markers are its container, not words (#2374, the review of #2366).
+    const above = state.doc.line(line.number - 1).text.replace(MARKER, '');
+    if (/(?:\\| {2,})$/.test(above) || CALLOUT_OPENER.test(above)) {
+      from += /^[ \t]*(?:>[ \t]?)*/.exec(state.sliceDoc(line.from, node.from))![0].length;
+    }
+  }
   const around = state.sliceDoc(from, node.from) + state.sliceDoc(node.to, line.to);
   return around.replace(MARKER, '').trim() === '';
 }
+
+/** A callout's first line, as Obsidian and GitHub write it: `> [!NOTE]`, with a title or not. */
+const CALLOUT_OPENER = /^[ \t]*(?:>[ \t]?)+\[![A-Za-z]+\][+-]?(?:[ \t].*)?$/;
 
 /** The block that holds `at` in a list item, a quote or the document: where it starts, and whether
  * it is an item's. Null where none holds it. */
