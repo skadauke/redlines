@@ -29,6 +29,7 @@ import {
   PREFERENCE_PANES,
 } from './menu-palette.ts';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
+import { appCommands } from './app-commands.ts';
 
 const author: Author = { handle: 'ada', name: 'Ada Lovelace' };
 
@@ -41,12 +42,8 @@ const EXCEPTIONS: Readonly<Record<string, string>> = {
   // each registers with the menu its palette's menu names (Insert, Review, Format › Image).
   'image.insert': 'registered by main.ts, with menu: insert',
   'citation.insert': 'registered by main.ts, with menu: insert',
-  'edit.pastePlain': 'registered by main.ts, with menu: edit (it reads the app’s clipboard)',
-  'review.acceptAllStop': 'registered by main.ts, with menu: review (it turns Track Changes off)',
   'ask.start': 'registered by the agents’ plugin, with menu: review',
   'image.altText': 'registered by the agents’ plugin, with menu: image',
-  // The palette's Review Changes is the menu bar's own row of that name, which runs it.
-  'review.start': 'the menu bar’s Review › Review Changes is an app row that runs this command',
   // The Mac's own Cut, Copy and Paste are the menu bar's, as system items.
   'edit.cut': 'the menu bar’s Edit › Cut is the Mac’s own item',
   'edit.copy': 'the menu bar’s Edit › Copy is the Mac’s own item',
@@ -72,8 +69,6 @@ const APP_ROWS: Readonly<Record<string, string>> = {
     'the app’s, for the field that has the keys or the document’s steps (#2354); search finds it',
   'Edit/Select All':
     'the app’s, for the field that has the keys or the whole document (#2354); search finds it',
-  'Review/Review Changes':
-    'opens the review from the app, as review.start, the palette’s Review Changes, does',
 };
 
 /** Whole families in the menu bar only, by the start of their ids, each with its reason. */
@@ -118,10 +113,15 @@ function mount(): App {
   const removeTables = createTables(editor);
   const review = createReview(editor, { author });
   const removePlugins = activatePlugins(editor, {}, DESKTOP_PLUGINS, { author });
+  // The app's own two, as main.ts registers them.
+  const removeApp = editor.commands.register(
+    appCommands({ acceptAllAndStopTracking: () => {}, pastePlain: () => {} }),
+  );
   const app: App = {
     editor,
     model: appMenuModel({} as MenuCommands, editor.commands, { order: MENU_ORDER }),
     stop: () => {
+      removeApp();
       removePlugins();
       review.destroy();
       removeTables();

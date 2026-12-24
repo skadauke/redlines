@@ -6,6 +6,7 @@ import {
   type Author,
   barClickHandlers,
   type Editor,
+  hasRedlines,
   inFrontMatter,
   isChange,
   parsedField,
@@ -196,6 +197,16 @@ export interface ReviewOptions extends RailOptions {
 const NO_CHANGE = 'Put the caret in a change first.';
 const NO_CHANGES = 'There are no changes to review.';
 
+/**
+ * Why Review Changes, Next Change and Previous Change are off: a document with no redlines, as the
+ * menu bar's rows had it before they were commands (#2358): comments and highlights count, and a
+ * change this version doesn't draw doesn't.
+ */
+const reviewReason = (state: EditorState): string | undefined => {
+  const parsed = state.field(parsedField, false);
+  return parsed && hasRedlines(parsed) ? undefined : NO_CHANGES;
+};
+
 /** Why Add Comment can't run where the selection is, or undefined: front matter has no text to
  * anchor in (format §3.8). (In Plain no such command runs: the registry says so, #2356.) */
 function commentDisabledReason(state: EditorState): string | undefined {
@@ -331,7 +342,7 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       shortcut: 'Alt-Mod-]',
       menu: 'review',
       group: 'go',
-      disabledReason: (state) => (pendingChanges(state).length === 0 ? NO_CHANGES : undefined),
+      disabledReason: reviewReason,
       run: () => {
         move(view, ctx, 1);
         report();
@@ -346,7 +357,7 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       shortcut: 'Alt-Mod-[',
       menu: 'review',
       group: 'go',
-      disabledReason: (state) => (pendingChanges(state).length === 0 ? NO_CHANGES : undefined),
+      disabledReason: reviewReason,
       run: () => {
         move(view, ctx, -1);
         report();
@@ -356,7 +367,9 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
     {
       id: 'review.start',
       title: 'Review Changes',
-      disabledReason: (state) => (pendingChanges(state).length === 0 ? NO_CHANGES : undefined),
+      menu: 'review',
+      group: 'go',
+      disabledReason: reviewReason,
       run: () => {
         start(view, ctx);
         report();

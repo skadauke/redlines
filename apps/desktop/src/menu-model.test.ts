@@ -38,7 +38,6 @@ function commands() {
     toggleSidebar: vi.fn(),
     showChat: vi.fn(),
     toggleTracking: vi.fn(),
-    openReview: vi.fn(),
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
     selectMore: vi.fn(),
@@ -284,10 +283,9 @@ describe('the menu model', () => {
       '---',
       'Enter Full Screen',
     ]);
+    // Review Changes, Next and Previous are the review's commands, which this registry hasn't.
     expect(readsAll(model, 'Review')).toEqual([
       ['Track Changes', 'Shift+CmdOrCtrl+E'],
-      '---',
-      ['Review Changes', undefined],
       '---',
       ['Show Resolved Comments', undefined],
     ]);
@@ -444,8 +442,6 @@ describe('the menu model', () => {
     expect(c.goForward).toHaveBeenCalledOnce();
     click('Review', 'Track Changes');
     expect(c.toggleTracking).toHaveBeenCalledOnce();
-    click('Review', 'Review Changes');
-    expect(c.openReview).toHaveBeenCalledOnce();
     click('Review', 'Show Resolved Comments');
     expect(c.toggleResolved).toHaveBeenCalledOnce();
     click('Redlines', 'Preferences…');
@@ -821,7 +817,7 @@ describe('Undo and Redo in the Edit menu', () => {
 });
 
 describe('the commands the menu bar and the palette share (#2358)', () => {
-  it('puts Paste as Plain Text beside Paste, and the Review commands after the menu’s own rows', () => {
+  it('puts Paste as Plain Text beside Paste, and the Review rows where they were before they were commands', () => {
     const registry = registryOf([
       command('edit.pastePlain', {
         title: 'Paste as Plain Text',
@@ -829,12 +825,12 @@ describe('the commands the menu bar and the palette share (#2358)', () => {
         menu: 'edit',
         group: 'clipboard',
       }),
-      command('change.accept', { title: 'Accept Change', menu: 'review', group: 'decide' }),
       command('review.acceptAllStop', {
         title: 'Accept All Changes and Stop Tracking',
         menu: 'review',
         group: 'decide',
       }),
+      command('review.start', { title: 'Review Changes', menu: 'review', group: 'go' }),
       command('review.next', {
         title: 'Next Change',
         shortcut: 'Alt-Mod-]',
@@ -847,10 +843,22 @@ describe('the commands the menu bar and the palette share (#2358)', () => {
         menu: 'review',
         group: 'go',
       }),
+      command('change.accept', { title: 'Accept Change', menu: 'review', group: 'decide' }),
+      command('change.reject', { title: 'Reject Change', menu: 'review', group: 'decide' }),
+      command('highlight.toggle', { title: 'Highlight', menu: 'review', group: 'mark' }),
     ]);
+    // The palette's order, which puts the review's rows first: the menu bar places them by its own.
     const model = appMenuModel(commands(), registry, {
       order: {
-        review: ['change.accept', 'review.acceptAllStop', 'review.next', 'review.previous'],
+        review: [
+          'review.acceptAllStop',
+          'review.start',
+          'review.next',
+          'review.previous',
+          'change.accept',
+          'change.reject',
+          'highlight.toggle',
+        ],
       },
     });
     const edit = model.menus.find((menu) => menu.title === 'Edit')!.rows;
@@ -862,18 +870,21 @@ describe('the commands the menu bar and the palette share (#2358)', () => {
     ]);
     expect(texts.filter((text) => text === 'Paste as Plain Text')).toHaveLength(1);
     expect(actionRow(model, 'Edit', 'Paste as Plain Text').accelerator).toBe('Shift+CmdOrCtrl+V');
+    // The whole Review menu, in the order it had before these rows were commands.
     expect(readsAll(model, 'Review')).toEqual([
       ['Track Changes', 'Shift+CmdOrCtrl+E'],
+      ['Accept All Changes and Stop Tracking', undefined],
       '---',
       ['Review Changes', undefined],
+      ['Next Change', 'Alt+CmdOrCtrl+]'],
+      ['Previous Change', 'Alt+CmdOrCtrl+['],
       '---',
       ['Show Resolved Comments', undefined],
       '---',
       ['Accept Change', undefined],
-      ['Accept All Changes and Stop Tracking', undefined],
+      ['Reject Change', undefined],
       '---',
-      ['Next Change', 'Alt+CmdOrCtrl+]'],
-      ['Previous Change', 'Alt+CmdOrCtrl+['],
+      ['Highlight', undefined],
     ]);
   });
 });

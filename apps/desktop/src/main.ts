@@ -29,8 +29,8 @@ import {
   type CommentTextDeps,
 } from '@redlines/agents';
 import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
+import { appCommands } from './app-commands.ts';
 import {
-  changesToAccept,
   createEditor,
   dropProjectImage,
   edgeScroll,
@@ -2336,36 +2336,7 @@ const pastePlain = () =>
 
 // Accept All Changes and Stop Tracking, and Paste as Plain Text: commands of the registry, so that
 // the menu bar's Review and Edit menus and the palette's list them alike (#2358).
-editor.commands.register([
-  {
-    id: 'review.acceptAllStop',
-    // From a comment box or the find bar too, as the menu bar's row did.
-    runsInFields: true,
-    title: 'Accept All Changes and Stop Tracking',
-    menu: 'review',
-    group: 'decide',
-    // Read from the state asked about: the editor's UI state asks every command's reason, so this
-    // one can't ask it back.
-    disabledReason: (state) =>
-      changesToAccept(state).length > 0 ? undefined : 'There are no changes to accept.',
-    run: () => {
-      acceptAllAndStopTracking();
-      return true;
-    },
-  },
-  {
-    id: 'edit.pastePlain',
-    title: 'Paste as Plain Text',
-    shortcut: 'Shift-Mod-v',
-    menu: 'edit',
-    group: 'clipboard',
-    runsInFields: true,
-    run: () => {
-      pastePlain();
-      return true;
-    },
-  },
-]);
+editor.commands.register(appCommands({ acceptAllAndStopTracking, pastePlain }));
 
 /**
  * Saves a change to the settings. Each window keeps its own file sidebar and its own text size,
@@ -3107,7 +3078,6 @@ const commands: MenuCommands = {
   showChat,
   toggleWordCount,
   toggleTracking,
-  openReview,
   toggleResolved,
   undo: () => undoOrRedo(false),
   redo: () => undoOrRedo(true),

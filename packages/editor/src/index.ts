@@ -327,6 +327,7 @@ export {
 export {
   boxChange,
   chooseViewEffects,
+  hasRedlines,
   isChange,
   markupViewFacet,
   menuViewOf,

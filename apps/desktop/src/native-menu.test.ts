@@ -147,7 +147,6 @@ function commands() {
     toggleSidebar: vi.fn(),
     showChat: vi.fn(),
     toggleTracking: vi.fn(),
-    openReview: vi.fn(),
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
     selectMore: vi.fn(),
@@ -270,15 +269,8 @@ describe('the menu bar', () => {
     expect([look?.checked, look?.enabled]).toEqual([false, false]);
   });
 
-  it('keeps reviewing for documents with redlines', async () => {
-    const menu = await createNativeMenu(modelOf(commands()));
-    // Next and Previous Change are commands now (#2358), enabled as the registry says.
-    const review = ['Review Changes'].map((text) => itemWith('item', text));
-    menu.update(documentState({ hasRedlines: false }));
-    expect(review.map((item) => item.enabled)).toEqual([false]);
-    menu.update(documentState({ hasRedlines: true }));
-    expect(review.map((item) => item.enabled)).toEqual([true]);
-  });
+  // Review Changes, Next and Previous Change are the review's commands (#2358), enabled as the
+  // registry says: a document with redlines (plugins/review, toolbar-commands.test.ts).
 
   /** The items of the application menu, Redlines. */
   const appMenu = () => itemWith('submenu', 'Redlines').options['items'] as unknown[];
