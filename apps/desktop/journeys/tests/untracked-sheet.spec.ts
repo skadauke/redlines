@@ -258,25 +258,66 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     await j.shot('sheet-table');
   });
 
-  test('Bold beside a pending change that no tracked write holds asks the same question', async ({
+  test('Bold beside a pending change is tracked beside it, his insertion outside (#2488)', async ({
     start,
   }) => {
-    // Bo's insertion in the emphasis next to the word: no format mark and no unit holds Ada's
-    // tracked bold, and with Track Changes off it is written beside his change (#1601).
-    const doc = `> ~~lemon~~ *delt<!--ins k3x9-->qq<!--/k3x9-->a* _charm_\n\n${BO}`;
+    // Bo's insertion in the emphasis next to the word. Until #2493 no tracked write held Ada's bold
+    // there and this asked to make it untracked; now the fine form writes her bold beside his
+    // change, his insertion byte for byte as it was and in no payload (the format's pinned form,
+    // `inline-beside-theirs.test.ts`: `Bo <his> <!--fmt k3x9 +bold-->**and**<!--/k3x9--> y.`).
+    const his = '*delt<!--ins k3x9-->qq<!--/k3x9-->a*';
+    const doc = `> ~~lemon~~ ${his} _charm_\n\n${BO}`;
     const j = await start({ doc, tracking: true, view: 'redlines' });
     await j.selectText('charm');
     expect(await j.menu('Bold')).toBe(true);
+    // Two cards: a click on his insertion opens his, a click on her bold opens hers.
+    const card = j.page.locator('.cm-tooltip .rl-card');
+    for (const [change, words] of [
+      ['.rl-ins', /^Bo Chen\n[^]*Inserted “qq”$/],
+      ['.rl-fmt', /^Ada\n[^]*Formatted: Bold$/],
+    ] as const) {
+      const box = (await j.page.locator(change).first().boundingBox())!;
+      await j.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(card).toBeVisible({ timeout: 3000 });
+      expect(await card.innerText()).toMatch(words);
+      await j.page.keyboard.press('Escape');
+      await expect(card).toBeHidden();
+    }
+    await expect(j.page.locator('.rl-sheet')).toHaveCount(0);
+    const text = await j.text();
+    const id = /<!--fmt ([a-z0-9]+) \+bold-->/.exec(text)?.[1] ?? '';
+    expect(text.split('\n\n<!-- redlines')[0]).toBe(
+      `> ~~lemon~~ ${his} <!--fmt ${id} +bold-->**_charm_**<!--/${id}-->`,
+    );
+    expect(text).toContain('  k3x9: {by: bo, at: 2026-11-29T09:02Z}\n');
+    expect(text).toMatch(new RegExp(`\\n  ${id}: \\{by: ada, at: `));
+    await j.shot('sheet-format-tracked');
+  });
+
+  test('Bold that no tracked write holds beside his change asks, and names him', async ({
+    start,
+  }) => {
+    // Bold on the word in front of Bo's inserted backslash: tracked, the syntax would nest with his
+    // insertion (#2493's `TAKES_IN` row); without tracking, his change stays pending.
+    const doc = `a and<!--ins k3x9-->\\<!--/k3x9--> y.\n\n${BO}`;
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.selectText('and');
+    expect(await j.menu('Bold')).toBe(true);
     const sheet = j.page.locator('.rl-sheet');
     await expect(sheet.locator('.rl-sheet-title')).toHaveText(
-      "Formatting beside pending changes can't be tracked. Make the edit without tracking?",
+      "This change can't be tracked apart from Bo Chen's pending change next to it. Make the edit without tracking?",
+    );
+    await expect(sheet.locator('.rl-sheet-detail')).toContainText(
+      "Bo Chen's change stays as it is.",
     );
     expect(await j.text()).toBe(doc);
     await j.shot('sheet-format');
     await expect(sheet).toHaveAttribute('data-ready', '');
     await sheet.getByRole('button', { name: 'Make Edit' }).click();
     await expect(sheet).toBeHidden();
-    expect(await j.text()).toBe(doc.replace('_charm_', '**_charm_**'));
+    const body = (await j.text()).split('\n\n<!-- redlines')[0]!;
+    expect(body).toContain('<!--ins k3x9-->\\<!--/k3x9-->');
+    expect(body.replace(/<!--[^]*?-->/g, '')).toContain('**and**');
   });
 
   test('Plain asks once for a word, and the answer holds for the run', async ({ start }) => {
