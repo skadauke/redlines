@@ -17,8 +17,9 @@ const DOC = [
 const selected = (j: Journey) =>
   j.page.evaluate(() => {
     const { state } = window.__redlines!.editor.view;
-    const { from, to } = state.selection.main;
-    return { editor: state.sliceDoc(from, to), page: window.getSelection()?.toString() ?? '' };
+    const { anchor, head } = state.selection.main;
+    const text = state.doc.toString().slice(Math.min(anchor, head), Math.max(anchor, head));
+    return { editor: text, page: window.getSelection()?.toString() ?? '' };
   });
 
 /** The words in a selection, for comparing the page's text with the source's. */
