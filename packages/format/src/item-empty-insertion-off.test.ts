@@ -10,7 +10,7 @@ import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, file, problemsOf } from './test-helpers.ts';
 import { untrackedEdit } from './untracked.ts';
 import { newestView } from './views.ts';
 
@@ -47,10 +47,34 @@ describe('text typed at another person’s empty insertion that starts a line’
             expect(parse(written).marks.map((mark) => [mark.id, mark.kind])).toEqual([
               ['cq29', 'ins'],
             ]);
+            // No ledger entry of his is lost (#2598).
+            expect(problemsOf(parse(written))).toEqual(problemsOf(parse(text)));
             expectSound(what, written);
             for (const decide of [accept, reject])
               expectSound(`${what}, decided`, applyChanges(written, decide(written, 'cq29')));
           }
         });
       }
+});
+
+// His marks far from the edit, in a paragraph before the list and one after it: their entries stay
+// (#2598).
+describe('his marks far from the edit keep their entries (#2570)', () => {
+  for (const nl of ['\n', '\r\n'])
+    it(`a bullet between his paragraphs${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+      const text = file(
+        `Alpha <!--ins k3x9-->new<!--/k3x9--> one.\n\n- ${EMPTY}\n\nOmega <!--del m7w2 old--> two.`,
+        { k3x9: 'bo', cq29: 'bo', m7w2: 'bo' },
+      ).replaceAll('\n', nl);
+      const at = text.indexOf(EMPTY) + EMPTY.length;
+      const written = applyChanges(
+        text,
+        untrackedEdit(text, { from: at, to: at, insert: 'x' }, context(ada, [])),
+      );
+      const read = parse(written);
+      for (const id of ['k3x9', 'cq29', 'm7w2'])
+        expect(read.marks.find((mark) => mark.id === id)?.entry.by).toBe('bo');
+      expect(problemsOf(read)).toEqual(problemsOf(parse(text)));
+      expectSound('far', written);
+    });
 });
