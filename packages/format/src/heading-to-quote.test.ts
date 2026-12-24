@@ -19,7 +19,6 @@ import { ada, context, file } from './test-helpers.ts';
 import { fineEdit, trackedEdit } from './track.ts';
 import type { EditContext, TextChange } from './types.ts';
 import { newestView } from './views.ts';
-import { untrackedEdit } from './untracked.ts';
 import { readsOtherMicromark } from './widen.ts';
 
 const IDS = ['vsbr', 'vsbs', 'vsbt', 'vsbu'];
