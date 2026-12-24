@@ -1816,6 +1816,27 @@ function innerBreaks(tokens: Token[]): boolean {
   return changed;
 }
 
+/**
+ * The hard breaks of typed text (a backslash, or two spaces or more, before the line break), from
+ * the change's start up to its first line break that is no hard break, where the change ends in
+ * text: written as text of the change, not as splits (#2478). Text typed between them is passed
+ * over, so a hard break after typed text is made text too. A hard break leaves the line in its paragraph, so the
+ * change holds it as it holds the line's text. True when a break was changed.
+ */
+function hardBreaksAsText(tokens: Token[]): boolean {
+  const last = tokens.at(-1);
+  if (!last || !('text' in last) || last.text === '') return false;
+  let changed = false;
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (!('brk' in token)) continue;
+    if (!/^(?:\\| {2,})\r?\n[ \t>]*$/.test(token.brk)) return changed;
+    tokens[i] = { text: token.brk };
+    changed = true;
+  }
+  return changed;
+}
+
 /** A line of a table: pipes, after the prefix of its container. */
 const TABLE_LINE = /^[ \t]*(?:>[ \t]*)*\|/;
 
@@ -2152,6 +2173,10 @@ let ownNextForm = { allowed: true, used: false };
  * a break that reads otherwise in some order of decisions (#1964, format §3.4).
  */
 let breaksAsText = false;
+/** Whether a write with `breaksAsText` made the breaks between typed lines text (`innerBreaks`),
+ * which the whole file is read again for; hard breaks alone in one paragraph (`hardBreaksAsText`)
+ * are read in their paragraph. */
+let breaksAsTextLines = false;
 
 /** The refusals of `checkBreaks` where both splits of the pair are new, made by the edit itself. */
 const ownBreaksDepend = new WeakSet<EditError>();
@@ -5285,8 +5310,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
     const inside = (p: number) => breaks.some((b) => b.start < p && p < b.end);
     let head = 0;
     while (head < old.length && head < typed.length && same(old[head], typed[head])) head++;
-    // Only a break that is typed again, not any white space.
-    if (!old.slice(0, head).includes('\n')) head = 0;
+    // Only a break that is typed again, not any white space; and not where what is typed after it
+    // starts with a line of only a hard break's backslash, which no change can start (#2478).
+    if (!old.slice(0, head).includes('\n') || /^\\\r?\n/.test(typed.slice(head))) head = 0;
     let start = from;
     for (let i = 0; i < head; i++) start = stepRight(text, markers, start);
     if (inside(start)) {
@@ -5575,7 +5601,14 @@ function planEdit(plan: Plan, edit: TextChange): void {
     if (tableRowBreaks(tokens)) plain = true;
     // Where the splits of the breaks would read otherwise in some order, each depending on the
     // other's decision, the breaks between the typed lines are text of the change (#1964).
-    if (breaksAsText && innerBreaks(tokens)) plain = true;
+    if (breaksAsText && innerBreaks(tokens)) {
+      plain = true;
+      breaksAsTextLines = true;
+    }
+    // Hard breaks typed next to a hard break, with text after them in the same paragraph: the
+    // breaks are text of the change, so that no split's marker starts the line of only a backslash
+    // (format §3.12, #2478).
+    if (breaksAsText && hardBreaksAsText(tokens)) plain = true;
     // The line break in front of a prefix is typed again as text, not as a break: it is not new. A
     // split that the range took in is cancelled with its break, and the break is not typed again.
     if (lead !== '' && from === covers.from && to === covers.to) tokens.unshift({ text: lead });
@@ -6580,6 +6613,8 @@ export function trackedEdits(
     }
   };
   return withDialect(ctx.dialect, () => {
+    const narrow = breakAfterHardBreak(text, edits, ctx);
+    if (narrow) return narrow;
     let written: TrackedEdits;
     try {
       written = frontChecked(
@@ -6604,6 +6639,131 @@ export function trackedEdits(
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
   });
+}
+
+/**
+ * A line break typed right after a hard break's backslash (text typed before it too), where
+ * another person has a mark on the break's line or the next (#2478): the backslash, the break and that line's
+ * first letter (or entity) are replaced, with the typed text after the backslash, so that the
+ * change stops in front of their mark, which stays as it is. The fine write of the edit as typed can't place the opener after the backslash, which
+ * would escape it, and the widening would take the whole next line, the mark with it. Undefined
+ * where that write is refused, or the edit is any other.
+ */
+function breakAfterHardBreak(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (edits.length !== 1 || !edit || edit.from !== edit.to || !/[\r\n]/.test(edit.insert)) {
+    return undefined;
+  }
+  const at = edit.from;
+  // Typed after a backslash break, or in front of a break of two spaces or more (#2535).
+  const spaces = / {2,}(?=\r?\n)/y;
+  spaces.lastIndex = at;
+  const twoSpaces = text[at - 1] !== ' ' && spaces.test(text);
+  const backslash = text[at - 1] === '\\' && /^[\r\n]/.test(text.slice(at, at + 1));
+  if (!backslash && !twoSpaces) return undefined;
+  // A backslash escaped by another is no hard break.
+  if (backslash && /(?<!\\)(?:\\\\)*\\$/.test(text.slice(Math.max(0, at - 64), at - 1))) {
+    return undefined;
+  }
+  const from = backslash ? at - 1 : at;
+  const breakAt = backslash ? at : spaces.lastIndex;
+  const next = breakAt + (text.startsWith('\r\n', breakAt) ? 2 : 1);
+  // Only a hard break inside one paragraph: the next line goes on with the same quote marks and
+  // starts no block (C1 of #2510's second review); a write across a block's end would leave a
+  // decision of one of its marks alone with a line that neither view has.
+  const lineFrom = lineStart(text, from);
+  const nextLine = text.slice(next, lineEnd(text, next));
+  const nextLead = /^[ \t>]*/.exec(nextLine)?.[0] ?? '';
+  const quotes = (lead: string) => lead.replace(/[^>]/g, '').length;
+  // The break's line's container marks: quote marks, indents and an item's marker.
+  const ownLead =
+    /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*/.exec(text.slice(lineFrom, from))?.[0] ?? '';
+  if (quotes(nextLead) !== quotes(ownLead)) return undefined;
+  const startsBlock = (line: string) =>
+    /^(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~|<|\||=+[ \t]*$|(?:[-*_][ \t]*){3,}$)/.test(
+      line,
+    );
+  if (startsBlock(nextLine.slice(nextLead.length))) return undefined;
+  // The break's own block is a paragraph (C1′ of #2510's third review): not an ATX heading's line,
+  // nor the text of a setext heading, nor a table's header row, whose underline or delimiter row
+  // comes after it before the paragraph's next blank line.
+  if (/^#{1,6}(?:[ \t]|$)/.test(text.slice(lineFrom + ownLead.length, from))) return undefined;
+  for (let at = next; at < text.length;) {
+    const end = lineEnd(text, at);
+    const line = text.slice(at, end).replace(/^[ \t>]*/, '');
+    if (line.trim() === '') break;
+    if (
+      /^(?:=+|-+)[ \t]*$/.test(line) ||
+      (/^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line) && line.includes('|'))
+    ) {
+      return undefined;
+    }
+    at = end + (text.startsWith('\r\n', end) ? 2 : 1);
+  }
+  // No line the typed text makes starts a block (m1′ of the same review): a heading, an item, a
+  // quote, a fence or a rule typed after the break would end the paragraph there.
+  if (
+    edit.insert
+      .split(/\r?\n/)
+      .slice(1)
+      .some((line) => {
+        // Past the container's own marks: a quote mark beyond them starts a quote.
+        const own = line.startsWith(nextLead) ? line.slice(nextLead.length) : line.trimStart();
+        return startsBlock(own) || own.startsWith('>');
+      })
+  ) {
+    return undefined;
+  }
+  // Every line the typed text makes inside a quote or an item carries its marks (I2 of the same
+  // review): a blank line typed there, or one of only its marks (I2′ of the third), would leave a
+  // line out of the container where one split is rejected alone.
+  const inner = edit.insert.split(/\r?\n/).slice(1, -1);
+  if (
+    ownLead.length > 0 &&
+    inner.some((line) => !line.startsWith(nextLead) || /^[ \t>]*$/.test(line))
+  ) {
+    return undefined;
+  }
+  const start = next + nextLead.length;
+  const letter = text.codePointAt(start);
+  if (letter === undefined || /[\s*_~`\\[!<]/.test(String.fromCodePoint(letter))) return undefined;
+  // The first letter, or an entity whole (`&amp;`).
+  const entity = /^&(?:#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z][a-zA-Z\d]{0,31});/.exec(
+    text.slice(start, start + 40),
+  );
+  if (letter === 0x26 && !entity) return undefined;
+  const end = start + (entity ? entity[0].length : letter > 0xffff ? 2 : 1);
+  // Only where another person has a mark on the break's line or the next, and no mark covers
+  // any of what is replaced.
+  const parsed = parse(text);
+  const lineTo = lineEnd(text, next);
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some((segment) => segment.open.from >= lineFrom && segment.open.from <= lineTo),
+  );
+  if (!theirs) return undefined;
+  const covered = parsed.marks.some((mark) =>
+    mark.segments.some(
+      (segment) => segment.open.from < end && (segment.close?.to ?? segment.open.to) > from,
+    ),
+  );
+  if (covered) return undefined;
+  try {
+    return editsWidening(
+      text,
+      [{ from, to: end, insert: `${text.slice(from, at)}${edit.insert}${text.slice(at, end)}` }],
+      ctx,
+      false,
+    );
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return undefined;
+  }
 }
 
 /**
@@ -6812,7 +6972,9 @@ function asTextWhereBreaksDepend(
   } catch (error) {
     if (!(error instanceof EditError) || !ownBreaksDepend.has(error) || breaksAsText) throw error;
     breaksAsText = true;
+    breaksAsTextLines = false;
     let again: TrackedEdits;
+    let lines: boolean;
     try {
       again = write(true);
     } catch (thrown) {
@@ -6820,8 +6982,12 @@ function asTextWhereBreaksDepend(
       throw error;
     } finally {
       breaksAsText = false;
+      lines = breaksAsTextLines;
+      breaksAsTextLines = false;
     }
-    if (readsOtherMicromark(text, again.changes, true)) throw error;
+    // (The whole file where typed lines became text, which a setext underline or a rule after them
+    // reads otherwise; the paragraph alone where only hard breaks in it did, #2478.)
+    if (readsOtherMicromark(text, again.changes, lines)) throw error;
     return again;
   }
 }
