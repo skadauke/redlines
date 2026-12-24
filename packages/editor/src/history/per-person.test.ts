@@ -527,7 +527,7 @@ describe('undo, per person', () => {
   });
 });
 
-describe('per-person undo of a letter typed below a quote\'s open paragraph (#2420)', () => {
+describe("per-person undo of a letter typed below a quote's open paragraph (#2420)", () => {
   // Return at the start of a quote's text opens a paragraph that is never in the file, and the
   // letter typed below it is written in the file's text (#2288). Bo types right before that letter.
   // Ada's Undo takes back her letter and keeps his where he typed it.
