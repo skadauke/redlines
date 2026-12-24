@@ -412,14 +412,17 @@ function breakDependsOn(
     }
   }
   // The item that holds the split's line, where that line goes on under it as its text does: where
-  // another change's marker stands in the prefix of the item's own line (its bullet typed in
-  // another person's insertion), deciding that change can take the item away, and the indentation
-  // of the line after the break is then no prefix but text (#2024).
+  // the closer of another change stands in the prefix of the item's own line (its bullet typed in
+  // another person's insertion), rejecting that change takes the item away, and the indentation of
+  // the line after the break is then no prefix but text (#2024).
   if (/^[ \t]/.test(text.slice(line, Math.min(lineEnd(text, line), limit)))) {
     const holder = itemLineAbove(text, home, linePrefixAt(text, from).length);
     if (holder !== undefined) {
       const start = inPrefix(holder, Math.min(lineEnd(text, holder), limit));
-      if (start !== undefined) return other(start)?.id;
+      const change = start === undefined ? undefined : other(start);
+      // Only the closer of a change that the item's marker is text of: rejecting it takes the
+      // marker away. A change that starts behind the marker leaves the item where it is.
+      if (change?.role === 'close') return change.id;
     }
   }
   // The line the break reads its prefix from, and on the line after the break, whether it is
