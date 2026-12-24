@@ -489,7 +489,20 @@ export function levelRanges(state: EditorState, from: number, to: number): Range
   if (!item || to > item.to) return null;
   // The selection in the item's first paragraph, not in a block nested under it.
   // A task item's text is its Task node (GFM), not a paragraph (#2378's review).
-  const textOf = (node: SyntaxNode) => node.getChild('Paragraph') ?? node.getChild('Task');
+  // An item whose text a marker of a pending change or comment starts is read as an HTML block
+  // (`- <!--cmt cq29-->sw`): that is its text too, where it has text besides markers (#2409).
+  const textOf = (node: SyntaxNode) => {
+    const text = node.getChild('Paragraph') ?? node.getChild('Task');
+    if (text) return text;
+    const html = node.firstChild?.nextSibling;
+    if (!html || (html.name !== 'HTMLBlock' && html.name !== 'CommentBlock')) return null;
+    return state
+      .sliceDoc(html.from, html.to)
+      .replace(/<!--[^]*?-->/g, '')
+      .trim()
+      ? html
+      : null;
+  };
   const first = textOf(item);
   if (!first || from < item.from || to > first.to) return null;
   const list = item.parent;
@@ -1476,10 +1489,30 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const mine = level.reduce((at, range, i) => (range.from <= from ? i : at), 0);
         const fits = level.filter((_, i) => says[i] === undefined);
         const rest = fits.filter((range) => range !== level[mine]);
-        if (says[mine] === undefined && whyNot(fits, op, true) === undefined) {
-          const done = formatRanges(fits, op, 'format.block', undefined, true);
-          if (done && fits.length < level.length) notice(ITEMS_LEFT);
-          return done;
+        if (says[mine] === undefined) {
+          // The caret's item first, then each other item that can be written with it: an item
+          // that can change alone may still not change beside another (a comment of theirs
+          // between them, #2409).
+          let chosen = [level[mine]!];
+          for (const range of rest) {
+            const more = [...chosen, range].sort((a, b) => a.from - b.from);
+            if (whyNot(more, op, true) === undefined) chosen = more;
+          }
+          if (whyNot(chosen, op, true) === undefined) {
+            const done = formatRanges(chosen, op, 'format.block', undefined, true);
+            // Told only where an item keeps its type for another person's change; an item left
+            // for the format's own reason (#2370) is as before.
+            if (
+              done &&
+              chosen.length < level.length &&
+              (says.some((said) => said !== undefined) ||
+                untrackedWhat(levelSays) !== undefined ||
+                levelSays === IN_PARAGRAPH)
+            ) {
+              notice(ITEMS_LEFT);
+            }
+            return done;
+          }
         }
         if (says[mine] !== undefined) {
           const wrote =

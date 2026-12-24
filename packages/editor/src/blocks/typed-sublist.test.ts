@@ -6,6 +6,13 @@
 import { describe } from 'vitest';
 import { type Script, scriptRows, type Step } from './script.ts';
 
+// A ledger of Bo's comment `cq29`, and of his mark `hq29`, in the scripts' notation (the shortened
+// markers have no comment or highlight of their own).
+const BO_COMMENT =
+  '⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada}⏎  bo: {name: Bo}⏎comments:⏎  cq29:⏎    by: bo⏎    at: 2026-11-30T09:00Z⏎    text: |-⏎      Why?⏎-->⏎';
+const BO_MARK =
+  '⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada}⏎  bo: {name: Bo}⏎marks:⏎  hq29: {by: bo, at: 2026-11-30T09:00Z}⏎-->⏎';
+
 const t = (s: string): Step[] => [...s].map((c) => ({ type: c }));
 
 interface Row {
@@ -217,13 +224,13 @@ describe('a list type changes its own level only (#2339)', () => {
       },
       {
         name: "Bo's comment on the parent",
-        doc: '- <cmt>pw</cmt>⏎  - c‸w⏎  - sw⏎- d',
-        others: 'bo',
+        doc: `- <!--cmt cq29-->pw<!--/cq29-->⏎  - c‸w⏎  - sw⏎- d${BO_COMMENT}`,
         keys: [{ command: 'block.ol' }],
-        off: { caret: '- <cmt>pw</cmt>⏎  1. c‸w⏎  1. sw⏎- d' },
+        off: { caret: '- <!--cmt cq29-->pw<!--/cq29-->⏎  1. c‸w⏎  1. sw⏎- d' },
         on: {
-          caret:
-            '- <cmt>pw</cmt>⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  1. <fmt was=ul>⏎     sw</fmt>⏎- d',
+          caret: '- <!--cmt cq29-->pw<!--/cq29-->⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw⏎- d',
+          refusal:
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
         },
       },
       {
@@ -242,51 +249,57 @@ describe('a list type changes its own level only (#2339)', () => {
       },
       {
         name: "Bo's comment on a sibling",
-        doc: '- pw⏎  - c‸w⏎  - <cmt>sw</cmt>⏎  - tw⏎- d',
-        others: 'bo',
+        doc: `- pw⏎  - c‸w⏎  - <!--cmt cq29-->sw<!--/cq29-->⏎  - tw⏎- d${BO_COMMENT}`,
         keys: [{ command: 'block.ol' }],
-        off: {
-          caret: '- pw⏎  1. c‸w⏎  - <cmt>sw</cmt>⏎  1. tw⏎- d',
-          refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
-        },
+        off: { caret: '- pw⏎  1. c‸w⏎  1. <!--cmt cq29-->⏎     sw<!--/cq29-->⏎  1. tw⏎- d' },
         on: {
-          caret:
-            '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - <cmt>sw</cmt>⏎  1. <fmt was=ul>⏎     tw</fmt>⏎- d',
+          caret: '- pw⏎  - c‸w⏎  - <!--cmt cq29-->sw<!--/cq29-->⏎  - tw⏎- d',
           refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+            "This change can't be tracked without taking in the pending changes and comments next to it.",
         },
       },
       {
         name: "a top-level list, Bo's comment on another item (#2409)",
-        doc: '- c‸w⏎- <cmt>sw</cmt>⏎- e',
-        others: 'bo',
+        doc: `- c‸w⏎- <!--cmt cq29-->sw<!--/cq29-->⏎- e${BO_COMMENT}`,
         keys: [{ command: 'block.ol' }],
-        off: {
-          caret: '1. c‸w⏎- <cmt>sw</cmt>⏎1. e',
-          refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
-        },
+        off: { caret: '1. c‸w⏎1. <!--cmt cq29-->⏎   sw<!--/cq29-->⏎1. e' },
         on: {
-          caret: '1. <fmt was=ul>⏎   c‸w</fmt>⏎- <cmt>sw</cmt>⏎1. <fmt was=ul>⏎   e</fmt>',
+          caret: '- c‸w⏎- <!--cmt cq29-->sw<!--/cq29-->⏎- e',
           refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+            "This change can't be tracked without taking in the pending changes and comments next to it.",
+        },
+      },
+      {
+        name: "a top-level list, Bo's comment on the caret's item (#2409)",
+        doc: `- <!--cmt cq29-->c‸w<!--/cq29-->⏎- sw⏎- e${BO_COMMENT}`,
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. <!--cmt cq29-->⏎   c‸w<!--/cq29-->⏎1. sw⏎1. e' },
+        on: {
+          caret: '- <!--cmt cq29-->c‸w<!--/cq29-->⏎- sw⏎- e',
+          refusal:
+            "This change can't be tracked without taking in the pending changes and comments next to it.",
         },
       },
       {
         name: "a top-level list, Bo's highlight on another item (#2409)",
-        doc: '- c‸w⏎- <hl>sw</hl>⏎- e',
-        others: 'bo',
+        doc: `- c‸w⏎- <!--hl hq29-->sw<!--/hq29-->⏎- e${BO_MARK}`,
         keys: [{ command: 'block.ol' }],
-        off: {
-          caret: '1. c‸w⏎- <hl>sw</hl>⏎1. e',
-          refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
-        },
+        off: { caret: '1. c‸w⏎1. <!--hl hq29-->⏎   sw<!--/hq29-->⏎1. e' },
         on: {
-          caret: '1. <fmt was=ul>⏎   c‸w</fmt>⏎- <hl>sw</hl>⏎1. <fmt was=ul>⏎   e</fmt>',
+          caret: '- c‸w⏎- <!--hl hq29-->sw<!--/hq29-->⏎- e',
           refusal:
-            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+            "This change can't be tracked without taking in the pending changes and comments next to it.",
+        },
+      },
+      {
+        name: "a top-level list, Bo's replacement on another item (#2409)",
+        doc: `- c‸w⏎- <!--sub hq29 old-->sw<!--/hq29-->⏎- e${BO_MARK}`,
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. c‸w⏎1. <sub old>⏎   sw</sub>⏎1. e' },
+        on: {
+          caret: '- c‸w⏎- <sub old>sw</sub>⏎- e',
+          refusal:
+            "This change can't be tracked without taking in the pending changes and comments next to it.",
         },
       },
       {
