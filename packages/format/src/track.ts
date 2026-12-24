@@ -965,6 +965,8 @@ function leadReplace(
   if (rest.some((piece) => piece.how === 'join')) return undefined;
   if (!othersTextWithin(plan, from, to)) return undefined;
   const { text, markers } = plan;
+  // Next to an emphasis delimiter the write is the emphasis rules' to choose (format §3.1, rule 5).
+  if (DELIMITERS.test(typing.inner) || DELIMITERS.test(text.slice(from, to))) return undefined;
   if (/[\r\n]/.test(text.slice(first.from, first.to))) return undefined;
   const line = visualLineStart(plan, first.from);
   if (!BLOCK_LEAD.test(visibleText(text, markers, line, first.from))) return undefined;
@@ -2043,8 +2045,8 @@ interface Cover extends Range {
 }
 
 /**
- * Whether another person's insertion or replacement has text inside `from`..`to`, past its first
- * character (#2401). Its markers stay where they are, in the text of the block, so the deletion
+ * Whether another person's insertion or replacement, on one line, has text inside `from`..`to`,
+ * past its first character (#2401). Its markers stay where they are, in the text of the block, so the deletion
  * around them is written in pieces on the block's lines and not as deleted blocks, whose openers
  * each take a line of their own and part the block in some order of deciding.
  */
@@ -2056,7 +2058,12 @@ function othersTextWithin(plan: Plan, from: number, to: number): boolean {
       m.from > from &&
       m.to < to &&
       (m.mark?.kind === 'ins' || m.mark?.kind === 'sub') &&
-      m.mark.entry.by !== me,
+      m.mark.entry.by !== me &&
+      // Within a line: a mark that holds a line break (a split's, a block's) is written as before.
+      m.mark.segments.every(
+        (segment) =>
+          !/[\r\n]/.test(plan.text.slice(segment.open.from, (segment.close ?? segment.open).to)),
+      ),
   );
 }
 
