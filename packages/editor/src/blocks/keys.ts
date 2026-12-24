@@ -1442,20 +1442,37 @@ const richReturnAtEnd = blockKey((view) => {
         })
       : true;
   }
-  const atEnd = atBlockEnd(view.state);
+  // On the line Shift-Return holds open after a hard break (`- One\\⏎  ‸`), which the file never
+  // gets: the held line is taken back, every one after Shift-Return again (#2338), as Return takes
+  // it back, and ⌘↩ then does from the end of the text what it does there alone (`- One⏎⏎  ‸`), in
+  // one step to undo. Written from the held line, its new paragraph would put the line in the file
+  // (#2446), and the key is never a no-op (#2449's review).
+  const held =
+    open?.line === true && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+  if (held) {
+    if (!takeBackEmptyLine(view)) return true;
+    for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
+      if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
+    }
+    const edit = cmdReturnEdit(view.state);
+    return edit
+      ? applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true, record: true })
+      : true;
+  }
+  const edit = cmdReturnEdit(view.state);
+  return edit ? applyKeyEdit(view, edit) : false;
+});
+
+/** ⌘↩ at the caret, out of the lines Return or Shift-Return hold open. */
+function cmdReturnEdit(state: EditorState): KeyEdit | null {
+  const atEnd = atBlockEnd(state);
   // At the end of a list item's paragraph, its last too: a new paragraph in the item, never a new
   // item, which Return makes (#2230). A picture pasted next is the item's.
   const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
-  // On the line Shift-Return holds open after a hard break at the item's end (`- One\\⏎  ‸`),
-  // which the file never gets: what Return makes there, as before #2230; the new paragraph in the
-  // item would write the held line into the file (#2446).
-  const held =
-    open?.line === true && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
-  const inItem = atEnd && !held && opensInItem(atEnd, block);
+  const inItem = atEnd && opensInItem(atEnd, block);
   // With Track Changes on, the list that turns loose is replaced whole, as a new item over a list is.
-  const edit = atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd));
-  return edit ? applyKeyEdit(view, edit) : false;
-});
+  return (atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd))) || null;
+}
 
 const returnAtEndKey: Command = richReturnAtEnd;
 
