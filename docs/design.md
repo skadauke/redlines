@@ -2364,20 +2364,20 @@ question's default button.
    make, so the people you work with can tell who did what." Your name and handle side by side,
    filled in from git where it can (the same fields as Preferences › General), and else from the
    Mac's account: its full name, and a handle from its short name (#1323). One caption under the two
-   fields says where they came from, in plain words (#1869):
-   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
-   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
-   your git settings." when the handle is git's email and the name the account's. The app's
-   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
-   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
-   There is no caption when the app found neither (the name is `Me`), when the fields are what
-   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
-   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
-   › General › You shows the same guess as placeholders, with no caption. And **your color**
-   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
-   that shows a change in it ("Your changes will look like this and this."). The swatches are one
-   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
-   **Continue** saves the three as Preferences would; Esc goes on and saves none.
+   fields says where they came from, in plain words (#1869): "Filled in from your git settings."
+   when git's `user.name` gave the name, "Filled in from this Mac’s account." when the account did,
+   and "The name is from this Mac’s account, the handle from your git settings." when the handle is
+   git's email and the name the account's. The app's `identity` command says where the name came
+   from (`source`); the page doesn't guess it. Each field is described by the caption
+   (`aria-describedby`), so VoiceOver reads it with the field. There is no caption when the app
+   found neither (the name is `Me`), when the fields are what Preferences already hold, or when they
+   start empty. It goes as soon as either field is edited, since it would no longer be true, and
+   keeps its line, so that the buttons don't move. Preferences › General › You shows the same guess
+   as placeholders, with no caption. And **your color** (#1316): the theme's eight author colors as
+   a row of swatches, red chosen, with a line under them that shows a change in it ("Your changes
+   will look like this and this."). The swatches are one group for the keyboard: the arrows, Home
+   and End choose, and Return on one doesn't go on. **Continue** saves the three as Preferences
+   would; Esc goes on and saves none.
 2. **Your agents** ("2 of 3"), with the line "Mention an agent in a comment, or ask it about what you
    selected. It answers in the document, and its edits are changes in its own name." The agents
    found on this Mac, a row each, and, only with more than one, which one answers when no agent is

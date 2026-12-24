@@ -610,14 +610,20 @@ mark is decided with the block next to it, and a heading typed after another per
 insertion of its own, would read `## xbeta` in one order and `xbeta` in another (#107). Before that
 refusal applies, the block beside the unit is tried, which holds the split in the old text of one
 substitution (across a quote's blank `>` line too, and as the whole quote in an item), and that is
-what typing and a block change after a split write. A block command (a type, a list, Quote) whose
-replacement would hold another person's marks in its old text first tries the unit alone, never the
-block beside it, which leaves them out (`theirsKeptOut` in `edits-widen.ts`, #2411): kept only where
-every mark stands outside a payload after it, micromark reads it as its newest view, and the stretch
-from the block before it gives one text in every order (`ordersReadNear`, `ordersDifferNear`).
-`block-theirs-out.test.ts` holds it against the writes before it. What is left is a cost, not a hole: the edit is
-not written, so nothing is silently wrong. The tests that pin it say `(#107)` in
-their comments (`issues.test.ts`, `code-substitution.test.ts`). Also not held:
+what typing and a block change after a split write. What is left is a cost, not a hole: the edit
+is not written, so nothing is silently wrong. The tests that pin it say `(#107)` in their comments
+(`issues.test.ts`, `code-substitution.test.ts`).
+
+A block command (a type, a list, Quote) whose replacement would hold another person's marks in its
+old text first tries the unit alone, never the block beside it, which leaves them out
+(`theirsKeptOut` in `edits-widen.ts`, #2411): kept only where every mark stands outside a payload
+after it, micromark reads it as its newest view, and the stretch from the block before it gives one
+text in every order (`ordersReadNear`, `ordersDifferNear`). The callers (`formatting.ts`,
+`table-widen.ts`) keep that write only where it folds no pending change or comment of the person's
+own into its old text either (`foldsOwn`, #2186): rejecting the change alone would lose it.
+`block-theirs-out.test.ts` holds it against the writes before it.
+
+Also not held:
 
 - A unit of more than eight top-level blocks (`WIDEN_MOST_BLOCKS`) is not written; the edit is asked
   about and made untracked, and in an embed with no asker a table operation that no tracked write
