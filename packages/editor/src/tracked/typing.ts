@@ -82,6 +82,7 @@ import {
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
+  THEIRS_TAKEN_IN,
   theirsInTheWayOf,
   standsWhole,
   tierOfCode,
@@ -2374,6 +2375,14 @@ function acceptWords(
     const them = n === 1 ? 'it' : 'them';
     return {
       title: `This edit would hide ${who} ${changes} inside code. Accept ${them} and make the edit?`,
+    };
+  }
+  // A write on a lazy line that every unit would take their change into (#2445).
+  if (why?.message === THEIRS_TAKEN_IN && !group) {
+    const changes = n === 1 ? 'pending change' : `${n} pending changes`;
+    const them = n === 1 ? 'it' : 'them';
+    return {
+      title: `This edit would take ${who} ${changes} into yours. Accept ${them} and make the edit?`,
     };
   }
   if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {

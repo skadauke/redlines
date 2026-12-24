@@ -8,6 +8,7 @@ import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
+import { pendingInTheWay } from './track.ts';
 import { parse } from './parse.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -97,14 +98,21 @@ describe('#2445: a write on such a line takes no other person’s mark in', () =
     );
   });
 
-  it('where only the paragraph’s replacement would do, and it holds Bo’s mark: refused', () => {
+  it('where only the paragraph’s replacement would do, and it holds Bo’s mark: his to accept', () => {
     for (const [body, marks] of [
       ['1.   pa ra\n    ‸1. cd <!--ins k3x9-->bo<!--/k3x9--> ef\n', { k3x9: 'bo' }],
       ['1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    ‸1. cd ef\n', { q7mt: 'bo' }],
       // At the top level too, where the line was read as the paragraph's before.
       ['pa <!--sub q7mt old-->new<!--/q7mt--> ra\n‸2. cd ef\n', { q7mt: 'bo' }],
     ] as const) {
-      expect(() => write(body, marks), body).toThrow(EditError);
+      let error: unknown;
+      try {
+        write(body, marks);
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(error, body).toBeInstanceOf(EditError);
+      expect(pendingInTheWay(error as EditError), body).toBe(true);
     }
   });
 });
