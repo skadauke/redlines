@@ -19,7 +19,7 @@ import type { UntrackedWords } from '../tracked/ask.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { parsed } from '../test-editors.ts';
 import { bodyOf, file, problemsOf, thread } from '../../../format/src/test-helpers.ts';
-import { dropPlace, moveText, startTextDrag, textMovePlan } from './text-drag.ts';
+import { cantMoveTheirs, dropPlace, moveText, startTextDrag, textMovePlan } from './text-drag.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -31,7 +31,12 @@ afterEach(() => {
 
 function mount(
   doc: string,
-  options: { tracking?: boolean; raw?: boolean; asked?: UntrackedWords[] } = {},
+  options: {
+    tracking?: boolean;
+    raw?: boolean;
+    asked?: UntrackedWords[];
+    notices?: string[];
+  } = {},
 ): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
@@ -43,6 +48,7 @@ function mount(
       author: ada,
       tracking: options.tracking ?? false,
       ...(options.raw ? { view: 'raw' as const } : {}),
+      ...(options.notices ? { onNotice: (notice: string) => options.notices!.push(notice) } : {}),
       ...(asked
         ? {
             askUntracked: {
@@ -92,9 +98,12 @@ function sound(text: string): void {
   expect(problemsOf(parse(text)), text).toEqual([]);
 }
 
-/** Every order of deciding the file's marks gives, for each set of decisions, one text. */
+/** Every order of deciding the file's changes (not its comments) gives, for each set of
+ * decisions, one text. */
 function decidesAlike(text: string): void {
-  const ids = parse(text).marks.map((mark) => mark.id);
+  const ids = parse(text)
+    .marks.filter((mark) => mark.kind !== 'cmt')
+    .map((mark) => mark.id);
   const outcomes = new Map<string, Set<string>>();
   const walk = (now: string, left: string[], made: Record<string, string>) => {
     if (left.length === 0) {
@@ -166,13 +175,115 @@ describe('another person’s change in the moved text (#2460, critical 2)', () =
       });
     }
   }
+});
 
-  it('with no host to ask, is made untracked, his mark in it', () => {
-    const editor = mount(BO_INS, { tracking: true });
-    const { view } = editor;
-    // No asker: made untracked, as every untrackable edit is where no host asks.
-    expect(drag(editor, 'Bo added', 'last.')).toBe(true);
-    expect(view.state.doc.toString()).toContain('Gamma <!--ins k3x9-->Bo added<!--/k3x9-->last.');
+describe('with Track Changes on and no host to ask (#2460 round 2, important 1)', () => {
+  const BO_FMT = file('Beta <!--fmt k3x9 +bold-->**Bo bold**<!--/k3x9--> here.\n\nGamma last.', {
+    k3x9: 'bo',
+  });
+  const cases = [
+    { kind: 'insertion', doc: BO_INS, piece: 'Bo added' },
+    { kind: 'replacement', doc: BO_SUB, piece: 'new words' },
+    { kind: 'format change', doc: BO_FMT, piece: 'Bo bold' },
+  ];
+  for (const { kind, doc, piece } of cases) {
+    it(`his ${kind}: nothing moves, and the notice says why`, () => {
+      const notices: string[] = [];
+      const editor = mount(doc, { tracking: true, notices });
+      // Nobody can be asked: the floor every untrackable edit has where no host asks.
+      expect(drag(editor, piece, 'last.')).toBe(false);
+      expect(editor.getDoc()).toBe(doc);
+      expect(notices).toEqual([cantMoveTheirs([`Bo Chen’s ${kind}`])]);
+      expect(notices[0]).toBe(
+        `Bo Chen’s ${kind} is pending in this text, and a tracked move would make it your own. Accept or reject it first, then move the text.`,
+      );
+    });
+  }
+});
+
+describe('a paragraph that starts with a marker (#2460 round 2, important 2)', () => {
+  const REST =
+    ' said **bold words** and `code span` here.\n\nBeta <!--ins k3x9-->Bo added<!--/k3x9--> here.\n\nGamma last.';
+  const leads = [
+    { kind: 'ins', lead: '<!--ins m7w2-->Hi<!--/m7w2-->' },
+    { kind: 'del', lead: 'Hi<!--del m7w2 there-->' },
+    { kind: 'sub', lead: '<!--sub m7w2 Hey-->Hi<!--/m7w2-->' },
+    { kind: 'fmt', lead: '<!--fmt m7w2 +bold-->**Hi**<!--/m7w2-->' },
+    { kind: 'cmt', lead: '<!--cmt m7w2-->Hi<!--/m7w2-->' },
+  ];
+  const docOf = (kind: string, lead: string) => {
+    // A del can't lead with a word before it and still start the line: it leads with the marker.
+    const first = kind === 'del' ? '<!--del m7w2 there-->Hi' : lead;
+    return kind === 'cmt'
+      ? file(first + REST, { k3x9: 'bo' }, thread('m7w2', 'bo'))
+      : file(first + REST, { m7w2: 'bo', k3x9: 'bo' });
+  };
+  for (const { kind, lead } of leads) {
+    for (const tracking of [false, true]) {
+      it(`led by ${kind}, Track Changes ${tracking ? 'on' : 'off'}: the bold goes whole, Bo's changes stand`, async () => {
+        const doc = docOf(kind, lead);
+        const asked: UntrackedWords[] = [];
+        const editor = mount(doc, { tracking, asked });
+        const { view } = editor;
+        const from = doc.indexOf('ld words** and');
+        const plan = textMovePlan(view.state, from, from + 'ld words** and'.length)!;
+        expect(doc.slice(plan.from, plan.to)).toBe('**bold words** and');
+        expect(plan.verbatim).toBe(false);
+        expect(moveText(view, plan, doc.indexOf('last.'))).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (tracking) {
+          // A tracked write here would rewrite the paragraph and take Bo's change in: asked, in
+          // words that say so, and moved as the file has it.
+          expect(asked).toHaveLength(1);
+          expect(asked[0]!.title).toMatch(
+            /^A tracked move here would take Bo Chen’s .* into your change\./,
+          );
+        } else {
+          expect(asked, 'never asked with Track Changes off').toEqual([]);
+        }
+        const text = editor.getDoc();
+        sound(text);
+        // Bo's changes are where they were, still pending, still his.
+        const before = parse(doc).marks.map((mark) => [mark.id, mark.kind, mark.entry.by]);
+        const bos = parse(text)
+          .marks.filter((mark) => mark.entry.by !== 'ada')
+          .map((mark) => [mark.id, mark.kind, mark.entry.by]);
+        expect(bos).toEqual(before);
+        expect(newestView(text).text).toContain('Gamma **bold words** andlast.');
+        expect(newestView(text).text).not.toContain('**bo ');
+        // Every order of deciding Bo's changes reads alike.
+        decidesAlike(text);
+        editor.undo();
+        expect(editor.getDoc()).toBe(doc);
+      });
+    }
+  }
+
+  it('with Track Changes on and no host to ask, nothing moves, and the notice says why', () => {
+    const doc = docOf('ins', leads[0]!.lead);
+    const notices: string[] = [];
+    const editor = mount(doc, { tracking: true, notices });
+    const from = doc.indexOf('ld words** and');
+    const plan = textMovePlan(editor.view.state, from, from + 'ld words** and'.length)!;
+    expect(moveText(editor.view, plan, doc.indexOf('last.'))).toBe(false);
+    expect(editor.getDoc()).toBe(doc);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatch(
+      /^A tracked move here would take Bo Chen’s .* into your change\. Accept or reject/,
+    );
+  });
+
+  it('text with a marker in it lands nowhere in its code span', () => {
+    const doc = docOf('ins', leads[0]!.lead);
+    const editor = mount(doc);
+    const { state } = editor.view;
+    const from = doc.indexOf('<!--ins k3x9');
+    const plan = textMovePlan(state, from, doc.indexOf(' here.', from))!;
+    expect(plan.verbatim).toBe(true);
+    expect(dropPlace(state, plan, doc.indexOf('span`'))).toBeNull();
+    expect(dropPlace(state, plan, doc.indexOf('code span'))).toBeNull();
+    // Outside it, it lands.
+    expect(dropPlace(state, plan, doc.indexOf(' said'))).toBe(doc.indexOf(' said'));
   });
 });
 

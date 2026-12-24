@@ -36,6 +36,8 @@ export interface HandleTarget {
   lands?: (gap: BlockGap, state: EditorState) => boolean;
   /** What the hint says the handle does. */
   label: string;
+  /** Nowhere to go (an item alone in its list): a press selects it, and no drag starts (#2460). */
+  stays?: boolean;
 }
 
 const HEADING = /^(?:ATXHeading(\d)|SetextHeading(\d))$/;
@@ -103,6 +105,7 @@ export function handleTargetAt(state: EditorState, pos: number): HandleTarget | 
         to: quote.to,
         line: state.doc.lineAt(quote.from).from,
         label: 'Select the quote, or drag it',
+        stays: quote.gaps.length === 0,
       };
     }
   }
@@ -134,14 +137,17 @@ export function handleTargetAt(state: EditorState, pos: number): HandleTarget | 
       line: firstLine.from,
       lands,
       label: 'Select the section, or drag it',
+      stays: (section ?? run).gaps.length === 0,
     };
   }
   const what = run.kind === 'item' ? 'item' : run.kind === 'quote' ? 'quote' : 'block';
+  const stays = run.gaps.length === 0;
   return {
     from: run.textFrom,
     to: run.to,
     line: firstLine.from,
-    label: `Select the ${what}, or drag it`,
+    label: stays ? `Select the ${what}` : `Select the ${what}, or drag it`,
+    stays,
   };
 }
 
@@ -174,7 +180,13 @@ export function handleSpotAt(state: EditorState, pos: number): HandleSpot | unde
     let item = syntaxTree(state).resolveInner(pos, 1);
     while (item.name !== 'ListItem' && item.parent) item = item.parent;
     if (item.name !== 'ListItem') return undefined;
-    return { line: lineOf(item.from), pos, label: 'Select the item, or drag it' };
+    // An item alone in its list has nowhere to go: the hint says only what a click does.
+    let items = 0;
+    for (let child = item.parent?.firstChild; child; child = child.nextSibling) {
+      if (child.name === 'ListItem') items++;
+    }
+    const label = items > 1 ? 'Select the item, or drag it' : 'Select the item';
+    return { line: lineOf(item.from), pos, label };
   }
   const first = state.doc.lineAt(top.from);
   if (top.name === 'Paragraph' && PICTURE_LINE.test(first.text) && first.to >= top.to) {
@@ -183,9 +195,10 @@ export function handleSpotAt(state: EditorState, pos: number): HandleSpot | unde
   return { line: first.from, pos, label: 'Select the block, or drag it' };
 }
 
-/** Its hint, after the label's verb: what a click and a drag do. */
+/** Its hint, after the label's verb: what a click and a drag do, or a click alone. */
 function hintOf(target: { label: string }): string {
   const what = target.label.replace(/^Select the (\w+).*$/, '$1');
+  if (!target.label.includes('drag')) return `Click to select the ${what}`;
   return `Drag to move the ${what} · click to select it`;
 }
 
@@ -239,6 +252,15 @@ class Handle {
     if (!target) return this.hide();
     if (event.shiftKey) {
       view.dispatch({ selection: extended(view.state, target), userEvent: 'select.pointer' });
+      return;
+    }
+    // Nowhere to go: a press selects it, and no ghost follows the pointer.
+    if (target.stays) {
+      view.dispatch({
+        selection: EditorSelection.range(target.from, target.to),
+        userEvent: 'select.pointer',
+        scrollIntoView: false,
+      });
       return;
     }
     this.pressed = true;

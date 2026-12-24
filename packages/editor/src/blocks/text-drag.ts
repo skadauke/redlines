@@ -11,11 +11,14 @@
 // as they are, each still its author's, as a moved block carries them (format §3.14): with Track
 // Changes off the file's own text is moved, markers and all; with it on, text that holds another
 // person's insertion, replacement or format change is moved so too, untracked, after the question,
-// since a tracked move would land their words as the mover's own. A piece that cuts a mark or a
-// format in two takes in the whole of it, so that it closes in both places.
+// since a tracked move would land their words as the mover's own, and so is text whose tracked move
+// would take another person's change beside it in. Where no host can ask, it moves nothing and the
+// notice says why. A piece that cuts a mark or a format in two takes in the whole of it, so that it
+// closes in both places; a paragraph that starts with a marker, which the editor's tree reads as
+// HTML, is read for that without its markers (`readNodes`).
 
 import { isolateHistory } from '@codemirror/commands';
-import { syntaxTree } from '@codemirror/language';
+import { language, syntaxTree } from '@codemirror/language';
 import {
   ChangeSet,
   EditorSelection,
@@ -43,8 +46,9 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import { plainIntent, recordedAs } from '../tracked/intent.ts';
-import { trackingField } from '../tracked/typing.ts';
+import { refusedEditEffect, trackingField } from '../tracked/typing.ts';
 import { edgeScroll } from '../edge-scroll.ts';
+import { pushAll } from '../many.ts';
 
 /** The pointer must move this far from the press before it is a drag and not a click. */
 const DRAG_SLOP = 4;
@@ -179,6 +183,96 @@ function cuts(range: Span, markers: readonly Span[]): boolean {
   return taken > 0 && taken < markers.length;
 }
 
+/** A node of the reading of the text: its name, where it is in the file, and, for a format, its two
+ * markers there. */
+interface Read {
+  name: string;
+  from: number;
+  to: number;
+  markers: Span[] | undefined;
+}
+
+/** Blocks the editor's tree reads as HTML or a comment, which a line that starts with a marker is. */
+const MARKER_LED = new Set(['HTMLBlock', 'CommentBlock']);
+
+/**
+ * The nodes named in `names` that the text over `from`–`to` holds, in the file's offsets. Read from
+ * the editor's syntax tree, but for a block that starts with a marker, which the tree reads as HTML:
+ * that block is read again with the marks' markers left out, as the format reads it, so that a
+ * format or a code span in it is seen as anywhere else.
+ */
+function readNodes(
+  state: EditorState,
+  parsed: Parsed,
+  from: number,
+  to: number,
+  names: ReadonlySet<string>,
+): Read[] {
+  const found: Read[] = [];
+  syntaxTree(state).iterate({
+    from,
+    to,
+    enter: (node) => {
+      if (MARKER_LED.has(node.name)) {
+        pushAll(found, readAgain(state, parsed, node.from, node.to, names));
+        return false;
+      }
+      if (!names.has(node.name)) return;
+      found.push({
+        name: node.name,
+        from: node.from,
+        to: node.to,
+        markers: formatMarkers(node.node),
+      });
+    },
+  });
+  return found;
+}
+
+/** The block `from`–`to` read again without its marks' markers (`readNodes`). */
+function readAgain(
+  state: EditorState,
+  parsed: Parsed,
+  from: number,
+  to: number,
+  names: ReadonlySet<string>,
+): Read[] {
+  const parser = state.facet(language)?.parser;
+  if (!parser) return [];
+  const markers = parsed.marks
+    .flatMap(markersOf)
+    .filter((m) => m.to > from && m.from < to)
+    .sort((a, b) => a.from - b.from);
+  if (markers.length === 0) return [];
+  // The text without the markers, and for each of its characters, where it is in the file.
+  const where: number[] = [];
+  let text = '';
+  let at = from;
+  for (const marker of [...markers, { from: to, to }]) {
+    for (let pos = at; pos < Math.min(marker.from, to); pos++) {
+      where.push(pos);
+      text += state.doc.sliceString(pos, pos + 1);
+    }
+    at = Math.max(at, marker.to);
+  }
+  const start = (i: number) => (i < where.length ? where[i]! : to);
+  const end = (i: number) => (i > 0 ? where[i - 1]! + 1 : from);
+  const found: Read[] = [];
+  parser.parse(text).iterate({
+    enter: (node) => {
+      if (!names.has(node.name)) return;
+      const markers = formatMarkers(node.node);
+      found.push({
+        name: node.name,
+        from: start(node.from),
+        to: end(node.to),
+        markers: markers?.map((m) => ({ from: start(m.from), to: end(m.to) })),
+      });
+    },
+  });
+  return found;
+}
+
 /** An inline format's two markers: `**` and `**`, `[` and `](url)`. */
 function formatMarkers(node: SyntaxNode): Span[] | undefined {
   const marks: SyntaxNode[] = [];
@@ -208,6 +302,9 @@ export interface TextMovePlan {
   insert: string;
   /** Another person's changes in it, by name ("Bo Chen's insertion"), for the question. */
   theirs: string[];
+  /** Their changes are beside the text, not in it, and a tracked write would take them into the
+   * mover's change (`foldedBy`): the question says so. */
+  beside?: boolean;
 }
 
 /**
@@ -228,7 +325,6 @@ export function textMovePlan(
   const parsed = state.field(parsedField, false) ?? parse(text);
   const me = state.facet(authorFacet)?.handle;
   const tracking = state.field(trackingField, false) ?? false;
-  const tree = syntaxTree(state);
   // Nothing of the ledger, nor the blank lines before it, which keep it a block of its own.
   const ledger = parsed.ledgerRange?.from ?? text.length;
   const body = text.slice(0, ledger).trimEnd().length;
@@ -251,15 +347,9 @@ export function textMovePlan(
         if (theirs(mark) || (whole && cuts(range, markersOf(mark))))
           changed = take(extent) || changed;
       }
-      tree.iterate({
-        from: range.from,
-        to: range.to,
-        enter: (node) => {
-          if (!FORMATS.has(node.name)) return;
-          const markers = formatMarkers(node.node);
-          if (markers && cuts(range, markers)) changed = take(node) || changed;
-        },
-      });
+      for (const node of readNodes(state, parsed, range.from, range.to, FORMATS)) {
+        if (node.markers && cuts(range, node.markers)) changed = take(node) || changed;
+      }
     }
   };
   widen(false);
@@ -283,6 +373,8 @@ const KIND_WORDS: Record<string, string> = {
   ins: 'insertion',
   sub: 'replacement',
   fmt: 'format change',
+  del: 'deletion',
+  cmt: 'comment',
 };
 
 /** A change as the question names it: "Bo Chen’s insertion". */
@@ -296,9 +388,9 @@ function nameOf(parsed: Parsed, mark: MarkRange): string {
 }
 
 /**
- * The other people's insertions, replacements and format changes that a tracked write folded: no
- * longer marks of the text after it (kept, if at all, in the old text of the mover's replacement),
- * so that accepting the move would decide them.
+ * The other people's marks that a tracked write folded: no longer marks of the text after it (kept,
+ * if at all, in the old text of the mover's replacement), so that accepting the move would decide
+ * them, or take their comment away.
  */
 function foldedBy(before: EditorState, after: EditorState): string[] {
   if (after.doc.eq(before.doc)) return [];
@@ -308,10 +400,25 @@ function foldedBy(before: EditorState, after: EditorState): string[] {
   const standing = new Set(now.marks.map((mark) => mark.id));
   const names = new Set<string>();
   for (const mark of was.marks) {
-    if (mark.entry.by === me || !CONTENT_KINDS.has(mark.kind) || standing.has(mark.id)) continue;
+    if (mark.entry.by === me || standing.has(mark.id)) continue;
     names.add(nameOf(was, mark));
   }
   return [...names];
+}
+
+/** Whether the tracked layer held or refused the edit, or wrote nothing of it. */
+function stopped(tr: Transaction): boolean {
+  if (!tr.docChanged) return true;
+  return tr.effects.some((effect) => effect.is(heldEditEffect) || effect.is(refusedEditEffect));
+}
+
+/** Whether `pos` is in a block that starts with a marker, which the editor's tree reads as HTML. */
+function markerLed(state: EditorState, pos: number): boolean {
+  for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
+    if (node.from > pos) return false;
+    if (node.to >= pos) return MARKER_LED.has(node.name);
+  }
+  return false;
 }
 
 /**
@@ -328,13 +435,7 @@ export function dropPlace(state: EditorState, plan: TextMovePlan, pos: number): 
       if (inside(at, extent)) at = extent.to;
     }
     if (parsed.ledgerRange && at >= parsed.ledgerRange.from) return null;
-    for (
-      let node: SyntaxNode | null = syntaxTree(state).resolveInner(at, 1);
-      node;
-      node = node.parent
-    ) {
-      if (NO_MARKERS.has(node.name) && inside(at, node)) return null;
-    }
+    if (readNodes(state, parsed, at, at, NO_MARKERS).some((node) => inside(at, node))) return null;
   }
   return at >= plan.from && at <= plan.to ? null : at;
 }
@@ -364,10 +465,33 @@ export function textMove(
   };
 }
 
+const listed = (theirs: readonly string[]) =>
+  theirs.length > 1 ? `${theirs.slice(0, -1).join(', ')} and ${theirs.at(-1)}` : (theirs[0] ?? '');
+
+/**
+ * Why the move isn't made where there is nobody to ask (a host with no sheet, as the tracked layer
+ * refuses such an edit of typing): whose change, and that the text moves once it is decided.
+ */
+export function cantMoveTheirs(theirs: readonly string[], beside = false): string {
+  const names = listed(theirs);
+  const one = theirs.length <= 1;
+  if (beside) {
+    return `A tracked move here would take ${names} into your change. Accept or reject ${one ? 'it' : 'them'} first, then move the text.`;
+  }
+  return `${names.charAt(0).toUpperCase()}${names.slice(1)} ${one ? 'is' : 'are'} pending in this text, and a tracked move would make ${one ? 'it' : 'them'} your own. Accept or reject ${one ? 'it' : 'them'} first, then move the text.`;
+}
+
 /** The question before text that holds another person's change is moved untracked (#2355). */
-function movingTheirs(theirs: readonly string[]): UntrackedWords {
-  const names =
-    theirs.length > 1 ? `${theirs.slice(0, -1).join(', ')} and ${theirs.at(-1)}` : theirs[0];
+function movingTheirs(theirs: readonly string[], beside = false): UntrackedWords {
+  const names = listed(theirs);
+  if (beside) {
+    // A tracked write here would rewrite the paragraph and take their change in (a line that
+    // starts with a marker, design §3.4): asked, and moved as the file has it, theirs untouched.
+    return {
+      title: untrackedTitle(`A tracked move here would take ${names} into your change.`),
+      detail: `Without tracking, the text moves as it is, ${names} stays where it is, still pending, and the move leaves no change of yours to accept or reject.`,
+    };
+  }
   return {
     title: untrackedTitle(`A tracked move would make ${names} your own text.`),
     detail: `Without tracking, the text moves with ${names} in it, still pending, and the move leaves no change of yours to accept or reject.`,
@@ -392,7 +516,7 @@ export function moveText(view: EditorView, plan: TextMovePlan, at: number): bool
     ];
     const effects: StateEffect<unknown>[] = [];
     if (state.field(trackingField, false)) {
-      const words = movingTheirs(plan.theirs);
+      const words = movingTheirs(plan.theirs, plan.beside);
       const asker = state.facet(untrackedAskFacet);
       const now = Date.now();
       if (asker && answeredAlready(state, 'untrackable', now, words.title)) {
@@ -412,7 +536,9 @@ export function moveText(view: EditorView, plan: TextMovePlan, at: number): bool
         });
         return true;
       } else {
-        annotations.push(untrackedAnswerAnnotation.of(true));
+        // Nobody to ask: nothing moves, and the notice says why (#2460).
+        view.dispatch({ effects: refusedEditEffect.of(cantMoveTheirs(plan.theirs, plan.beside)) });
+        return false;
       }
     }
     view.dispatch({
@@ -440,7 +566,28 @@ export function moveText(view: EditorView, plan: TextMovePlan, at: number): bool
     const asItIs = textMovePlan(state, plan.from, plan.to, true);
     const place = asItIs && dropPlace(state, asItIs, at);
     if (!asItIs || place === null) return false;
-    return moveText(view, { ...asItIs, theirs: folded }, place);
+    // Named as in the text where they are, beside it where the text holds none of them.
+    const beside = asItIs.theirs.length === 0;
+    return moveText(view, { ...asItIs, theirs: beside ? folded : asItIs.theirs, beside }, place);
+  }
+  // With Track Changes off, an edit in a paragraph that starts with a marker, which micromark reads
+  // as raw HTML before the move and after it (format #1092), is asked about as if it read otherwise
+  // (`ACCEPT_FIRST`). Text with no marker in it, moved out of or into such a paragraph, changes no
+  // mark: it is moved as the file has it, never with a question or a decision of another person's
+  // change. Each part elsewhere must be one that the layer writes as it is.
+  if (!state.field(trackingField, false) && !plan.verbatim && stopped(tr)) {
+    const raw = textMovePlan(state, plan.from, plan.to, true);
+    const place = raw && dropPlace(state, raw, at);
+    const fine =
+      raw &&
+      place !== null &&
+      raw.insert === plan.insert &&
+      move.changes.every(
+        (change) =>
+          markerLed(state, change.from) ||
+          !stopped(state.update({ changes: change, userEvent: 'move.drop' })),
+      );
+    if (fine) return moveText(view, raw, place);
   }
   view.dispatch(tr);
   if (view.state.doc.eq(state.doc) || !view.state.field(trackingField, false)) return true;

@@ -129,6 +129,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'disable',
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
+  [
+    'packages/editor/src/blocks/text-drag.ts',
+    'cantMoveTheirs(plan.theirs, plan.beside)',
+    'keep',
+    "a text drag that would land another person's change as the mover's is asked about (#2460); this is the floor where no host can ask (an embed), as typing's untrackable edit is refused there",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   [
     'packages/editor/src/blocks/edits.ts',

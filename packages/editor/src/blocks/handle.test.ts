@@ -141,6 +141,26 @@ describe('what the handle picks up', () => {
     }
   });
 
+  it('says only "select" where the block has nowhere to go, and doesn’t drag it (#2460 round 2)', () => {
+    const doc = 'Intro.\n\n1. first\n\nMiddle.\n\n- a\n  - nested\n- b\n\nEnd.\n';
+    const { state } = mount(doc).view;
+    for (const text of ['first', 'nested']) {
+      const target = handleTargetAt(state, at(doc, text))!;
+      expect(target.stays, text).toBe(true);
+      expect(target.label, text).toBe('Select the item');
+      expect(handleSpotAt(state, at(doc, text))!.label, text).toBe('Select the item');
+    }
+    // A table in an item alone in its list: nowhere to go either.
+    const lone = 'Intro.\n\n- | t | u |\n  | - | - |\n\nEnd.\n';
+    const table = handleTargetAt(mount(lone).view.state, at(lone, '| t'));
+    if (table) expect(table.stays).toBe(true);
+    // An item among others goes where they are.
+    const a = handleTargetAt(state, at(doc, ' a'))!;
+    expect(a.stays).toBe(false);
+    expect(a.label).toBe('Select the item, or drag it');
+    expect(handleSpotAt(state, at(doc, ' a'))!.label).toBe('Select the item, or drag it');
+  });
+
   it('leaves a table and a picture alone on its line to their own handles, and has none in Plain', () => {
     const doc = 'Text.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n![Lamp](lamp.png)\n';
     const editor = mount(doc);
