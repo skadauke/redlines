@@ -1971,12 +1971,12 @@ The importer ships in April.
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
   (§2.6). Marks that start one block stand one after the other, each
-  alone on its line. Rejecting a change of a block's type whose opener has another person's right
-  after it (a bullet, a number or a box written over a paragraph that their insertion, deletion or
-  substitution starts) writes theirs back so, alone on its line before the block, which is how the
-  file had it before the type was changed; where it would instead start a line that has text after
-  it (on the line under the bullet, in a nested item, or with a second opener after it), the reject
-  is refused until their change is decided (#2563). The closers of marks that end where the block starts may stand in front of
+  alone on its line. Rejecting a change of a block's type whose opener has another person's change
+  right after it (a bullet, a number or a box written over a paragraph that their insertion,
+  deletion or substitution starts) writes their opener back alone on its line before the block, as
+  the file had it before the type was changed. Where their opener would instead start a line that
+  has text after it (on the line under the bullet, in a nested item, or with a second opener after
+  it), the reject is refused until their change is decided (#2563). The closers of marks that end where the block starts may stand in front of
   the opener on its line (`<!--/k3x9--><!--del w2rf …-->`), which keeps a closer from starting a
   line of its own. A closer never stands at the start of a line that has text after it. (A closer alone on
   a line, with nothing after it, is allowed: after a closing fence, under a grid table's last rule
