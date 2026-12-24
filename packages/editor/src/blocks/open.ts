@@ -1221,6 +1221,30 @@ export function closeOpen(view: EditorView, selection: EditorSelection): boolean
   return true;
 }
 
+/**
+ * Takes the open block away as an edit in the history, the record ended, for a key that then acts
+ * elsewhere and joins this step (⌘↩ with the open block away from the caret, #2464): one ⌘Z brings
+ * both back, the block as it was. False when nothing is open or it can't go.
+ */
+export function takeAwayForKey(view: EditorView): boolean {
+  const { state } = view;
+  if (!openBlock(state)) return false;
+  const changes = takeBackChanges(state, true);
+  if (!changes) return false;
+  view.dispatch({
+    changes,
+    selection: state.selection.map(changes),
+    effects: [setOpenEffect.of(null), endRecordEffect.of(null)],
+    annotations: [
+      isolateHistory.of('before'),
+      trackedEditAnnotation.of(true),
+      takeBackAnnotation.of(true),
+      Transaction.userEvent.of('delete.selection'),
+    ],
+  });
+  return true;
+}
+
 /** Tells the state when a mouse button goes down in the editor and comes up anywhere. */
 const pointer = ViewPlugin.define(
   (view) => {

@@ -102,6 +102,7 @@ import {
 } from './paste.ts';
 import {
   closeOpen,
+  takeAwayForKey,
   locateOf,
   type Locate,
   openBlock,
@@ -1646,7 +1647,10 @@ const richReturnAtEnd = blockKey((view) => {
   const emptyLine = inOpen ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
   // An item's paragraph in a quote: its indent after the quote's marks.
   const itemLine = /^[ \t]+$/.test(emptyLine.replace(/^(?:[ \t]*> ?)+/, ''));
-  if (inOpen && !itemLine && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
+  // Out of a quote too, in the empty paragraph that Return or ⌘↩ opened: the block's end is the
+  // caret, and ⌘↩ is Return there (its next paragraph, the one it opened written as it writes it),
+  // never this paragraph written as blank lines alone, which no reader shows (#2464).
+  if (inOpen && !itemLine) return returnKey(view);
   // In the empty paragraph ⌘↩ opened in a list item, its indent alone on its line, ⌘↩ again
   // leaves the list, as ⌘↩ twice did before (a new item, then out of it): the paragraph is taken
   // back and one is opened after the item, out of the list, in one step to undo (#2230).
@@ -1714,9 +1718,32 @@ const richReturnAtEnd = blockKey((view) => {
       ? applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true, record: true })
       : true;
   }
-  const edit = cmdReturnEdit(view.state);
-  return edit ? applyKeyEdit(view, edit) : false;
+  // An empty paragraph or line held open away from the caret (Return or Shift-Return at a block's
+  // start, the caret gone on into the text under it) is taken away first, as leaving it does: the
+  // paragraph ⌘↩ opens is the only one held, and the other is never left in the file as blank lines
+  // (#2464).
+  const away = open !== null && !inOpenHere(view.state) && takeAwayForKey(view);
+  // Over a selection, ⌘↩ acts where the caret is, as at a caret there: it never replaces the
+  // selection, and never falls to CodeMirror's blank line under a paragraph's line, which the file
+  // would keep (#2464). Where nothing is planned at the caret (code, an HTML block, math, front
+  // matter), it is CodeMirror's line under the line, as at a caret there (#2537's review).
+  const { main: at } = view.state.selection;
+  const from = at.empty
+    ? view.state
+    : view.state.update({ selection: EditorSelection.cursor(at.head) }).state;
+  const edit = cmdReturnEdit(from);
+  if (edit) {
+    return applyKeyEdit(view, away ? { ...edit, userEvent: 'delete.selection', join: true } : edit);
+  }
+  return away;
 });
+
+/** Whether the caret is in the open block. */
+function inOpenHere(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
 
 /** ⌘↩ at the caret, out of the lines Return or Shift-Return hold open. */
 function cmdReturnEdit(state: EditorState): KeyEdit | null {
