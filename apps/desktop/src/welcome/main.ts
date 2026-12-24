@@ -1,5 +1,5 @@
-// The first run's window (#2350, design §5.11a): the onboarding's first three screens (who the person
-// is, the agents, the installs) in a window of their own, which holds the commands they install
+// The first run's window (#2350, design §5.11a): the onboarding's screens (the welcome, who the
+// person is, the agents, Finder and Terminal, and the offer to try it, #2351) in a window of their own, which holds the commands they install
 // with. The document window opens it (`open_welcome`), asks for it through the page's storage and
 // runs the tour when it says it is done (welcome-request.ts). The window is as wide as the app's
 // zoom and fits its height to the screen it shows, so that no screen scrolls; only where the
@@ -24,16 +24,25 @@ import { loadSettings, updateSettings } from '../settings.ts';
 import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
 import { reportWelcome, type WelcomeResult } from '../welcome-request.ts';
+import { applyZoom, initialZoom } from '../zoom-level.ts';
 import { forwardKeys, naturalBottom } from './fit.ts';
+import caret from '../../src-tauri/icons/family/caret.png';
 import '@redlines/themes/fonts.css';
 import '@redlines/themes/tokens.css';
 import '../zoom.css';
 import '../ui/welcome-sheet.css';
 import './welcome.css';
+import { swallowBackAndForward } from '../text-system-keys.ts';
+
+// ⌃⌘← and ⌃⌘→ do nothing here, without a sound (#2341).
+swallowBackAndForward();
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 /** On Windows the app has no agents yet: the screen of the agents says so. */
 const noAgentsHere = isTauri ? agentsUnavailable() : null;
+
+// The app's zoom, which the app hands the page: the frame's sizes are worked out from it (zoom.css).
+applyZoom(document.documentElement, initialZoom() ?? 1);
 
 let settings = loadSettings();
 followTheme(document.documentElement, settings, { ...(isTauri ? { setAppearance } : {}) });
@@ -187,6 +196,7 @@ try {
       ? onTauri.quickLookAlreadyOn
       : () => (devQuickLookState?.state() ?? Promise.reject(new Error('none'))).then(quickLookOn),
     install: installs,
+    icon: caret,
     restoreFocus: () => {},
   });
   // The onboarding is done with its questions, and the document window runs the tour.

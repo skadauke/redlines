@@ -61,18 +61,13 @@ describe('one pasted item with a second paragraph, Track Changes on (#2191)', ()
 });
 
 // Where the insertion's markers would make the file read otherwise than its newest view, the paste
-// is refused with Track Changes on, as before (#2215): the opener alone on its line between a list
-// and the items, which another reader takes for two lists; a blank line of a longer run left stray;
-// the items in front of text on their line, or of an item's later lines.
-const refusedDocs = [
-  '- one⏎- two⏎⏎‸⏎⏎para⏎',
-  '- one⏎- two⏎⏎‸para⏎',
-  'para⏎‸⏎⏎⏎end⏎',
-  'para⏎⏎⏎‸⏎end⏎',
-  '- a⏎‸⏎  para⏎⏎b⏎',
-];
+// is refused with Track Changes on, as before: a blank line of a longer run left stray; the items in
+// front of text on their line, or of an item's later lines. (A blank line below a list, where the
+// opener alone on its line would part the items from the list, is the list's replacement now,
+// `paste-below-list.test.ts`, #2215.)
+const refusedDocs = ['- one⏎- two⏎⏎‸para⏎', 'para⏎‸⏎⏎⏎end⏎', 'para⏎⏎⏎‸⏎end⏎', '- a⏎‸⏎  para⏎⏎b⏎'];
 
-describe('one pasted item with a second paragraph where its markers would read otherwise: refused, as before (#2215)', () => {
+describe('one pasted item with a second paragraph where its markers would read otherwise: refused, as before', () => {
   for (const doc of refusedDocs) {
     for (const paste of ['- pqa⏎⏎  pqd', '- [ ] pqa⏎⏎  pqd']) {
       it(`${doc} ← ${paste}`, () => {
