@@ -629,6 +629,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'IN_CODE_SPAN', 'disable', 'inventory #136'],
   [
     'packages/format/src/formatting.ts',
+    'CODE_PICTURE',
+    'disable',
+    '#2083: Code on a picture would show its Markdown in place of the picture; the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'CODE_LINK',
+    'disable',
+    '#2083: Code on an autolink would show its Markdown in place of the link (it has no text apart from its address; a link with text takes Code in its text); the editor grays Code there with these words',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'TAKES_IN',
+    'alert',
+    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
+    'packages/format/src/formatting.ts',
     'IN_PARAGRAPH',
     'widen',
     "inventory #146: with Track Changes off the syntax is written beside the other person's change, the untracked write's walk trying every order; tracked, where no unit holds it, the editor asks to make it without tracking (`untrackedWhat`, #1601)",
