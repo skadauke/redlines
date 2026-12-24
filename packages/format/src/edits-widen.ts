@@ -21,7 +21,9 @@ import {
   ordersDifferNear,
   ordersReadNear,
   readsOtherMicromark,
+  forgetWidenings,
   widen,
+  widenedSoFar,
   withTheirsAround,
 } from './widen.ts';
 
@@ -79,6 +81,13 @@ export function widenedAtOnce(
   if (edits.length === 0) return undefined;
   if (edits.some((edit) => !(cells ? widensHere : widensEditHere)(text, edit.from, edit.to)))
     return undefined;
+  // A widening tried here and not taken is not told as the edit's (#2460): the notice says
+  // "Tracked as a replacement…" only of a write that is one.
+  const heard = widenedSoFar();
+  const notTaken = () => {
+    forgetWidenings(heard);
+    return undefined;
+  };
   try {
     const view = newestView(text);
     const made = edits.map((edit) => ({
@@ -89,11 +98,11 @@ export function widenedAtOnce(
     const done = theirsApart
       ? withTheirsAround(() => widen(text, made, ctx, false))
       : widen(text, made, ctx, !cells);
-    if (theirsApart) return apart(done, ctx.author.handle);
+    if (theirsApart) return apart(done, ctx.author.handle) ?? notTaken();
     // Another person's pending marks in the old text stay in it, as in a table's cells: every order
     // of decisions reads alike (format §3.12, #808). A mark of theirs that ends at the unit's edge
     // does not read alike in every order (#107), and keeps the refusal.
-    if (!cells && done.touchingOthers.length > 0) return undefined;
+    if (!cells && done.touchingOthers.length > 0) return notTaken();
     // Where the fine write stands if this is not taken (`optional`), an edit that joins blocks, with a
     // format change of theirs on either side, is not held in the old text: rejecting leaves the
     // marker behind. So is one with a mark of theirs in pieces, as the old text holds it: a mark
@@ -105,10 +114,10 @@ export function widenedAtOnce(
       done.held.length > 0 &&
       edits.some((edit) => /\n[ \t>]*\n/.test(text.slice(edit.from, edit.to)))
     ) {
-      if (parse(text).marks.some((mark) => mark.kind === 'fmt')) return undefined;
+      if (parse(text).marks.some((mark) => mark.kind === 'fmt')) return notTaken();
       const held = payloadMarksOf(parse(done.text)).map((found) => found.mark);
       if (held.some((mark) => done.held.includes(mark.id) && mark.segments.length > 1)) {
-        return undefined;
+        return notTaken();
       }
     }
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
