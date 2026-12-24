@@ -6,54 +6,116 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { trackedFormat } from './formatting.ts';
+import { withoutLeadKept } from './lead-kept.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
-import { newestView } from './views.ts';
 
-const IDS = ['bcdf', 'bcdg', 'bcdh', 'bcdj', 'bcdk', 'bcdm'];
-
-/** Bo's replacement of a heading and Ada's quoted paragraph, which quotes both, his word in it. */
-const HELD =
-  '<!--sub b9xx # u000 u001\\n\\n> <!-\\-fmt qqq2 was=p-\\->\\n>\\n> u002 u003<!-\\-/qqq2-\\->-->\n\n' +
-  '> # u000 eb000 u001\n>\n> u002 u003<!--/b9xx-->\n';
-
-function quoteOff(body: string, marks: Record<string, string>, caret: string): string {
-  const text = file(body, marks);
+function quoteOff(body: string, caret: string, eol = '\n'): { before: string; after: string } {
+  let text = file(body, { b9xx: 'bo', qqq2: 'ada' });
+  if (eol !== '\n') text = text.replaceAll('\n', eol);
   const at = text.lastIndexOf(caret) + 1;
   const done = trackedFormat(
     text,
     { from: at, to: at },
     { kind: 'quote', on: false },
-    context(ada, IDS),
+    context(ada, ['zcxq']),
   );
-  return applyChanges(text, done.changes);
+  return { before: text, after: applyChanges(text, done.changes) };
 }
 
+/** Every one of Bo's marks is still a mark of the file, and none is in a payload of Ada's. */
+function bosStand(before: string, after: string): void {
+  const bo = (text: string) =>
+    parse(text)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map((mark) => `${mark.id} ${mark.kind}`);
+  expect(bo(after)).toEqual(bo(before));
+  expect(after).not.toMatch(/<!-\\-(?:ins|sub) b9xx/);
+}
+
+// [name, Bo's change holding the quote, the caret's text, the body Ada's Quote off writes]
+const KEPT: [string, string, string, string][] = [
+  [
+    'the issue’s file: the heading stays in Bo’s text',
+    '<!--sub b9xx # u000 u001\\n\\n> <!-\\-fmt qqq2 was=p-\\->\\n>\\n> u002 u003<!-\\-/qqq2-\\->-->\n\n> # u000 eb000 u001\n>\n> u002 u003<!--/b9xx-->\n',
+    'u003',
+    '<!--sub b9xx # u000 u001\\n\\n> <!-\\-fmt qqq2 was=p-\\->\\n>\\n> u002 u003<!-\\-/qqq2-\\->-->\n\n> # u000 eb000 u001\n<!--sub zcxq >\\n> u002 u003-->\n\nu002 u003<!--/zcxq--><!--/b9xx-->\n',
+  ],
+  [
+    'two lines kept, the opener at the end of the last of them',
+    '<!--sub b9xx # u000 u001\\n\\nu002 u003-->\n\n> # u000 eb000 u001\n>\n> Line two.\n>\n> u002 u003<!--/b9xx-->\n',
+    'u003',
+    '<!--sub b9xx # u000 u001\\n\\nu002 u003-->\n\n> # u000 eb000 u001\n>\n> Line two.<!--sub zcxq \\n>\\n> u002 u003-->\n\nu002 u003<!--/zcxq--><!--/b9xx-->\n',
+  ],
+  [
+    'a quote two levels deep',
+    '<!--sub b9xx Old text.-->\n\n> > # u000 eb000 u001\n> >\n> > u002 u003<!--/b9xx-->\n',
+    'u003',
+    '<!--sub b9xx Old text.-->\n\n> > # u000 eb000 u001\n> <!--sub zcxq >\\n> > u002 u003-->\n>\n> u002 u003<!--/zcxq--><!--/b9xx-->\n',
+  ],
+  [
+    'a quote in a list item',
+    '<!--sub b9xx Old text.-->\n\n- Item.\n\n  > # u000 eb000 u001\n  >\n  > u002 u003<!--/b9xx-->\n',
+    'u003',
+    '<!--sub b9xx Old text.-->\n\n- Item.\n\n  > # u000 eb000 u001\n  <!--sub zcxq >\\n  > u002 u003-->\n\n  u002 u003<!--/zcxq--><!--/b9xx-->\n',
+  ],
+  [
+    'the end-of-line form after a line ending in two spaces',
+    '<!--sub b9xx Old text.-->\n\n> # u000 eb000 u001\n>\n> Line two.  \n>\n> u002 u003<!--/b9xx-->\n',
+    'u003',
+    '<!--sub b9xx Old text.-->\n\n> # u000 eb000 u001\n>\n> Line two.  <!--sub zcxq \\n>\\n> u002 u003-->\n\nu002 u003<!--/zcxq--><!--/b9xx-->\n',
+  ],
+];
+
 describe('Quote off inside another person’s replacement (#2002)', () => {
-  it('replaces the paragraph’s lines, and leaves the heading in Bo’s text', () => {
-    const after = quoteOff(HELD, { b9xx: 'bo', qqq2: 'ada' }, 'u003');
-    expect(bodyOf(after)).toBe(
-      '<!--sub b9xx # u000 u001\\n\\n> <!-\\-fmt qqq2 was=p-\\->\\n>\\n> u002 u003<!-\\-/qqq2-\\->-->\n\n' +
-        '> # u000 eb000 u001\n<!--sub bcdf >\\n> u002 u003-->\n\nu002 u003<!--/bcdf--><!--/b9xx-->\n',
+  for (const [name, body, caret, written] of KEPT) {
+    it(`${name}: the lines kept stay Bo's`, () => {
+      const { before, after } = quoteOff(body, caret);
+      expect(bodyOf(after)).toBe(written);
+      bosStand(before, after);
+      expectSound(name, after);
+    });
+  }
+
+  it('in a CRLF file, the same', () => {
+    const { before, after } = quoteOff(
+      '<!--sub b9xx Old text.-->\n\n> # u000 eb000 u001\n>\n> u002 u003<!--/b9xx-->\n',
+      'u003',
+      '\r\n',
     );
-    // Bo's word is in no change of Ada's.
-    const ada = parse(after).marks.find((mark) => mark.id === 'bcdf')!;
-    expect(ada.payload).not.toContain('eb000');
-    expect(newestView(after).text).toContain('> # u000 eb000 u001\n');
-    expectSound('quote off', after);
+    expect(bodyOf(after)).toBe(
+      '<!--sub b9xx Old text.-->\r\n\r\n> # u000 eb000 u001\r\n<!--sub zcxq >\\n> u002 u003-->\r\n\r\nu002 u003<!--/zcxq--><!--/b9xx-->\r\n',
+    );
+    bosStand(before, after);
+    expectSound('crlf', after);
   });
+});
 
-  it('keeps two lines in front where both stay', () => {
-    const held =
-      '<!--sub b9xx # u000 u001\\n\\nu002 u003-->\n\n> # u000 eb000 u001\n>\n> Line two.\n>\n> u002 u003<!--/b9xx-->\n';
-    const after = quoteOff(held, { b9xx: 'bo' }, 'u003');
-    expect(bodyOf(after)).toContain('> # u000 eb000 u001\n>\n> Line two.<!--sub bcdf ');
-    expectSound('two lines', after);
-  });
-
-  it('leaves a quote that is nobody else’s new text as it was written', () => {
-    const after = quoteOff('> # Head word\n>\n> Body text.\n', {}, 'Body');
-    expect(bodyOf(after)).toMatch(/^<!--sub bcdf > # Head word/);
-  });
+describe('where no lead is kept, the whole unit’s write stands, byte for byte', () => {
+  // [name, body, caret]
+  const SAME: [string, string, string][] = [
+    // A link reference definition kept in front: the paragraph after it would be a lazy line of
+    // nothing it may join, and the checks decline the narrower write.
+    [
+      'a link reference definition in front',
+      '<!--sub b9xx Old text.-->\n\n> [a]: http://x.org\n>\n> u002 u003 [a]<!--/b9xx-->\n',
+      'u003',
+    ],
+    // Bo's insertion holds the quote with a paragraph above it: Quote off widens to his whole
+    // insertion before any lead could be kept, as it did (#2002 keeps its step 3 for #2252).
+    [
+      'Bo’s insertion holding a paragraph and the quote',
+      'Intro.\n\n<!--ins b9xx-->Added para.\n\n> # u000 eb000 u001\n>\n> u002 u003<!--/b9xx-->\n',
+      'u003',
+    ],
+    ['a quote that is nobody else’s new text', '> # Head word\n>\n> Body text.\n', 'Body'],
+  ];
+  for (const [name, body, caret] of SAME) {
+    it(name, () => {
+      const { after } = quoteOff(body, caret);
+      const { after: whole } = withoutLeadKept(() => quoteOff(body, caret));
+      expect(after).toBe(whole);
+    });
+  }
 });
