@@ -43,6 +43,8 @@ function commands() {
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
     pastePlain: vi.fn(),
+    selectMore: vi.fn(),
+    selectAll: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     zoomIn: vi.fn(),
@@ -57,6 +59,7 @@ function commands() {
     openAbout: vi.fn(),
     openPreferences: vi.fn(),
     showAgentLogs: vi.fn(),
+    welcomeDocument: vi.fn(),
     reportProblem: vi.fn(),
     revealCrashLog: vi.fn(),
   } satisfies MenuCommands;
@@ -258,7 +261,9 @@ describe('the menu model', () => {
       'Copy',
       'Paste',
       ['Paste as Plain Text', 'Shift+CmdOrCtrl+V'],
-      'SelectAll',
+      // ⌘A grows the selection by steps, ⇧⌘A takes everything (#2354).
+      ['Select More', 'CmdOrCtrl+A'],
+      ['Select All', 'Shift+CmdOrCtrl+A'],
     ]);
     // Simple Look is Redlines' simple look, a switch below the three views (#330).
     expect(readsAll(model, 'View')).toEqual([
@@ -311,6 +316,8 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Window')).toEqual(['Minimize', 'Zoom', '---', 'BringAllToFront']);
     expect(model.menus.find((menu) => menu.title === 'Window')?.windowsMenu).toBe(true);
     expect(readsAll(model, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -325,6 +332,8 @@ describe('the menu model', () => {
     const writeToLog = vi.fn();
     const dev = appMenuModel({ ...commands(), writeToLog, revealDevLog: vi.fn() }, registryOf());
     expect(readsAll(dev, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -343,6 +352,10 @@ describe('the menu model', () => {
     actionRow(again, 'Help', 'Replay Onboarding').action();
     expect(replay).toHaveBeenCalledOnce();
     expect(readsAll(release, 'Help').flat().join()).not.toMatch(/Onboarding/);
+    // Welcome to Redlines is in every build (#2351).
+    const welcome = commands();
+    actionRow(appMenuModel(welcome, registryOf()), 'Help', 'Welcome to Redlines').action();
+    expect(welcome.welcomeDocument).toHaveBeenCalledOnce();
     actionRow(dev, 'Help', 'Write to Log…').action();
     expect(writeToLog).toHaveBeenCalledOnce();
   });
@@ -647,7 +660,7 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Table')).toEqual([['Insert Row Below', 'CmdOrCtrl+Enter']]);
     // After what the menu already holds, set apart from it.
     expect(readsAll(model, 'Edit').slice(-3)).toEqual([
-      'SelectAll',
+      ['Select All', 'Shift+CmdOrCtrl+A'],
       '---',
       ['Find', 'CmdOrCtrl+F'],
     ]);

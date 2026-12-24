@@ -10,6 +10,7 @@ import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { canPointImage, imageAt, imageInSelection, setImageSrc } from './image-size.ts';
 import { localImageAt } from './preview/image.ts';
+import { markPx } from './preview/handles.ts';
 
 /** The part of an image that is kept, as fractions (0 to 1) of its width and height from its top left. */
 export interface CropRect {
@@ -53,7 +54,6 @@ export const CROP_HINT =
   'Shift with the arrows takes larger steps. Return crops, Escape cancels.';
 export const CROP_NO_IMAGE = 'Select an image to crop it.';
 export const CROP_REMOTE = 'Only a picture kept in a file can be cropped.';
-export const CROP_RAW = 'Crop works in Clean or Redlines.';
 const CROP_NOT_POINTED = "The cropped copy couldn't be linked, so the image was left as it was.";
 const CROP_MOVED = 'The image moved while you were cropping, so it was left as it was.';
 
@@ -68,11 +68,12 @@ const STYLE = `
 .rl-crop-handle:focus-visible { outline: none; }
 .rl-crop-handle:focus-visible::before { outline: 2px solid var(--rl-ink); outline-offset: 2px; }
 .rl-crop-box:focus-visible { outline: 2px solid var(--rl-ink); outline-offset: 2px; }
-/* A handle is a 22 px reach with a 10 px white square in it, one dark line and no shadow (#1893): it
+/* A handle is a 22 px reach with a 10 px white square in it at 100%, following the text size within
+   limits (#2357), one dark line and no shadow (#1893): it
    sits on a picture and the scrim, not on the page, so it is white in both themes. */
-.rl-crop-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; box-sizing: border-box;
+.rl-crop-handle { position: absolute; width: ${markPx(22)}; height: ${markPx(22)}; margin: ${markPx(-11)} 0 0 ${markPx(-11)}; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center; }
-.rl-crop-handle::before { content: ''; box-sizing: border-box; width: 10px; height: 10px;
+.rl-crop-handle::before { content: ''; box-sizing: border-box; width: ${markPx(10)}; height: ${markPx(10)};
   border: 1px solid rgba(0, 0, 0, 0.65); border-radius: 2px; background: #fff; }
 .rl-crop-handle:hover::before { border-color: #000; }
 .rl-crop-handle:active::before { background: #1d1d1f; border-color: #fff; }

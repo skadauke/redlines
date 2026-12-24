@@ -2,11 +2,22 @@
 
 /* eslint-disable @typescript-eslint/unbound-method -- the deps are vi.fn mocks, read for their calls */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runTour, runWelcome, type TourDeps, type WelcomeDeps } from './onboarding.ts';
+import {
+  runTour,
+  runWelcome,
+  TOUR_GO_ON_MS,
+  TOUR_NEXT_KEY,
+  TOUR_SPEAK_MS,
+  type TourDeps,
+  type TourView,
+  type WelcomeDeps,
+} from './onboarding.ts';
 
 afterEach(() => document.body.replaceChildren());
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Until a card's words are in the spoken region. */
+const spokenTick = () => new Promise((resolve) => setTimeout(resolve, TOUR_SPEAK_MS));
 
 function setup(over: Partial<WelcomeDeps> = {}) {
   const container = document.createElement('div');
@@ -257,7 +268,7 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     await tick();
     expect(step()).toBe('3');
     expect(container.querySelector('.rl-onb-failed')?.textContent).toBe(
-      'The Redlines skill: No room.',
+      'The Redlines skill: No room. Preferences › Agents can try it again.',
     );
   });
 
@@ -454,15 +465,76 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     click('Continue');
     expect(step()).toBe('2');
     const sheet = container.querySelector('.rl-onb')!;
-    // While they are looked for, the keys are on Continue, never on the page outside the card.
-    expect(document.activeElement?.textContent).toBe('Continue');
+    // While they are looked for, the keys are on the note that says so, never on the page outside
+    // the card, and Continue waits: it would go on with nothing chosen and nothing installed.
+    expect(document.activeElement?.textContent).toBe('Looking for agents on this Mac…');
+    expect(document.activeElement?.getAttribute('role')).toBe('status');
+    const next = [...sheet.querySelectorAll('button')].find((b) => b.textContent === 'Continue')!;
+    expect(next.disabled).toBe(true);
+    next.click();
+    sheet.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(step()).toBe('2');
     // With two to choose between, the choice takes the keys.
     found([
       { id: 'claude', name: 'Claude' },
       { id: 'codex', name: 'Codex' },
     ]);
     await tick();
+    expect(next.disabled).toBe(false);
     expect(document.activeElement).toBe(sheet.querySelector('select'));
+    // The skill's line says where it writes, and that an older copy is kept; the note on Claude
+    // Code's plugin is left to Preferences.
+    const skill = sheet.querySelector('[data-install="skill"]')!;
+    expect(skill.textContent).toContain('~/.claude/skills and ~/.agents/skills');
+    expect(skill.textContent).toContain('An older copy is kept beside it.');
+    expect(skill.textContent).not.toContain('redlines:redlines');
+  });
+
+  it('offers no skill when no agent found can take it, and says nothing failed (#2351)', async () => {
+    const { container, deps, click, step } = setup({
+      agents: () => Promise.resolve([{ id: 'openclaw', name: 'OpenClaw' }]),
+    });
+    void begin(deps);
+    click('Continue');
+    await tick();
+    expect(container.querySelector<HTMLElement>('[data-install="skill"]')?.hidden).toBe(true);
+    click('Continue');
+    await tick();
+    expect(step()).toBe('3');
+    expect(deps.install.skills).not.toHaveBeenCalled();
+    expect(container.querySelector('.rl-onb-failed')).toBeNull();
+  });
+
+  it('the agents’ screen gives the keys to Continue when one agent is found, or none (#2351)', async () => {
+    for (const list of [[{ id: 'codex', name: 'Codex' }], []]) {
+      const { container, deps, click } = setup({ agents: () => Promise.resolve(list) });
+      void begin(deps);
+      click('Continue');
+      await tick();
+      expect(document.activeElement?.textContent).toBe('Continue');
+      container.remove();
+    }
+  });
+
+  it('Back keeps the agent chosen to answer when none is named (#2351)', async () => {
+    const { container, deps, click, step } = setup({
+      agents: () =>
+        Promise.resolve([
+          { id: 'claude', name: 'Claude' },
+          { id: 'codex', name: 'Codex' },
+        ]),
+    });
+    void begin(deps);
+    click('Continue');
+    await tick();
+    const select = () => container.querySelector('select')!;
+    select().value = 'codex';
+    select().dispatchEvent(new Event('change', { bubbles: true }));
+    click('Back');
+    expect(step()).toBe('1');
+    click('Continue');
+    await tick();
+    expect(select().value).toBe('codex');
   });
 
   it('Tab passes over what a style hides, and from a swatch goes to its neighbours (#2193)', () => {
@@ -607,123 +679,320 @@ describe('your color, on the first screen (#1316)', () => {
   });
 });
 
-describe('the tour (#1206, #1871, #1873)', () => {
+describe('the tour: four cards, three of them waiting for what they ask (#2351)', () => {
   function tour() {
     const container = document.createElement('div');
     document.body.append(container);
-    for (const key of ['pen', 'views', 'sidebar', 'report']) {
+    for (const key of ['pen', 'views', 'change']) {
       const anchor = document.createElement('button');
-      anchor.dataset['tour'] = key;
+      anchor.dataset['anchor'] = key;
       container.append(anchor);
     }
-    const sidebar = { show: vi.fn(), restore: vi.fn() };
+    const world = { own: 0, others: 3, view: 'redlines' as TourView, undecided: true };
+    const watchers = new Set<() => void>();
     const deps: TourDeps = {
       container,
-      openWelcome: vi.fn(() => Promise.resolve()),
+      openWelcome: vi.fn(() => Promise.resolve(true)),
       anchors: {
-        pen: () => container.querySelector('[data-tour="pen"]'),
-        views: () => container.querySelector('[data-tour="views"]'),
-        palette: () => null,
-        sidebar: () => container.querySelector('[data-tour="sidebar"]'),
-        sidebarTabs: () => container.querySelector('[data-tour="sidebar"]'),
-        report: () => container.querySelector('[data-tour="report"]'),
+        pen: () => [...container.querySelectorAll<HTMLElement>('[data-anchor="pen"]')],
+        views: () => [...container.querySelectorAll<HTMLElement>('[data-anchor="views"]')],
+        change: () => [...container.querySelectorAll<HTMLElement>('[data-anchor="change"]')],
       },
-      sidebar,
+      keys: { nextChange: '⌥⌘]' },
+      watch: (changed) => {
+        watchers.add(changed);
+        return () => watchers.delete(changed);
+      },
+      ownChanges: () => world.own,
+      view: () => world.view,
+      undecided: () => world.undecided,
+      othersChanges: () => world.others,
+      toChange: vi.fn(),
+      name: () => 'Ada Lovelace',
       restoreFocus: vi.fn(),
+    };
+    /** Something happened in the window: the watchers are told. */
+    const happen = (change: Partial<typeof world>) => {
+      Object.assign(world, change);
+      for (const watcher of [...watchers]) watcher();
     };
     const click = (text: string) =>
       [...container.querySelectorAll('button')].find((b) => b.textContent === text)!.click();
     const card = () => container.querySelector<HTMLElement>('.rl-tour-card');
-    return { container, deps, sidebar, click, card };
+    const title = () => card()?.getAttribute('aria-label');
+    return { container, deps, click, card, title, happen, watchers };
   }
 
-  it('opens the Welcome document and points at the pen, the views button, the palette, the sidebar and the report button', async () => {
-    const { container, deps, click, card } = tour();
+  afterEach(() => vi.useRealTimers());
+
+  it('opens Welcome to Redlines, and goes on by itself as each step is done', async () => {
+    vi.useFakeTimers();
+    const { container, deps, card, title, happen, click, watchers } = tour();
     const ended = runTour(deps);
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);
     expect(deps.openWelcome).toHaveBeenCalledOnce();
-    const titles = [
-      'The Redlines pen',
-      'Views',
-      'The command palette',
-      'The sidebar',
-      'Report a problem',
-    ];
-    for (const [at, title] of titles.entries()) {
-      expect(card()?.getAttribute('aria-label')).toBe(title);
-      // Its own count: the tour is no step of the setup.
-      expect(card()?.querySelector('.rl-onb-step')?.textContent).toBe(`${at + 1} of 5`);
-      expect(container.querySelectorAll('.rl-tour-target')).toHaveLength(
-        title === 'The command palette' ? 0 : 1,
+
+    // 1. Make a change, at the pen; the keys are in the document.
+    expect(title()).toBe('Make a change');
+    expect(card()?.querySelector('.rl-onb-step')?.textContent).toBe('1 of 4');
+    expect(container.querySelector('[data-anchor="pen"]')?.classList).toContain('rl-tour-target');
+    expect(deps.restoreFocus).toHaveBeenCalled();
+    happen({});
+    expect(card()?.querySelector('.rl-tour-done')).toBeNull();
+    happen({ own: 1 });
+    expect(card()?.querySelector('.rl-tour-done')?.textContent).toBe(
+      '✓ That’s your change, in your color, signed Ada Lovelace.',
+    );
+    // It shows a moment, then the next card comes.
+    expect(title()).toBe('Make a change');
+    await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
+
+    // 2. Switch views: a tick for each, Redlines only after the other two.
+    expect(title()).toBe('Switch views');
+    const seen = () =>
+      [...card()!.querySelectorAll('.rl-tour-tick.is-seen')].map(
+        (tick) => tick.firstChild?.textContent,
       );
-      click(at === titles.length - 1 ? 'Done' : 'Next');
-    }
+    expect([...card()!.querySelectorAll('.rl-tour-tick')].map((t) => t.textContent)).toEqual([
+      'Clean',
+      'Plain',
+      'Redlines',
+    ]);
+    happen({ view: 'redlines' });
+    expect(seen()).toEqual([]);
+    happen({ view: 'clean' });
+    happen({ view: 'redlines' });
+    expect(seen(), 'Redlines waits for Plain too').toEqual(['Clean']);
+    happen({ view: 'raw' });
+    // The simple look is Redlines.
+    happen({ view: 'simple' });
+    expect(seen()).toEqual(['Clean', 'Plain', 'Redlines']);
+    await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
+
+    // 3. Accept or reject Bo's change, pointed at, by the mouse or the keys.
+    expect(title()).toBe('Accept or reject');
+    expect(card()?.textContent).toContain('or press ⌥⌘] and then A');
+    expect(container.querySelector('[data-anchor="change"]')?.classList).toContain(
+      'rl-tour-target',
+    );
+    // The caret is put before the change, and the change in view, for the keys.
+    expect(deps.toChange).toHaveBeenCalledOnce();
+    happen({ undecided: false, others: 2 });
+    await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
+
+    // 4. The last card, in the middle, takes the keys for Done.
+    expect(title()).toBe('You’re all set');
+    expect(card()?.textContent).toContain('Help › Welcome to Redlines');
+    expect(container.querySelector('.rl-tour-target')).toBeNull();
+    expect(document.activeElement?.textContent).toBe('Done');
+    click('Done');
     await ended;
     expect(card()).toBeNull();
-    expect(container.querySelector('.rl-tour-target')).toBeNull();
-    expect(deps.restoreFocus).toHaveBeenCalled();
+    expect(watchers.size).toBe(0);
   });
 
-  it('says the views and the palette’s keys in bold, and the palette’s card stands in the middle with no arrow (#1871)', async () => {
-    const { deps, click, card } = tour();
-    void runTour(deps);
-    await tick();
-    click('Next');
-    expect([...card()!.querySelectorAll('strong')].map((b) => b.textContent)).toEqual([
-      'Clean',
-      'Redlines',
-      'Plain',
-    ]);
-    expect(card()!.textContent).not.toContain('**');
-    click('Next');
-    expect([...card()!.querySelectorAll('strong')].map((b) => b.textContent)).toEqual(['⇧⌘P']);
-    expect(card()!.textContent).not.toContain('button');
-    expect(card()!.classList.contains('rl-tour-card-free')).toBe(true);
-  });
-
-  it('opens the sidebar at Files, shows Chat a moment later, keeps it for the report button, and puts it back (#1873)', async () => {
-    vi.useFakeTimers();
-    try {
-      const { deps, sidebar, click, card } = tour();
+  it('goes on with Next without waiting, and ends with Skip Tour or Esc', async () => {
+    for (const how of ['skip', 'escape'] as const) {
+      const { container, deps, click, title, card } = tour();
       const ended = runTour(deps);
-      await vi.advanceTimersByTimeAsync(0);
+      await tick();
       click('Next');
+      expect(title()).toBe('Switch views');
       click('Next');
-      expect(sidebar.show).not.toHaveBeenCalled();
-      click('Next');
-      expect(card()?.getAttribute('aria-label')).toBe('The sidebar');
-      // Beside the sidebar, its arrow on the tabs: it covers neither Files nor Chat.
-      expect(card()!.classList.contains('rl-tour-card-right')).toBe(true);
-      expect(sidebar.show).toHaveBeenLastCalledWith('files');
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(sidebar.show).toHaveBeenLastCalledWith('chat');
-      // The card keeps the keyboard, though the chat takes it when it shows.
-      expect(document.activeElement?.textContent).toBe('Next');
-      click('Next');
-      expect(card()?.getAttribute('aria-label')).toBe('Report a problem');
-      // Exactly true: the lines around a refusal go in only when the person adds them (#1562).
-      expect(card()!.textContent).toContain(
-        'and your document’s text only if you choose to add it.',
-      );
-      expect(card()!.textContent).not.toContain('never');
-      expect(sidebar.restore).not.toHaveBeenCalled();
-      click('Done');
+      expect(title()).toBe('Accept or reject');
+      if (how === 'skip') click('Skip Tour');
+      else
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await ended;
-      expect(sidebar.restore).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
+      expect(card()).toBeNull();
+      expect(container.querySelector('.rl-tour-target')).toBeNull();
+      container.remove();
     }
   });
 
-  it('puts the sidebar back when the tour is skipped at its card', async () => {
-    const { deps, sidebar, click } = tour();
+  it('says a change decided before its card came is done, and goes on', async () => {
+    vi.useFakeTimers();
+    const { deps, click, title, card, happen } = tour();
+    void runTour(deps);
+    await vi.advanceTimersByTimeAsync(0);
+    click('Next');
+    click('Next');
+    happen({ undecided: false });
+    expect(card()?.querySelector('.rl-tour-done')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
+    expect(title()).toBe('You’re all set');
+  });
+
+  it('goes on when the person decides another change than the one it points at', async () => {
+    vi.useFakeTimers();
+    const { deps, click, title, card, happen } = tour();
+    void runTour(deps);
+    await vi.advanceTimersByTimeAsync(0);
+    click('Next');
+    click('Next');
+    expect(title()).toBe('Accept or reject');
+    // Typing adds the person's own changes: no decision.
+    happen({ own: 2 });
+    expect(card()?.querySelector('.rl-tour-done')).toBeNull();
+    // ⌥⌘] from elsewhere went to another of Bo's changes, which was accepted.
+    happen({ others: 2 });
+    expect(card()?.querySelector('.rl-tour-done')?.textContent).toBe(
+      '✓ Decided. The document keeps what you chose.',
+    );
+    await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
+    expect(title()).toBe('You’re all set');
+  });
+
+  it('Next on a card whose step is done does not skip the card after it', async () => {
+    vi.useFakeTimers();
+    const { deps, click, title, happen } = tour();
+    void runTour(deps);
+    await vi.advanceTimersByTimeAsync(0);
+    happen({ own: 1 });
+    click('Next');
+    expect(title()).toBe('Switch views');
+    await vi.advanceTimersByTimeAsync(TOUR_GO_ON_MS);
+    expect(title()).toBe('Switch views');
+  });
+});
+
+describe('the tour by the keyboard and a screen reader (#2351)', () => {
+  function tour(deps: Partial<TourDeps> = {}) {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const change = document.createElement('span');
+    container.append(change);
+    const all: TourDeps = {
+      container,
+      openWelcome: () => Promise.resolve(true),
+      anchors: {
+        pen: () => [],
+        views: () => [],
+        change: () => (change.isConnected ? [change] : []),
+      },
+      keys: { nextChange: null },
+      watch: () => () => {},
+      ownChanges: () => 0,
+      view: () => 'redlines',
+      undecided: () => true,
+      othersChanges: () => 3,
+      name: () => 'Ada',
+      restoreFocus: vi.fn(),
+      ...deps,
+    };
+    const title = () =>
+      container.querySelector<HTMLElement>('.rl-tour-card')?.getAttribute('aria-label');
+    const spoken = () => container.querySelector<HTMLElement>('[aria-live="polite"]')?.textContent;
+    return { container, deps: all, title, spoken, change };
+  }
+  const press = (init: KeyboardEventInit) =>
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+
+  it('says each card in a live region, and ⌥⌘Return presses Next', async () => {
+    const { container, deps, title, spoken } = tour();
     const ended = runTour(deps);
     await tick();
-    click('Next');
-    click('Next');
-    click('Next');
-    click('Skip Tour');
+    // The region is in the page, empty, before the card's words are put in it.
+    expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
+    expect(spoken()).toBe('');
+    await spokenTick();
+    expect(spoken()).toContain('Make a change, 1 of 4. Track Changes is on.');
+    expect(spoken()).toContain(`${TOUR_NEXT_KEY} for Next, Esc to skip the tour.`);
+    expect(container.querySelector('.rl-tour-keys')?.textContent).toBe(
+      `${TOUR_NEXT_KEY} Next · Esc Skip Tour`,
+    );
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    expect(title()).toBe('Switch views');
+    await spokenTick();
+    expect(spoken()).toContain('Switch views, 2 of 4.');
+    // ⌥Return alone is the editor's.
+    press({ key: 'Enter', altKey: true });
+    expect(title()).toBe('Switch views');
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    // With no key for Next Change, the card names none.
+    expect(container.querySelector('.rl-tour-card')?.textContent).not.toContain('or press');
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    press({ key: 'Enter', altKey: true, metaKey: true });
     await ended;
-    expect(sidebar.restore).toHaveBeenCalledOnce();
+    expect(spoken()).toBeUndefined();
+  });
+
+  it('Esc while an input method composes does not end the tour', async () => {
+    const { deps, title } = tour();
+    void runTour(deps);
+    await tick();
+    press({ key: 'Escape', isComposing: true });
+    expect(title()).toBe('Make a change');
+    press({ key: 'Escape' });
+    expect(title()).toBeUndefined();
+  });
+
+  it('a seen view says so in words', async () => {
+    let changed = () => {};
+    let view: TourView = 'redlines';
+    const { container, deps } = tour({
+      watch: (call) => {
+        changed = call;
+        return () => {};
+      },
+      view: () => view,
+    });
+    void runTour(deps);
+    await tick();
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    view = 'clean';
+    changed();
+    const clean = container.querySelector('.rl-tour-tick[data-view="clean"]')!;
+    expect(clean.textContent).toBe('Clean, seen');
+    expect(container.querySelector('.rl-tour-tick[data-view="raw"]')?.textContent).toBe('Plain');
+  });
+
+  it('a change decided and gone from the page leaves the card in the middle, not in a corner', async () => {
+    let changed = () => {};
+    let open = true;
+    const { container, deps, change } = tour({
+      watch: (call) => {
+        changed = call;
+        return () => {};
+      },
+      undecided: () => open,
+    });
+    // happy-dom draws nothing: the change is given a place.
+    change.getBoundingClientRect = () => new DOMRect(100, 100, 50, 20);
+    void runTour(deps);
+    await tick();
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    const card = container.querySelector<HTMLElement>('.rl-tour-card')!;
+    expect(card.classList).not.toContain('rl-tour-card-free');
+    expect(change.classList).toContain('rl-tour-target');
+    change.remove();
+    open = false;
+    changed();
+    expect(card.classList).toContain('rl-tour-card-free');
+  });
+
+  it('points at the change once it is drawn, as it scrolls into view', async () => {
+    const { container, deps, change } = tour();
+    change.remove();
+    change.getBoundingClientRect = () => new DOMRect(100, 100, 50, 20);
+    void runTour(deps);
+    await tick();
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    press({ key: 'Enter', altKey: true, metaKey: true });
+    const card = container.querySelector<HTMLElement>('.rl-tour-card')!;
+    // Not drawn when the card came: in the middle.
+    expect(card.classList).toContain('rl-tour-card-free');
+    // Drawn as the document scrolls to it.
+    container.append(change);
+    document.dispatchEvent(new Event('scroll'));
+    expect(card.classList).not.toContain('rl-tour-card-free');
+    expect(change.classList).toContain('rl-tour-target');
+  });
+
+  it('shows nothing here when Welcome to Redlines opened in a window of its own', async () => {
+    const { container, deps } = tour({ openWelcome: () => Promise.resolve(false) });
+    await runTour(deps);
+    expect(container.querySelector('.rl-tour-card')).toBeNull();
   });
 });

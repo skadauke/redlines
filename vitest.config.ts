@@ -27,6 +27,10 @@ export default defineConfig({
     ],
     // The timing job records every reading of a test with its bound (scripts/cost-readings.ts),
     // for the summary of its run.
-    setupFiles: process.env['REDLINES_COST_REPORT'] ? ['scripts/cost-readings.ts'] : [],
+    // Every file has the fitting of grid tables registered, as the command line has (#2237).
+    setupFiles: [
+      'scripts/grid-tables-setup.ts',
+      ...(process.env['REDLINES_COST_REPORT'] ? ['scripts/cost-readings.ts'] : []),
+    ],
   },
 });

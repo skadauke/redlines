@@ -24,7 +24,7 @@ import {
   type TwinKind,
 } from '@redlines/format';
 import { trackedEditAnnotation } from '../tracked/field.ts';
-import { contextFor, rawIsReadOnly, trackingField } from '../tracked/typing.ts';
+import { contextFor, trackingField } from '../tracked/typing.ts';
 import { blockAt, type Span, treeThrough } from './structure.ts';
 
 /** An HTML block with a twin (`twin`), or the reason it has none (`reason`). */
@@ -80,12 +80,8 @@ function findTwin(state: EditorState, pos: number): TwinHere | null {
   }
   const { kind } = read.twin;
   if (block.containers.length > 0) return { lines: block.lines, kind, reason: IN_CONTAINER };
-  if (rawIsReadOnly(state)) return { lines: block.lines, kind, reason: RAW };
   return { lines: block.lines, kind, twin: read.twin };
 }
-
-const RAW =
-  'Raw is read-only while Track Changes is on. Turn Track Changes off to change this HTML as Markdown.';
 
 /** Why a structure command can't run at the caret because of the HTML it is in, or undefined. */
 export function twinReason(state: EditorState, kinds: readonly TwinKind[]): string | undefined {
