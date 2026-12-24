@@ -612,9 +612,46 @@ export function imageSpot(
  * row, a code block).
  */
 function plainRange(view: EditorView, point: number | null): { from: number; to: number } {
-  if (point != null) return { from: point, to: point };
+  const text = view.state.doc.toString();
+  if (point != null) {
+    const at = outsideMarkers(text, point);
+    return { from: at, to: at };
+  }
   const { main } = view.state.selection;
-  return { from: main.from, to: main.to };
+  const from = outsideMarkers(text, main.from);
+  const to = outsideMarkers(text, main.to);
+  // An end inside a marker: the link after it, the selection kept (#2431's review).
+  return from !== main.from || to !== main.to ? { from: to, to } : { from, to };
+}
+
+/** A marker comment's opening: an insertion, deletion, substitution, split, highlight, comment,
+ * format change or a closer. */
+const MARKER_START = /^<!--(?:ins|del|sub|split|hl|cmt|fmt)[ \t]|^<!--\//;
+
+/**
+ * `pos`, or, where it is strictly inside a marker comment of a change, beside that comment outside
+ * the mark: before the opener of a mark that holds text (an insertion, a substitution, a highlight,
+ * a comment, a format change), so that the link isn't written into another person's text; after a
+ * closer, a deletion or a split. Inside a ledger, or past the last one, at the end of the body
+ * before it. A link written into either would leave the format unable to read the mark (#2431's
+ * review).
+ */
+function outsideMarkers(text: string, pos: number): number {
+  const parsed = parse(text);
+  for (const ledger of parsed.earlierLedgers) {
+    if (pos > ledger.from && pos < ledger.to) return ledger.from;
+  }
+  // The last ledger to the end of the file.
+  const ledger = parsed.ledgerRange;
+  if (ledger && pos > ledger.from && (pos < ledger.to || text.slice(ledger.to).trim() === '')) {
+    return ledger.from;
+  }
+  const start = text.lastIndexOf('<!--', pos - 1);
+  if (start < 0 || !MARKER_START.test(text.slice(start, start + 12))) return pos;
+  const end = text.indexOf('-->', start + 4);
+  if (end < 0) return pos;
+  if (!(pos > start && pos < end + 3)) return pos;
+  return /^<!--(?:ins|sub|hl|cmt|fmt)[ \t]/.test(text.slice(start, start + 12)) ? start : end + 3;
 }
 
 /** The spot of a picture in Plain (`plainRange`). */

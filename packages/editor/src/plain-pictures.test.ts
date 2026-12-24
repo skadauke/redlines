@@ -187,3 +187,77 @@ describe('a picture pasted or dropped in Plain, Track Changes on', () => {
     expect(editor.getDoc()).toBe(`> quoted ${LINK}text\n`);
   });
 });
+
+// A caret strictly inside a marker comment of Bo's: a link written there would leave the format
+// unable to read his mark (#2431's review). The link goes beside the comment, outside his mark:
+// before an opener of a mark that holds text, after a closer or a deletion, and before the ledger.
+describe('a picture pasted or dropped in Plain inside a marker comment', () => {
+  const LEDGER = (ids: string[]) =>
+    `\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n${ids
+      .map((id) => `  ${id}: {by: bo, at: 2026-12-22T09:00Z}`)
+      .join('\n')}\n-->\n`;
+  const ins = `A <!--ins k3x9-->hello<!--/k3x9--> z\n`;
+  const del = `A <!--del k3x8 gone--> z\n`;
+  const sub = `A <!--sub k3x7 old-->new<!--/k3x7--> z\n`;
+  // [name, document with the caret, the same document with the link where it goes]
+  const rows: [string, string, string][] = [
+    ['an opener', ins.replace('k3x9-->h', 'k3‸x9-->h'), ins.replace('<!--ins', `${LINK}<!--ins`)],
+    ['a closer', ins.replace('/k3x9', '/k3‸x9'), ins.replace('/k3x9-->', `/k3x9-->${LINK}`)],
+    [
+      'a deletion’s payload',
+      del.replace('gone', 'go‸ne'),
+      del.replace('gone-->', `gone-->${LINK}`),
+    ],
+    [
+      'a substitution’s payload',
+      sub.replace('old', 'o‸ld'),
+      sub.replace('<!--sub', `${LINK}<!--sub`),
+    ],
+  ];
+  const ids = ['k3x9', 'k3x8', 'k3x7'];
+  const bos = (editor: Editor) =>
+    editor
+      .getParsed()
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map((mark) => {
+        const file = editor.getDoc();
+        const text = mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|');
+        return `${mark.id} ${mark.kind} ${text} ${mark.segments[0]!.payload ?? ''}`;
+      });
+  const cases = [
+    ...rows,
+    [
+      'the ledger',
+      `${ins}${LEDGER(ids)}`.replace('version', 'ver‸sion'),
+      // The end of the body: the last line's end, before the ledger's blank line.
+      `${ins.trimEnd()}${LINK}\n${LEDGER(ids)}`,
+    ] as [string, string, string],
+  ];
+  for (const [name, marked, wanted] of cases) {
+    const ledgered = (s: string) => (s.includes('<!-- redlines') ? s : s + LEDGER(ids));
+    for (const how of ['pasted', 'dropped'] as const) {
+      for (const tracking of [false, true]) {
+        it(`${how}, ${name}, Track Changes ${tracking ? 'on' : 'off'}`, async () => {
+          const doc = ledgered(marked).replace('‸', '');
+          const caret = ledgered(marked).indexOf('‸');
+          const askUntracked = { ask: () => Promise.resolve('make' as const), skip: () => false };
+          const { editor, given } = load(doc, tracking ? { tracking: true, askUntracked } : {});
+          const before = bos(editor);
+          expect(before.length).toBeGreaterThan(0);
+          if (how === 'pasted') {
+            editor.view.dispatch({ selection: { anchor: caret } });
+            pasteFile(editor);
+          } else {
+            editor.view.dispatch({ selection: { anchor: 0 } });
+            dropFile(editor, caret);
+          }
+          await vi.waitFor(() => expect(given).toHaveLength(1));
+          given[0]!.spot.insert(['images/shot.png']);
+          expect(editor.getDoc()).toBe(ledgered(wanted));
+          // His marks read as they did: id, kind, text and payload, and his name.
+          expect(bos(editor)).toEqual(before);
+        });
+      }
+    }
+  }
+});
