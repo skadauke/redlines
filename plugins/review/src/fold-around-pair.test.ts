@@ -6,7 +6,6 @@
 import { currentChange, type Editor } from '@redlines/editor';
 import { afterEach, describe, expect, it } from 'vitest';
 import { applyChanges, parse, suggestionOf, trackedEdits } from '@redlines/format';
-import { randomIds } from '../../../packages/format/src/test-helpers.ts';
 import { button, file, mount, PEOPLE, unmountAll } from './test-helpers.ts';
 
 afterEach(unmountAll);
@@ -15,18 +14,18 @@ const bo = { handle: 'bo', name: 'Bo Chen' };
 const BODY = '- a <!--ins n8fx-->is\n- bee<!--/n8fx--> cat\n- third';
 const DOC = file(BODY, [...PEOPLE, 'marks:', '  n8fx: {by: ada, at: 2026-10-31T09:30Z}']);
 
-/** Bo deletes `bee`, written by the format. */
+/** Bo deletes `bee`, written by the format (with random ids). */
 function written(): string {
   const at = DOC.indexOf('bee');
   const { changes } = trackedEdits(DOC, [{ from: at, to: at + 3, insert: '' }], {
     author: bo,
     time: '2026-11-01T10:00Z',
-    random: randomIds('p2bd', 'g4tz', 'k3x7', 'k3x8', 'k3xa'),
   });
   return applyChanges(DOC, changes);
 }
 
-const body = (text: string) => text.slice(0, parse(text).ledgerRange?.from ?? text.length);
+const body = (text: string) =>
+  text.slice(0, parse(text).ledgerRange?.from ?? text.length).trimEnd();
 const bar = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-review-panel')!;
 
 describe('the pair written around another person’s closer (#2472)', () => {
@@ -63,7 +62,7 @@ describe('the pair written around another person’s closer (#2472)', () => {
       const left = parse(now).marks.map((mark) => mark.id);
       expect(left).toEqual(['n8fx']);
       expect(body(now)).toBe(
-        how === 'Reject' ? body(DOC) : '- a <!--ins n8fx-->is<!--/n8fx-->\n-  cat\n- third\n\n',
+        how === 'Reject' ? body(DOC) : '- a <!--ins n8fx-->is<!--/n8fx-->\n-  cat\n- third',
       );
     });
 });

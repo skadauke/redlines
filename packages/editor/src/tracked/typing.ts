@@ -2598,6 +2598,35 @@ function acceptLadder(
   return ladder;
 }
 
+/**
+ * `changes` with each change that takes only markers away, and text after what it keeps, split
+ * into those deletions, so that an edit maps onto the text between them. Accepting insertions
+ * nested with their closers side by side, at the body's end, is one change over all of them and
+ * the ledger (#2472: Dee's inside Cy's at a soft line's end), and an edit inside it would map to
+ * its two ends, the wrong way round.
+ */
+function markersOnly(text: string, changes: readonly TextChange[]): TextChange[] {
+  return changes.flatMap((change) => {
+    const old = text.slice(change.from, change.to);
+    if (!old.includes('<!--') || !old.replace(/<!--[^]*?-->/g, '').startsWith(change.insert)) {
+      return [change];
+    }
+    const parts: TextChange[] = [];
+    const cut = (from: number, to: number) => {
+      const last = parts.at(-1);
+      if (last && last.to === from) last.to = to;
+      else parts.push({ from, to, insert: '' });
+    };
+    let kept = 0;
+    for (const token of old.matchAll(/<!--[^]*?-->|[^]/g)) {
+      const from = change.from + token.index;
+      if (token[0].length > 1 || kept >= change.insert.length) cut(from, from + token[0].length);
+      else kept++;
+    }
+    return parts;
+  });
+}
+
 /** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when
  * they still can't be made, or are inside text that accepting takes away. */
 function acceptedThen(
@@ -2609,9 +2638,12 @@ function acceptedThen(
   tracking: boolean,
 ): Tracked | null {
   try {
-    const decided = acceptMarks(
+    const decided = markersOnly(
       text,
-      marks.map((mark) => mark.id),
+      acceptMarks(
+        text,
+        marks.map((mark) => mark.id),
+      ),
     );
     const accept = ChangeSet.of(decided, text.length);
     const accepted = applyChanges(text, decided);
