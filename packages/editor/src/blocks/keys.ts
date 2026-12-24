@@ -122,6 +122,11 @@ type KeyCaret =
 
 const caretAnnotation = Annotation.define<KeyCaret>();
 
+/** For an edit that is no key's: the caret goes after `text`, found from `from`, once the tracked
+ * layer has written the edit. */
+export const caretAfterText = (from: number, text: string) =>
+  caretAnnotation.of({ afterText: { from, text } });
+
 /** The empty paragraph's line breaks at the end of the body, after the tracked edit (`KeyEdit`). */
 const openPlainAnnotation = Annotation.define<{ insert: string; down: number; at?: number }>();
 
