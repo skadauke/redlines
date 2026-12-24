@@ -45,7 +45,17 @@ async function asWindow(
   return { x: 0, y: 0, width: 480, height };
 }
 
-test('the first run’s window: you, your agent, and the extras', async ({ page }) => {
+/** From the welcome to the first question, by the keyboard: the keys start on Get Started. */
+async function begin(page: Page): Promise<void> {
+  const start = page.locator('.rl-onb').getByRole('button', { name: 'Get Started' });
+  await expect(start).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.rl-onb-title')).toHaveText('Sign your changes');
+}
+
+test('the first run’s window: the welcome, the three questions and the offer, by the keyboard (#2351)', async ({
+  page,
+}) => {
   const look = test.info().project.name;
   // Each screen is reached with the keyboard: after a mouse click WebKit draws the focus ring of the
   // select (or leaves it out) as its timing falls, and the pointer is left over whichever button
@@ -60,8 +70,15 @@ test('the first run’s window: you, your agent, and the extras', async ({ page 
   const sheet = page.locator('.rl-onb');
   await expect(sheet).toBeVisible();
 
+  // The welcome, in the website's words.
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Welcome to Redlines');
+  await expect(sheet).toContainText('See every change.');
+  await expect(sheet.locator('.rl-onb-icon')).toBeVisible();
+  await shot('0-welcome');
+  await begin(page);
+
   // 1. You.
-  await expect(sheet).toContainText('Who are you?');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Sign your changes');
   await expect(sheet.getByLabel('Handle')).not.toHaveValue('');
   // Your color (#1316): the theme's eight, red chosen.
   await expect(sheet.getByRole('radio')).toHaveCount(8);
@@ -80,7 +97,7 @@ test('the first run’s window: you, your agent, and the extras', async ({ page 
   );
 
   // 2. Your agent.
-  await expect(sheet).toContainText('Your agent');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
   await expect(sheet.locator('select')).toBeVisible();
   // The card focuses the select itself, and WebKit draws its ring or not as its timing falls (the
   // runner's pictures differ): leave and enter it by key, which always draws the ring.
@@ -88,17 +105,25 @@ test('the first run’s window: you, your agent, and the extras', async ({ page 
   await page.keyboard.press('Tab');
   await expect(sheet.locator('select')).toBeFocused();
   expect(await sheet.locator('select').evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  await expect(sheet.getByRole('checkbox', { name: 'Teach them Redlines' })).toBeChecked();
   await shot('2-agent');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
 
-  // 3. The extras: the three rows, then what each install said.
-  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
-  await expect(sheet.locator('.rl-onb-install')).toHaveCount(3);
+  // 3. Finder and Terminal: the two rows, then what each install said.
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
+  await expect(sheet.locator('.rl-onb-install')).toHaveCount(2);
   await shot('3-setup');
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await expect(sheet.locator('.rl-onb-install-result').nth(1)).toContainText('Installed');
   await shot('3-setup-done');
-  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.getByRole('button', { name: 'Continue' })).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  // The offer: the document to try it in.
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Try it in a real document');
+  await expect(sheet.getByRole('button', { name: 'Try It' })).toBeFocused();
+  await shot('4-try');
+  await page.keyboard.press('Enter');
   await expect(page.locator('.rl-sheet-backdrop')).toHaveCount(0);
   // It tells the document window, which then runs the tour, and is done for good.
   expect(await page.evaluate(() => localStorage.getItem('redlines.onboarding'))).toBe('done');
@@ -114,10 +139,11 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
   // The dev page's `?quick-look=on` answers as a Mac where both extensions are on.
   await open(page, '/welcome.html?quick-look=on');
   const sheet = page.locator('.rl-onb');
+  await begin(page);
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet).toContainText('Your agent');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
   const box = sheet.getByRole('checkbox', { name: 'Quick Look preview' });
   await expect(box).toBeDisabled();
   await expect(box).toBeChecked();
@@ -133,7 +159,7 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
   });
   // Install leaves it as it was.
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await expect(sheet.locator('.rl-onb-install-result').nth(1)).toContainText('Installed');
   await expect(row).toContainText('Already on.');
 });
 
@@ -154,16 +180,17 @@ for (const [query, said] of [
     // `fails`: turning them on didn't take; `elsewhere`: a copy that isn't the installed one.
     await open(page, `/welcome.html?quick-look=${query}`);
     const sheet = page.locator('.rl-onb');
+    await begin(page);
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-    await expect(sheet).toContainText('Your agent');
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-    await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
     await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
     const row = sheet
       .locator('.rl-onb-install')
       .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
     await expect(row.locator('.rl-onb-install-result')).toHaveText(said);
-    await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+    await expect(sheet.locator('.rl-onb-install-result').nth(1)).toContainText('Installed');
     const clip = await asWindow(page);
     await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-${query}-${look}.png`, {
       clip,
@@ -186,7 +213,8 @@ for (const [source, said] of [
     // where they come from `source`.
     await open(page, `/welcome.html?identity-from=${source}`);
     const sheet = page.locator('.rl-onb');
-    await expect(sheet).toContainText('Who are you?');
+    await begin(page);
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Sign your changes');
     const from = sheet.locator('.rl-onb-from');
     if (said === null) {
       await expect(sheet.getByLabel('Name')).toHaveValue('Me');
@@ -215,7 +243,7 @@ for (const [source, said] of [
   });
 }
 
-test('Skip Setup ends the first run from the first screen, and says it was skipped', async ({
+test('Skip Setup ends the first run from the welcome, and says it was skipped', async ({
   page,
 }) => {
   await open(page, '/welcome.html');
@@ -226,7 +254,7 @@ test('Skip Setup ends the first run from the first screen, and says it was skipp
   );
 });
 
-test('every screen shows whole in the first run’s window, nothing scrolls, Skip Setup leads its buttons (#1323, #2350)', async ({
+test('every screen shows whole in the first run’s window, nothing scrolls, Skip Setup leads its buttons (#1323, #2350, #2351)', async ({
   page,
 }) => {
   const look = test.info().project.name;
@@ -253,30 +281,37 @@ test('every screen shows whole in the first run’s window, nothing scrolls, Ski
         return { name: b.textContent, top: r.top, right: r.right };
       }),
     );
-    expect(boxes.map((b) => b.name)[0], `${screen}: Skip Setup leads the row`).toBe('Skip Setup');
+    // The offer leads with the empty document in its place.
+    const lead = screen === '4-try' ? 'New Empty Document' : 'Skip Setup';
+    expect(boxes.map((b) => b.name)[0], `${screen}: ${lead} leads the row`).toBe(lead);
     for (const box of boxes) {
       expect(box.right, `${screen}: ${box.name} is inside the window`).toBeLessThanOrEqual(480);
       expect(box.top, `${screen}: ${box.name} is on the row`).toBe(boxes[0]!.top);
     }
     // Skip Setup is a button like the others, not link text.
-    const skip = sheet.getByRole('button', { name: 'Skip Setup' });
+    const skip = sheet.locator('.rl-onb-skip-all');
     expect(await skip.evaluate((b) => getComputedStyle(b).textDecorationLine)).toBe('none');
     await page.screenshot({
       clip,
       path: test.info().outputPath(`shots/onboarding-fit-${screen}-${look}.png`),
     });
   };
-  await expect(sheet).toContainText('Who are you?');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Welcome to Redlines');
+  await fits('0-welcome');
+  await begin(page);
   await fits('1-you');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet.locator('select')).toBeVisible();
   await fits('2-agent');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
   await fits('3-setup');
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await expect(sheet.locator('.rl-onb-install-result').nth(1)).toContainText('Installed');
   await fits('3-setup-done');
+  await page.keyboard.press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Try it in a real document');
+  await fits('4-try');
 });
 
 test('at a window zoom of 200% on a small screen, every screen’s buttons stay in view and its words scroll (#2350)', async ({
@@ -315,14 +350,23 @@ test('at a window zoom of 200% on a small screen, every screen’s buttons stay 
         expect(seen.wordsScroll, `${at}: the words scroll`).toBe('auto');
       }
     };
-    await expect(sheet).toContainText('Who are you?');
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Welcome to Redlines');
+    await inView('0-welcome');
+    await sheet.getByRole('button', { name: 'Get Started' }).click();
     await inView('1-you');
     await sheet.getByRole('button', { name: 'Continue' }).click();
     await expect(sheet.locator('select')).toBeVisible();
     await inView('2-agent');
     await sheet.getByRole('button', { name: 'Continue' }).click();
-    await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
     await inView('3-setup');
+    await sheet.getByRole('button', { name: 'Back' }).click();
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Your agents');
+    await sheet.getByRole('button', { name: 'Continue' }).click();
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
+    await page.keyboard.press('Escape');
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Try it in a real document');
+    await inView('4-try');
     if (width === 240) {
       await page.screenshot({
         path: test
