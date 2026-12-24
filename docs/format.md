@@ -4544,7 +4544,19 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   `|é<!--cmt k3x9-->**b**<!--/k3x9-->|`, #1757). A delimiter typed in the next list item, or in a
   table's separator row, leaves the marker as it was.
 - Text typed next to a pending deletion goes where it is typed, before or after the deleted text,
-  which the editor shows. Text is never typed between a split and its break: it goes in front of
+  which the editor shows. A deletion that is all of a block (a paragraph, a heading, a list of one
+  item, a quote) is an opener alone on its line, whose carrier takes the blank line after it
+  (§3.3), and the newest view has no block there: text typed at its opener, on either side of the
+  deleted text and with no line break in it, goes behind the opener and its carrier, at the start
+  of the next block's text (`Before.⏎⏎<!--del k3x9 pw-->⏎⏎After.`, `x` typed after `pw`, gives
+  `Before.⏎⏎<!--del k3x9 pw-->⏎⏎xAfter.`): past an item's marker and a task's box, a heading's
+  `#`s and a quote's `>`s, where the block's text starts with a letter or a digit. White space typed there
+  is left out, as at an item's text (§3.2): no view shows it. In front of the opener the text would
+  end the carrier's reach and join the blocks, and rejecting the deletion would bring its text back
+  in the block after (#2547). Text with a line break in it, and text before anything else (a fence,
+  a table, a rule, HTML, indented code, a callout's `[!NOTE]`, a footnote or a link definition,
+  `$$`, a div's `:::`, or text that starts with other syntax), is still written in front of the
+  opener, which joins them (#2565). Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part
   the break, which rejecting the split could then read otherwise: the edit is refused until the
   split is decided, or made with Track Changes on (§3.4), where your own split is typed again with
