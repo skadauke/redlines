@@ -8254,9 +8254,6 @@ function keyAsksForTheirs(
   if (edits.length !== 1) return undefined;
   const [edit] = edits;
   if (!edit || edit.from !== edit.to || edit.insert === '') return undefined;
-  // (a table's cells keep their own rule: the table's replacement holds marks in its cells, and
-  // every order of deciding them reads alike, format §3.12)
-  if (scopeOf(text, edit.from, edit.to) === 'cell') return undefined;
   // Only where the key leaves an item that holds an item (`- *`, #2462). Elsewhere a
   // replacement that holds their marks, every order of deciding them reading alike, is the form
   // format §3.12 gives a key beside them (#265, #2311), and stays.
@@ -8265,6 +8262,9 @@ function keyAsksForTheirs(
   const end = edit.from + edit.insert.length;
   const keyed = typed.slice(lineStart(typed, end), lineEnd(typed, end)).replace(MARKERS, '');
   if (!ITEM_IN_ITEM.test(keyed)) return undefined;
+  // (a table's cells keep their own rule: the table's replacement holds marks in its cells, and
+  // every order of deciding them reads alike, format §3.12)
+  if (scopeOf(text, edit.from, edit.to) === 'cell') return undefined;
   const { author } = again();
   // (their comments and highlights in the replacement's old text, read there and not in the whole
   // file: a replacement holds their tracked changes, which accepting it settles, every order
@@ -8294,10 +8294,13 @@ function keyAsksForTheirs(
   if (named.length === 0) return undefined;
   const list =
     named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : (named[0] ?? '');
-  throw new EditError(
+  const question = new EditError(
     `This change can't be tracked without taking in ${list} next to it.`,
     'no-legal-placement',
   );
+  // (asked once: the unit's replacement isn't looked for again where it is caught)
+  takesInAsked.add(question);
+  throw question;
 }
 
 /** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
