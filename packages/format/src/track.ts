@@ -1759,14 +1759,16 @@ function coverBreaks(
       // a heading does, is written as before), and what is above is words, not another block's
       // line (a comment, a fence, a definition, a rule, front matter).
       const underEnd = from <= found.start ? underlineOfBreak(plan.text, found.start) : undefined;
-      // (A replacement clamped at the end of the body, in front of the spaces that end the
-      // underline, is the same range: the spaces are the text's end, #2427.)
+      // (A replacement from the line above, clamped at the end of the body in front of the spaces
+      // that end the underline, is the same range: the spaces are the text's end, #2427.)
       if (
         typed !== '' &&
         underEnd !== undefined &&
         to < underEnd &&
         to === bodyEnd(plan) &&
-        /^[ \t]*$/.test(plan.text.slice(to, underEnd))
+        /^[ \t]*$/.test(plan.text.slice(to, underEnd)) &&
+        from > lineStart(plan.text, from) &&
+        textLike(plan.text.slice(lineStart(plan.text, found.start), found.start))
       ) {
         to = underEnd;
       }
