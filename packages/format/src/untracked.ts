@@ -900,8 +900,10 @@ function wholeBlockDeletion(text: string, marker: MarkerRange): number | undefin
   if (!/\n[ \t>]*\r?\n/.test(text.slice(segment.carrier.from, segment.carrier.to)))
     return undefined;
   // The next block's text: a paragraph's, an item's after its marker (and a task's box), a heading's
-  // after its `#`s, a quote's after its `>`s. In front of any other block's syntax (a fence, a table, a rule, HTML, indented
-  // code) the text typed would change that block, and the old write stands.
+  // after its `#`s, a quote's after its `>`s, where it starts with a letter or a digit. In front of
+  // anything else (a fence, a table, a rule, HTML, indented code, a callout's `[!NOTE]`, a footnote
+  // or a link definition, `$$`, a div's `:::`, or text that starts with other syntax) the text
+  // typed could change that block, and the old write stands (#2565).
   const at = segment.carrier.to;
   const next = text.slice(at, text.indexOf('\n', at) >>> 0);
   const prefix =
@@ -909,7 +911,8 @@ function wholeBlockDeletion(text: string, marker: MarkerRange): number | undefin
       next,
     );
   const rest = next.slice(prefix?.[0].length ?? 0);
-  if (BLOCK_SYNTAX.test(rest)) return undefined;
+  if (BLOCK_SYNTAX.test(rest) || !/^[\p{L}\p{N}]/u.test(rest) || next.includes('|'))
+    return undefined;
   return at + (prefix?.[0].length ?? 0);
 }
 
@@ -934,7 +937,7 @@ function editedIn(
   edit = itemStartSpaces(text, edit);
   const parsed = parse(text);
   // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
-  const typed =
+  let typed =
     cellEdits(text, [{ ...edit, insert: inEol(edit.insert, eolOf(text)) }], parsed)[0]?.insert ??
     '';
   if (typed !== '') assertNoMarkup(typed);
@@ -972,7 +975,13 @@ function editedIn(
     // its text back in that block (#2547).
     const opener = markers.find((m) => m.role === 'open' && m.from === from);
     const next = opener && !/[\r\n]/.test(typed) ? wholeBlockDeletion(text, opener) : undefined;
-    if (next !== undefined) from = to = next;
+    if (next !== undefined) {
+      from = to = next;
+      // White space typed there is at the start of a block's text, where no view shows it: left
+      // out, as §3.2 leaves it out at an item's text, whose column it would move (#2547).
+      typed = typed.replace(/^[ \t]+/, '');
+      if (typed === '') return [];
+    }
   } else {
     from = snapOut(markers, edit.from, true);
     to = Math.max(from, snapOut(markers, edit.to, false));
