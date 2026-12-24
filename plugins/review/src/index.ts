@@ -196,12 +196,9 @@ export interface ReviewOptions extends RailOptions {
 const NO_CHANGE = 'Put the caret in a change first.';
 const NO_CHANGES = 'There are no changes to review.';
 
-/** Why Add Comment can't run where the selection is, or undefined: Plain shows markers as text, and
- * front matter has no text to anchor in (format §3.8). */
+/** Why Add Comment can't run where the selection is, or undefined: front matter has no text to
+ * anchor in (format §3.8). (In Plain no such command runs: the registry says so, #2356.) */
 function commentDisabledReason(state: EditorState): string | undefined {
-  if (state.field(viewModeField, false) === 'raw') {
-    return "A comment can't be made in Plain. Switch to Clean or Redlines.";
-  }
   if (inFrontMatter(state))
     return "A comment can't be anchored in front matter. Select text in the body.";
   return undefined;
