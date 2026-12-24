@@ -2408,7 +2408,10 @@ function breakAgainNarrow(
   if (othersIn(state, at, at + 1)) return null;
   const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
   const end = at + (code > 0xffff ? 2 : 1);
-  const old = state.sliceDoc(there.from, at);
+  // A break of two spaces is written again as a backslash: the text the replacement shares with
+  // the file would be its start, and the tracked layer would place the new break at the start of
+  // the line alone, which it can't.
+  const old = state.sliceDoc(there.from, at).replace(/^ {2,}/, '\\');
   const insert = `${old}\\\n${lead}`;
   const edit: KeyEdit = {
     changes: [{ from: there.from, to: end, insert: insert + state.sliceDoc(at, end) }],
