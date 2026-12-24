@@ -1956,6 +1956,10 @@ let ownNextForm = { allowed: true, used: false };
  * a break that reads otherwise in some order of decisions (#1964, format §3.4).
  */
 let breaksAsText = false;
+/** Whether a write with `breaksAsText` made the breaks between typed lines text (`innerBreaks`),
+ * which the whole file is read again for; hard breaks alone in one paragraph (`hardBreaksAsText`)
+ * are read in their paragraph. */
+let breaksAsTextLines = false;
 
 /** The refusals of `checkBreaks` where both splits of the pair are new, made by the edit itself. */
 const ownBreaksDepend = new WeakSet<EditError>();
@@ -5278,7 +5282,10 @@ function planEdit(plan: Plan, edit: TextChange): void {
     if (tableRowBreaks(tokens)) plain = true;
     // Where the splits of the breaks would read otherwise in some order, each depending on the
     // other's decision, the breaks between the typed lines are text of the change (#1964).
-    if (breaksAsText && innerBreaks(tokens)) plain = true;
+    if (breaksAsText && innerBreaks(tokens)) {
+      plain = true;
+      breaksAsTextLines = true;
+    }
     // Hard breaks typed next to a hard break, with text after them in the same paragraph: the
     // breaks are text of the change, so that no split's marker starts the line of only a backslash
     // (format §3.12, #2478).
@@ -6461,7 +6468,9 @@ function asTextWhereBreaksDepend(
   } catch (error) {
     if (!(error instanceof EditError) || !ownBreaksDepend.has(error) || breaksAsText) throw error;
     breaksAsText = true;
+    breaksAsTextLines = false;
     let again: TrackedEdits;
+    let lines: boolean;
     try {
       again = write(true);
     } catch (thrown) {
@@ -6469,8 +6478,12 @@ function asTextWhereBreaksDepend(
       throw error;
     } finally {
       breaksAsText = false;
+      lines = breaksAsTextLines;
+      breaksAsTextLines = false;
     }
-    if (readsOtherMicromark(text, again.changes, true)) throw error;
+    // (The whole file where typed lines became text, which a setext underline or a rule after them
+    // reads otherwise; the paragraph alone where only hard breaks in it did, #2478.)
+    if (readsOtherMicromark(text, again.changes, lines)) throw error;
     return again;
   }
 }

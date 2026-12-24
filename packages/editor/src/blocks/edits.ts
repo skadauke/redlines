@@ -2430,8 +2430,7 @@ function breakAgainNarrow(
     userEvent: 'input.break.line',
     caretAfterText: { from: there.from, text: insert },
   };
-  if (foldsTheirs(state, edit) || !madeAsIs(state, edit)) return null;
-  return edit;
+  return madeAsIs(state, edit) ? edit : null;
 }
 
 /** Whether `[from, to)` is in the new text of a replacement of the author's own. */
@@ -2446,16 +2445,26 @@ function inOwnSub(state: EditorState, from: number, to: number): boolean {
   );
 }
 
-/** Whether the tracked layer writes `edit` as it is: no refusal, no question. */
+/** Whether the tracked layer writes `edit` as it is, no refusal, no question, and every pending
+ * mark of another person's is still in the file: one probe, not dispatched. */
 function madeAsIs(state: EditorState, edit: KeyEdit): boolean {
-  return !state
-    .update({
-      changes: edit.changes,
-      selection: edit.selection,
-      userEvent: edit.userEvent,
-      annotations: probeAnnotation.of(true),
-    })
-    .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+  const tr = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+    annotations: probeAnnotation.of(true),
+  });
+  if (tr.effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect))) {
+    return false;
+  }
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = (
+    parsed: { marks: readonly { id: string; entry: { by: string } }[] } | undefined,
+  ) => parsed?.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id) ?? [];
+  const before = theirs(state.field(parsedField, false));
+  if (before.length === 0) return true;
+  const after = new Set(theirs(tr.state.field(parsedField, false)));
+  return before.every((id) => after.has(id));
 }
 
 /**
