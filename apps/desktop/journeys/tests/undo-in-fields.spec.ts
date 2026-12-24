@@ -139,3 +139,40 @@ test.describe('Undo and Redo in a text field @review', () => {
     });
   }
 });
+
+// The window narrow (#2346): the card squeezed into the narrow rail, and at the narrowest the rail as
+// dots with the card opened over the text. ⌘Z in a reply's box is the box's at every width.
+const WIDTHS = [940, 820, 760];
+
+test.describe('Undo in a reply’s box when the window is narrow @review', () => {
+  for (const width of WIDTHS) {
+    test(`at ${width} px, ⌘Z takes back the reply’s typing and leaves the document (#2346)`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+      await j.page.setViewportSize({ width, height: 800 });
+      await j.settle();
+      await j.caretAfter('ships');
+      await j.paste(' out');
+      const doc = await j.text();
+      expect(doc).toContain('ships out on');
+      await showCard(j);
+      await note(j).getByRole('button', { name: 'Reply' }).click();
+      const box = note(j).locator('textarea');
+      await expect(box).toBeVisible();
+      await box.focus();
+      await j.type('Ready soon', 'burst');
+      await expect(box).toHaveValue('Ready soon');
+      await j.press('Meta+z');
+      await expect(box).not.toHaveValue('Ready soon');
+      await expect(box).toBeFocused();
+      expect(await j.text()).toBe(doc);
+      // The menu bar's Undo, as ⌘Z reaches it in the app, after the typing is back.
+      await j.press('Meta+Shift+z');
+      await expect(box).toHaveValue('Ready soon');
+      expect(await j.menu('Undo')).toBe(true);
+      await expect(box).not.toHaveValue('Ready soon');
+      expect(await j.text()).toBe(doc);
+    });
+  }
+});

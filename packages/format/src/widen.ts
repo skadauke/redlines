@@ -308,6 +308,12 @@ export function forgetWidenings(count: number): void {
   heard.splice(count);
 }
 
+/** Forgets the units heard from `from` up to `to` (`widenedSoFar` counts): a write tried and
+ * written, then given up for one tried after it. */
+export function forgetWideningsBetween(from: number, to: number): void {
+  heard.splice(from, Math.max(0, to - from));
+}
+
 /**
  * Names the units heard while `write` ran as tables: a grid table of pandoc is a paragraph to the
  * parser, and a table to the person who is told what was replaced (format §9.7).
@@ -2375,14 +2381,23 @@ function changedStretch(
   let from = Infinity;
   let to = -Infinity;
   for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
-    // (the ledger is no text of the file's body)
-    if (change.from + delta < limit) {
+    // (the ledger is no text of the file's body, nor is a ledger written after the body's last
+    // text with the blank line before it)
+    const lead = ledgerLead(change);
+    if (change.from + delta < limit && !(lead >= 0 && change.from + delta + lead >= limit)) {
       from = Math.min(from, change.from + delta);
       to = Math.max(to, change.from + delta + change.insert.length);
     }
     delta += change.insert.length - (change.to - change.from);
   }
   return from === Infinity ? undefined : { from, to };
+}
+
+/** Where a change writes a ledger with nothing but white space before it: the length of that
+ * white space, or -1 where it writes text of the body. */
+function ledgerLead(change: TextChange): number {
+  const at = change.insert.indexOf('<!-- redlines');
+  return at >= 0 && /^\s*$/.test(change.insert.slice(0, at)) ? at : -1;
 }
 
 /** Raw HTML that goes on past a blank line: a tag of raw text, a processing instruction, a declaration. */
@@ -2411,6 +2426,65 @@ function opensBlock(above: string): boolean {
  * where reading them alone reads them as the file does: no fence or raw HTML open above or in them,
  * no mark across their edges, no CRLF; undefined where it is not so.
  */
+/** A list item's first line: a bullet or a number, then a space, a tab or the line's end. */
+const ITEM_START = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;
+
+/** Whether the paragraph at `at` is part of a list or a container: indented, or an item's line. */
+function listy(text: string, at: number): boolean {
+  return text[at] === ' ' || text[at] === '\t' || ITEM_START.test(text.slice(at, at + 12));
+}
+
+/**
+ * Where the stretch that starts at `from` is read from, so that it reads alone as it does in the
+ * file. A stretch that starts indented is the rest of a container past a blank line in it (an
+ * item's text, a nested list, the lines under a footnote): read alone, four spaces or a tab make it
+ * indented code, where the markers are text, and even two can end a list a Return began (#2182).
+ * Its container's own line is the first line above it that is not indented after a blank line,
+ * however far up that is (#2204: three blank lines up at most gave the fifth paragraph of an item
+ * no reading, and a write that needed none was widened). Inside a loose list that is the list's
+ * first item: a write in one item can end the list, or join it to another, and change how its
+ * other items read. The cost is the list's length, not the file's.
+ */
+function containerStart(text: string, from: number): number {
+  for (;;) {
+    if (from <= 0) return 0;
+    const indented = text[from] === ' ' || text[from] === '\t';
+    if (!indented && !ITEM_START.test(text.slice(from, from + 12))) return from;
+    // Back over the blank lines above to the end of the paragraph before them, then to its start:
+    // each pass moves up, past at least one line that is not blank.
+    let end = from;
+    while (end > 0 && text[end - 1] === '\n') end--;
+    if (end === from) return from;
+    const before = end > 0 ? text.lastIndexOf('\n\n', end - 1) : -1;
+    let above = before < 0 ? 0 : before + 2;
+    while (text[above] === '\n') above++;
+    // An item's line goes on up only while the paragraph above is of its list.
+    if (!indented && !listy(text, above)) return from;
+    from = above;
+  }
+}
+
+/**
+ * Where the stretch that ends at `to` (a blank line, or `limit`) is read to: past the paragraphs
+ * under it that are the rest of its container or its list (indented, or an item's line), when the
+ * stretch is in one. A write in the stretch can end the container or the list, and those lines then
+ * read otherwise than they did, which the stretch alone can't see (#2204: a Return in an item's
+ * paragraph wrote a paragraph at the first column, which ended the list, and the next item's
+ * paragraphs read as code). The cost is the list's length.
+ */
+function containerEnd(text: string, from: number, to: number, limit = text.length): number {
+  const inList = listy(text, from);
+  for (;;) {
+    let next = to;
+    while (next < limit && text[next] === '\n') next++;
+    if (next === to || next >= limit) return to;
+    const indented = text[next] === ' ' || text[next] === '\t';
+    if (!indented && !(inList && ITEM_START.test(text.slice(next, next + 12)))) return to;
+    const after = text.indexOf('\n\n', next);
+    to = after < 0 || after > limit ? limit : after;
+  }
+}
+
 function stretchOf(
   body: string,
   parsed: Parsed,
@@ -2424,15 +2498,20 @@ function stretchOf(
   }
   const lastBreak = body.lastIndexOf('\n\n', Math.max(0, stretch.from - 1));
   const nextBreak = body.indexOf('\n\n', stretch.to);
-  const from = lastBreak < 0 ? 0 : lastBreak + 2;
-  const to = nextBreak < 0 ? body.length : nextBreak;
+  // (an indented stretch is read from its container's own line)
+  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2);
+  // (and to the end of its container, past the indented paragraphs under it)
+  const to = containerEnd(body, from, nextBreak < 0 ? body.length : nextBreak);
   const here = body.slice(from, to);
   if (opensBlock(body.slice(0, from)) || opensBlock(here)) return undefined;
   // A mark that runs across a blank line is cut in two by the stretch.
   const across = (at: number) =>
     parsed.marks.some((mark) =>
       mark.segments.some(
-        (segment) => segment.open.from < at && (segment.close?.to ?? Infinity) > at,
+        (segment) =>
+          segment.open.from < at &&
+          // (a split is a point, which runs across nothing)
+          (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
       ),
     );
   if (across(from) || across(to)) return undefined;
@@ -2565,12 +2644,20 @@ export function ordersReadNear(
     const after = file.indexOf('\n\n', Math.min(at, end));
     return after < 0 || after > end ? end : after;
   };
-  let from = startOf(first);
-  let to = endOf(last);
+  let near = startOf(first);
+  let from: number;
+  let nearEnd = endOf(last);
+  let to: number;
   // A mark that runs out of the paragraphs takes the paragraphs it spans in, a few times over; past
   // that the unit is replaced.
   let ids = new Set<string>();
   for (let round = 0; ; round++) {
+    // The stretch is read from its container's own line (`containerStart`) to the end of the
+    // container's paragraphs under it (`containerEnd`), and only the marks of the paragraphs it
+    // started with are decided: the container's other lines are read as they stand, so that a long
+    // item adds no marks to decide.
+    from = containerStart(file, near);
+    to = containerEnd(file, from, nearEnd, end);
     ids = new Set<string>();
     let grown = false;
     for (const mark of parsed.marks) {
@@ -2580,10 +2667,10 @@ export function ordersReadNear(
         const inside = segment.open.from >= from && stop <= to;
         const touches = segment.open.to > from && segment.open.from < to;
         if (touches && !inside) {
-          from = Math.min(from, startOf(segment.open.from));
-          to = Math.max(to, endOf(stop));
+          near = Math.min(near, startOf(segment.open.from));
+          nearEnd = Math.max(nearEnd, endOf(stop));
           grown = true;
-        } else if (inside) ids.add(mark.id);
+        } else if (inside && stop > near && segment.open.from < nearEnd) ids.add(mark.id);
       }
     }
     if (!grown) break;
@@ -2658,7 +2745,12 @@ export function readsOtherMicromark(
     delta += c.insert.length - (c.to - c.from);
   }
   const same = changes
-    .filter((c) => c.from < oldBody.length || written.has(c))
+    .filter(
+      (c) =>
+        (c.from < oldBody.length || written.has(c)) &&
+        // (a ledger written after the body's last text is no change of its paragraphs)
+        !(ledgerLead(c) >= 0 && /^\s*$/.test(text.slice(c.from, oldBody.length))),
+    )
     .map((c) => ({ from: c.from, to: c.to, insert: ' '.repeat(c.to - c.from) }));
   const oldHere = here !== undefined ? stretchOf(oldBody, old, same, true) : undefined;
   if (here !== undefined && oldHere === undefined) return true;
