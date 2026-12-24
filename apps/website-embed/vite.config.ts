@@ -37,6 +37,57 @@ const standIns: Plugin = {
   },
 };
 
+/**
+ * Calls that make a value and do nothing else, so that a module's own `StateField.define(...)`,
+ * `EditorView.baseTheme(...)` or `ViewPlugin.fromClass(...)` at its top level goes when nothing the
+ * demos run reads it. The bundler can't tell that a call has no side effects, so without this list
+ * it keeps every such value, and all the code it names: about 13 KB gzipped, most of it what draws
+ * Quarto's syntax (the citations, references, columns and includes, which their facets and readers
+ * import) and which draws nothing in a `.md` file. A name stands for its member calls as well
+ * (`StateField` for `StateField.define`). `EditorView` is listed member by member, since
+ * `EditorView.findFromDOM(dom)?.dispatch(...)` is a call whose effect counts; the calls of it a
+ * module of ours or CodeMirror makes are these. Leaving one out costs bytes, never behavior.
+ */
+export const PURE = [
+  'Annotation',
+  'Compartment',
+  'Decoration',
+  'Facet',
+  'Prec',
+  'StateEffect',
+  'StateField',
+  'ViewPlugin',
+  'keymap',
+  'EditorView.announce.of',
+  'EditorView.atomicRanges.of',
+  'EditorView.baseTheme',
+  'EditorView.bidiIsolatedRanges.of',
+  'EditorView.blockWrappers.from',
+  'EditorView.clipboardInputFilter.of',
+  'EditorView.clipboardOutputFilter.of',
+  'EditorView.contentAttributes.compute',
+  'EditorView.contentAttributes.from',
+  'EditorView.contentAttributes.of',
+  'EditorView.decorations.compute',
+  'EditorView.decorations.from',
+  'EditorView.decorations.of',
+  'EditorView.domEventHandlers',
+  'EditorView.domEventObservers',
+  'EditorView.editable.of',
+  'EditorView.editorAttributes.compute',
+  'EditorView.editorAttributes.from',
+  'EditorView.editorAttributes.of',
+  'EditorView.exceptionSink.of',
+  'EditorView.inputHandler.of',
+  'EditorView.mouseSelectionStyle.of',
+  'EditorView.outerDecorations.from',
+  'EditorView.outerDecorations.of',
+  'EditorView.scrollMargins.of',
+  'EditorView.styleModule.of',
+  'EditorView.theme',
+  'EditorView.updateListener.of',
+];
+
 export default defineConfig({
   plugins: [standIns],
   // Every URL the bundle and its stylesheet hold (the fonts) is relative to the file, so one build
@@ -65,6 +116,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
       input: resolve(here, 'src/index.ts'),
+      treeshake: { manualPureFunctions: PURE },
       // The entry may hold what the agent panel's file shares with it, and that file imports it from
       // there: with 'strict' the shared code goes to a third file that the first load fetches after the
       // entry, a round trip later.
