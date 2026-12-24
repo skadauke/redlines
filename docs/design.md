@@ -645,8 +645,11 @@ The window, on the desktop:
   comment in the old text of the replacement it writes, wherever in the file that write reaches (the
   next item, the paragraph after the quote, #2451), it writes the replacement so that it ends before
   their mark, at the end of the block's line where their mark is further on, or starts after it,
-  which keeps it live and theirs (#2413); where no such write reads alike (on the file's first
-  line), it asks to make the edit without tracking (#2405).
+  which keeps it live and theirs (#2413); where no such write reads alike, it asks to make the
+  edit without tracking (#2405), and Make Edit makes the key's edit as Track Changes off would. In
+  front of a heading's `#` on the file's first line no such write reads alike (the format replaces
+  the heading's text alone, which leaves the quote mark, or the whole quote or list), so the key
+  asks there.
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host

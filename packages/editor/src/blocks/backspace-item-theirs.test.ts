@@ -5,7 +5,10 @@
 // replacement so that it ends before their mark (or starts after it), which stays live and theirs
 // (#2413); where the format can't write that, it asks to make the edit without tracking instead,
 // which keeps their mark as it is (#2405). Without their mark, the key writes as it did.
+import { forceParsing } from '@codemirror/language';
+import { runScopeHandlers } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
+import { createEditor, type UntrackedAnswer } from '../index.ts';
 import { checkInvariants, runScript, type Script } from './script.ts';
 
 const FIRST_LINE =
@@ -158,6 +161,66 @@ describe('#2451: Bo’s change past the outermost container, where the write rea
           );
           expect(result.file, doc).toBe(result.start);
         }
+      });
+    }
+  }
+});
+
+/** The file after Backspace at `‸` in an editor whose host answers the question with `answer`, the
+ * questions it asked, and its notices. */
+async function pressAsked(doc: string, answer: UntrackedAnswer, tracking = true) {
+  const asked: string[] = [];
+  const notices: string[] = [];
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const editor = createEditor(parent, {
+    doc: doc.replace('‸', ''),
+    author: { handle: 'ada', name: 'Ada' },
+    tracking,
+    view: 'redlines',
+    onNotice: (message) => notices.push(message),
+    askUntracked: {
+      ask: (_reason, words) => {
+        asked.push(words.title);
+        return Promise.resolve(answer);
+      },
+      skip: () => false,
+    },
+  });
+  editor.view.dispatch({ selection: { anchor: doc.indexOf('‸') } });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  runScopeHandlers(
+    editor.view,
+    new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }),
+    'editor',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const file = editor.getDoc();
+  editor.destroy();
+  parent.remove();
+  return { file, asked, notices };
+}
+
+describe('#2451: in front of a heading’s # on the file’s first line, Bo’s mark below: asked', () => {
+  const LEDGER =
+    '\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  q7tz: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
+  for (const doc of [
+    '> ‸# Harbor lamp fog\n>\n> Ledger <!--ins q7tz-->two<!--/q7tz-->.',
+    '> > ‸# Harbor lamp fog\n> >\n> > Ledger <!--ins q7tz-->two<!--/q7tz-->.',
+    '> ‸# Harbor lamp fog\n>\n> Ledger <!--del q7tz old -->.',
+  ]) {
+    for (const eol of ['\n', '\r\n']) {
+      it(`${JSON.stringify(doc)}, ${JSON.stringify(eol)}: asked; Make Edit is the key without tracking`, async () => {
+        const at = (doc + LEDGER).replace(/\n/g, eol);
+        const made = await pressAsked(at, 'make');
+        expect(made.asked).toEqual([`${ASKED} Make the edit without tracking?`]);
+        expect(made.notices).toEqual([]);
+        const off = await pressAsked(at, 'cancel', false);
+        expect(made.file).toBe(off.file);
+        expect(made.file).toMatch(/<!--(?:ins|del) q7tz/);
+        const cancelled = await pressAsked(at, 'cancel');
+        expect(cancelled.file).toBe(at.replace('‸', ''));
       });
     }
   }
