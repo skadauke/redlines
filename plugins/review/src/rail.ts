@@ -67,6 +67,7 @@ import {
   changeTexts,
   decideSuggestion,
   describeChanges,
+  heldLineOf,
   element,
   errorLine,
   blockMoved,
@@ -1406,7 +1407,7 @@ class Rail {
       this.view.scrollDOM.style.minHeight = '';
       // No notes to lay out (Plain and Clean show none): what the last layout drew goes with them,
       // the badges, the lines to the text and an open badge's panel (#2336).
-      if (!this.notes.length) this.clearDrawn();
+      if (!this.notes.length && this.drawnAny()) this.clearDrawn();
     }
     // The notes changed since the read: another measure is coming.
     if (!layout || layout.notes !== this.notes) return;
@@ -1582,6 +1583,13 @@ class Rail {
     });
     this.drawPanel(layout);
     this.drawLinks(layout, near);
+  }
+
+  /** Whether the last layout left a badge, a line, the panel or the layout itself to take away. */
+  private drawnAny(): boolean {
+    return (
+      this.layout !== null || this.badges.size > 0 || this.links.size > 0 || !this.panel.hidden
+    );
   }
 
   /** Takes away the badges, the lines and the panel that the last layout drew. */
@@ -2583,6 +2591,7 @@ class NoteView {
     const simple = this.rail.view.state.field(viewModeField) === 'simple';
     const sentence = marks && simple ? describeChanges(parsed, marks) : null;
     const change = marks && !simple ? changesShown(parsed, marks) : null;
+    const held = marks ? heldLineOf(this.rail.ctx, parsed, marks) : '';
     const first = items[0];
     const label = settled ? 'Resolved note' : 'Note';
     this.dot.setAttribute('aria-label', first ? `${label} by ${first.who.name}` : label);
@@ -2592,7 +2601,16 @@ class NoteView {
     }
     const place = note.place ?? null;
     const quote = note.thread?.quote ?? '';
-    const drawn = JSON.stringify([items, change, sentence, resolver, resolvedBy, place, quote]);
+    const drawn = JSON.stringify([
+      items,
+      change,
+      sentence,
+      held,
+      resolver,
+      resolvedBy,
+      place,
+      quote,
+    ]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;
     for (const menu of this.menus.values()) menu.close(false);
@@ -2601,7 +2619,7 @@ class NoteView {
     // its caret if it had them, so that typing goes on (#1375).
     const kept = this.editing?.box.keyboard() ?? null;
     this.items.replaceChildren(
-      ...items.map(({ id, by, who, color, at, edited, text, yours }) => {
+      ...items.map(({ id, by, who, color, at, edited, text, yours }, index) => {
         const item = element('div', `rl-note-item ${color}`);
         if (id !== undefined) item.dataset['entry'] = id;
         const head = authorLine('rl-note', who, at, true);
@@ -2627,6 +2645,8 @@ class NoteView {
           if (edited !== undefined) body.append(editedMark(edited));
           item.append(body);
         }
+        // Under the change's own entry, the first: a change's note has no replies.
+        if (held && index === 0) item.append(element('div', 'rl-note-held', held));
         return item;
       }),
     );

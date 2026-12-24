@@ -19,7 +19,8 @@ it('puts find in the Edit menu, and Find Next works with focus in the find bar',
   const model = appMenuModel({} as MenuCommands, editor.commands);
   const edit = model.menus.find((menu) => menu.title === 'Edit');
   const all = edit?.rows ?? [];
-  // The Edit menu reads: the Mac's items, Paste as Plain Text, then the find items, set apart.
+  // The Edit menu reads: the Mac's items, Paste as Plain Text, Select More and Select All (#2354),
+  // then the find items, set apart.
   expect(all.map((row) => ('item' in row ? row.item : 'text' in row ? row.text : ''))).toEqual([
     'Undo',
     'Redo',
@@ -28,7 +29,8 @@ it('puts find in the Edit menu, and Find Next works with focus in the find bar',
     'Copy',
     'Paste',
     'Paste as Plain Text',
-    'SelectAll',
+    'Select More',
+    'Select All',
     'Separator',
     'Find',
     'Find Next',
@@ -38,7 +40,8 @@ it('puts find in the Edit menu, and Find Next works with focus in the find bar',
   ]);
   const rows = all.filter(isAction);
   const findRows = rows.filter(
-    (row) => !['Undo', 'Redo', 'Paste as Plain Text'].includes(row.text),
+    (row) =>
+      !['Undo', 'Redo', 'Paste as Plain Text', 'Select More', 'Select All'].includes(row.text),
   );
   expect(findRows.map((row) => [row.text, row.accelerator])).toEqual([
     ['Find', 'CmdOrCtrl+F'],
