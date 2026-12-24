@@ -1174,10 +1174,13 @@ export const baseThemeSpec: ThemeSpec = {
   },
   '&.rl-cell-selecting .rl-trow > .rl-tc:last-child:has(.rl-sel)': { backgroundSize: '100% 100%' },
   // Simple draws an inserted column as its author's color alone (`rl-ins-col-plain`), which the
-  // selection's ink takes: selected, the column keeps a bar at its left edge in that color, as the
-  // change bar in the margin is drawn, so that it still reads as pending (#2193). Each row's cell
-  // draws its piece, and the pieces meet in one line down the column.
-  '&.rl-cell-selecting .rl-trow > .rl-tc.rl-ins-col-plain:has(.rl-sel)': {
+  // selection's ink takes: selected, the column's dividing line at its left is drawn in that color,
+  // 2 px wide, as the change bar in the margin is, so that it still reads as pending (#2193). Each
+  // row's cell draws its piece of the line, and the pieces meet down the column. A first column has
+  // no dividing line: its bar is at its left edge.
+  '&.rl-cell-selecting .rl-trow > .rl-tc.rl-ins-col-plain:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::after':
+    { borderLeft: '2px solid var(--rl-color)' },
+  '&.rl-cell-selecting .rl-trow > .rl-tc.rl-ins-col-plain:nth-child(1 of .rl-tc):has(.rl-sel)': {
     boxShadow: 'inset 2px 0 0 var(--rl-color)',
   },
   // The same for a change inside a selected cell (inserted, deleted or formatted text): its author's

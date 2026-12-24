@@ -821,6 +821,7 @@ test.describe('tables @tables', () => {
             return {
               plain: cell.classList.contains('rl-ins-col-plain'),
               author,
+              line: `${getComputedStyle(cell, '::after').borderLeftWidth} ${getComputedStyle(cell, '::after').borderLeftColor}`,
               // The tint is painted from column line to column line (#673): a gradient over the box, and a
               // block before it over the gap; the cell's own fill (a change's tint) is not drawn.
               fill: style.backgroundImage,
@@ -837,13 +838,13 @@ test.describe('tables @tables', () => {
         expect(cell.fill, `cell ${i} has the selection blue`).toContain(paint.selection);
         expect(cell.under, `cell ${i} shows no change's tint under it`).toBe('rgba(0, 0, 0, 0)');
         expect(cell.outline, `cell ${i} has no outline`).toBe('none');
+        expect(cell.shadow, `cell ${i} has no shadow`).toBe('none');
+        // Simple's added column (the last) keeps its dividing line in its author's color, 2 px
+        // wide, as the margin's change bar (#2193); the other lines stay the faint rule.
         if (cell.plain) {
-          // Simple's added column keeps a bar in its author's color at its left edge (#2193).
-          expect(cell.shadow, `cell ${i}, added, keeps its bar`).toContain('inset');
-          expect(cell.shadow, `cell ${i}, added, keeps its bar`).toContain(cell.author);
-          expect(cell.shadow, `cell ${i}, added, keeps its bar`).toContain('2px 0px 0px');
+          expect(cell.line, `cell ${i}, added, keeps its bar`).toBe(`2px ${cell.author}`);
         } else {
-          expect(cell.shadow, `cell ${i} has no shadow`).toBe('none');
+          expect(cell.line, `cell ${i}'s line is the faint rule`).not.toContain(cell.author);
         }
       }
       expect(
