@@ -7224,34 +7224,117 @@ function insertedAfterBlockAbove(
     if (replaces && (change.from === change.to || takesOthers(text, [change], ctx.author.handle))) {
       continue;
     }
-    let done: TrackedEdits;
-    try {
-      done = editsWideningIn(text, [change], again(), false);
-    } catch (error) {
-      if (error instanceof EditError) continue;
-      throw error;
+    // A replacement of the stretch as the writer writes it, then, where it refuses that or its
+    // write doesn't stand, as a replacement of the stretch's own text alone (`stretchReplaced`).
+    const ways: (() => TrackedEdits | undefined)[] = replaces
+      ? [
+          () =>
+            stretchWritten(text, change, plain, grown, body, again) ??
+            editsWideningIn(text, [change], again(), false),
+          () => stretchReplaced(text, change, again()),
+        ]
+      : [() => editsWideningIn(text, [change], again(), false)];
+    for (const way of ways) {
+      let done: TrackedEdits | undefined;
+      try {
+        done = way();
+      } catch (error) {
+        if (error instanceof EditError) continue;
+        throw error;
+      }
+      if (done && stands(done, change, replaces)) return done;
     }
+  }
+  return undefined;
+
+  /** Whether a write of a try stands: the gates below. */
+  function stands(done: TrackedEdits, change: TextChange, replaces: boolean): boolean {
     // An insertion: nothing of the body is taken out or replaced (the ledger aside). Where the
     // blocks are put, the fine write's own unit may be (the line break after a table row), with no
     // other person's change in it (`othersOf` below).
-    // A replacement of the stretch: nothing of the body outside it.
+    // A replacement of the stretch: nothing of the body outside it, or, where the writer takes in
+    // more of the blank lines (`stretchWritten`), nothing but white space and `>`.
     const put = change.from === edit.from && !replaces;
     if (replaces) {
-      if (done.changes.some((c) => c.from < body && (c.from < change.from || c.to > change.to)))
-        continue;
-    } else if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) continue;
+      const outside = (c: TextChange) =>
+        text.slice(c.from, Math.max(c.from, Math.min(c.to, change.from))) +
+        text.slice(Math.max(c.from, change.to), Math.max(c.to, change.to));
+      if (done.changes.some((c) => c.from < body && /[^\s>]/.test(outside(c)))) return false;
+    } else if (!put && done.changes.some((c) => c.from < body && c.from !== c.to)) return false;
     const file = applyChanges(text, done.changes);
-    if (othersOf(file, ctx.author.handle) !== theirs) continue;
-    if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) continue;
+    if (othersOf(file, ctx.author.handle) !== theirs) return false;
+    if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) return false;
     const own = parse(file).marks.filter((mark) => done.markIds.includes(mark.id));
     const ends = own.flatMap((mark) =>
       mark.segments.map((s) => ({ from: s.open.from, to: (s.close ?? s.open).to })),
     );
-    if (ends.length === 0) continue;
+    if (ends.length === 0) return false;
     const first = minOf(ends.map((e) => e.from));
     const last = maxOf(ends.map((e) => e.to));
-    if (ordersReadNear(file, first, last) !== 'alike') continue;
-    return done;
+    if (ordersReadNear(file, first, last) !== 'alike') return false;
+    return true;
+  }
+}
+
+/**
+ * A replacement of `change.from`..`change.to` by `change.insert` and nothing more: for a replacement of
+ * the blank stretch around blocks put below a block, which the fine writer reads as its line breaks
+ * and refuses where no marker can hold the last of them (a closer in front of a quote's `>`), though
+ * the replacement as a whole holds it (#2435's review, round 3). The caller's gates decide.
+ */
+function stretchReplaced(text: string, change: TextChange, ctx: EditContext): TrackedEdits {
+  // The end that the old and the new text share (line breaks, white space, a quote's `>`) stays
+  // after the closer, which would otherwise start a line.
+  let { to, insert } = change;
+  while (
+    to > change.from &&
+    insert.length > 0 &&
+    /[\s>]/.test(text[to - 1]!) &&
+    text[to - 1] === insert[insert.length - 1]
+  ) {
+    to--;
+    insert = insert.slice(0, -1);
+  }
+  const plan = createPlan(text, ctx);
+  const id = newMark(plan);
+  const old = encodePayload(text.slice(change.from, to), plan.eol);
+  const changes = commitTracked(
+    text,
+    [{ from: change.from, to, insert: `<!--sub ${id} ${old}-->${insert}<!--/${id}-->` }],
+    plan.ledger,
+    { parsed: plan.parsed, created: [id] },
+  );
+  return { changes, markIds: [id], extendedIds: [] };
+}
+
+/**
+ * A replacement of the blank stretch around blocks put below a block (`insertedAfterBlockAbove`),
+ * written over the range the writer takes: where it can't end the replacement where the stretch
+ * does (a closer can't stand in front of a quote's `>`), it takes in more of the blank lines, and the
+ * text Track Changes off writes there (`plain`) is written in that wider range. Only white space and
+ * `>` are taken in, and none of another person's change. Undefined where the writer takes no more
+ * than the stretch, or takes in anything else (#2435's review, round 3).
+ */
+function stretchWritten(
+  text: string,
+  change: TextChange,
+  plain: string,
+  grown: number,
+  body: number,
+  again: () => EditContext,
+): TrackedEdits | undefined {
+  let range = change;
+  for (let pass = 0; pass < 3; pass++) {
+    const done = editsWideningIn(text, [range], again(), false);
+    const parts = done.changes.filter((c) => c.from < body);
+    if (parts.length === 0) return undefined;
+    const from = minOf(parts.map((c) => c.from));
+    const to = maxOf(parts.map((c) => c.to));
+    if (from >= range.from && to <= range.to) return pass === 0 ? undefined : done;
+    const wider = text.slice(Math.min(from, range.from), range.from) + text.slice(range.to, Math.max(to, range.to));
+    if (/[^\s>]/.test(wider) || to > body) return undefined;
+    const next = { from: Math.min(from, range.from), to: Math.max(to, range.to) };
+    range = { ...next, insert: plain.slice(next.from, next.to + grown) };
   }
   return undefined;
 }

@@ -36,7 +36,6 @@ import { indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
-import { blankAfter, blankBefore } from './blank-lines.ts';
 import { scan } from './scan.ts';
 import {
   intact,

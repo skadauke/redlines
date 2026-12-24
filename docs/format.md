@@ -4863,7 +4863,15 @@ as the first of these that holds:
   under a list that holds their change), or on past them to the next block (the blank lines after
   a table's last row); then the blocks written in front of the next block, as a replacement of that
   block by the blocks and it (below a definition whose title holds their change). Each holds none
-  of their changes in its old text, and is kept on the same terms as the insertion (#2435).
+  of their changes in its old text, and is kept on the same terms as the insertion (#2435). Where
+  the replacement can't end where the stretch does (its closer would stand in front of a quote's
+  `>`, or start a line), it takes in more of the blank lines, white space and `>` only, with the
+  text Track Changes off writes in them; where the writer refuses it even so, the stretch's own text
+  is replaced alone, and the end its old and new text share stays after the closer
+  (`> - two<!--sub k3x9 \n-->⏎- pqa⏎> - pqb<!--/k3x9-->>`, blocks pasted in front of a quote's `>`).
+  Each new mark decided alone leaves every line as its old or its new text. Blocks put inside
+  another person's replacement or comment are asked about: a mark of the author's there stands
+  inside theirs, where deciding theirs first is refused, or starts a line (#2435's review, round 3).
 
 These writes and their checks are worked out on the text near them, and placed back in the file:
 the one-line items of the list above between its first item and its last three, and the text above
