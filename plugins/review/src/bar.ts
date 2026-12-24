@@ -17,6 +17,7 @@ import {
 import { Decoration, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   currentChange,
+  inPlain,
   parsedField,
   setCurrentChange,
   setViewModeEffect,
@@ -99,7 +100,9 @@ const barOpen = StateField.define<boolean>({
     // or the View menu's Simple Look switch shows it; while the bar is open, that click opens a
     // card instead.
     const simple = (state: EditorState) => state.field(viewModeField) === 'simple';
-    return open && simple(tr.state) && !simple(tr.startState) ? false : open;
+    if (open && simple(tr.state) && !simple(tr.startState)) return false;
+    // Plain draws no change to decide (#2356): showing it closes the bar too.
+    return open && inPlain(tr.state) ? false : open;
   },
 });
 
@@ -285,7 +288,9 @@ export function move(view: EditorView, ctx: ReviewContext, dir: 1 | -1): void {
 /**
  * Decides the current change, all the marks of its suggestion, then moves on to the first change
  * after it that is still there, round to the first. A refused decision changes nothing, and its
- * message shows in `line`.
+ * message shows in `line`. An Accept that asks first (the change holds other people's pending
+ * changes, #2325) moves on only once the person answers Accept: after Cancel the bar stays on the
+ * change (#2193).
  */
 function decide(
   view: EditorView,
@@ -296,16 +301,17 @@ function decide(
   const groups = suggestionsOf(ctx);
   const current = currentGroup(view.state, changesOf(ctx), groups);
   const change = groups[current]?.[0];
-  if (!change) return false;
-  const ran = attempt(line, () => decideSuggestion(ctx, how, change.id));
-  if (!ran) return false;
-  const remaining = new Map(changesOf(ctx).map((left) => [left.id, left]));
+  // (Plain closes the bar; a decision that comes there all the same decides nothing, #2356.)
+  if (!change || inPlain(view.state)) return false;
   const after = [...groups.slice(current + 1), ...groups.slice(0, current)];
-  const next = after
-    .map((marks) => marks.map(({ id }) => remaining.get(id)).find((left) => left !== undefined))
-    .find((left) => left !== undefined);
-  if (next) select(view, ctx, next);
-  return true;
+  const moveOn = () => {
+    const remaining = new Map(changesOf(ctx).map((left) => [left.id, left]));
+    const next = after
+      .map((marks) => marks.map(({ id }) => remaining.get(id)).find((left) => left !== undefined))
+      .find((left) => left !== undefined);
+    if (next) select(view, ctx, next);
+  };
+  return attempt(line, () => decideSuggestion(ctx, how, change.id, moveOn));
 }
 
 /** A button with an icon alone, explained by a hint on hover: its name and shortcut. */

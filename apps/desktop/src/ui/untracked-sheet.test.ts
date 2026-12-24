@@ -77,4 +77,75 @@ describe('the untracked sheet', () => {
       vi.useRealTimers();
     }
   });
+
+  // #2193: the review bar's Accept asks with the keyboard in the bar; after the answer it is there
+  // again. From the editor's text it goes back as the host gives it (`restoreFocus`).
+  it('gives the keyboard back where it was when it closes', async () => {
+    vi.useFakeTimers();
+    for (const [where, inText] of [
+      ['a panel', false],
+      ['the text', true],
+    ] as const) {
+      document.body.replaceChildren();
+      const container = document.createElement('div');
+      const editor = document.createElement('div');
+      editor.className = 'cm-content';
+      editor.tabIndex = 0;
+      const panel = document.createElement('div');
+      panel.tabIndex = -1;
+      container.append(editor, panel);
+      document.body.append(container);
+      const restored: string[] = [];
+      const sheet = createUntrackedSheet({
+        container,
+        path: () => null,
+        answers: { skipped: () => false, skip: () => {} },
+        restoreFocus: () => restored.push('editor'),
+      });
+      (inText ? editor : panel).focus();
+      const answer = sheet.ask('accept-pending', { title: 'Accept?', confirm: 'Accept' });
+      expect(document.activeElement?.textContent, where).toBe('Cancel');
+      await vi.advanceTimersByTimeAsync(200);
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      expect(await answer, where).toBe('cancel');
+      if (inText) expect(restored, where).toEqual(['editor']);
+      else {
+        expect(restored, where).toEqual([]);
+        expect(document.activeElement, where).toBe(panel);
+      }
+    }
+  });
+
+  // #2486's review: the element that had the keyboard can be hidden or disabled by the time the
+  // sheet closes (the review bar, after its last change was accepted): the editor takes it.
+  it('gives the keyboard to the editor when what had it can’t take it back', async () => {
+    vi.useFakeTimers();
+    for (const how of ['hidden', 'disabled'] as const) {
+      document.body.replaceChildren();
+      const container = document.createElement('div');
+      const back = document.createElement('button');
+      container.append(back);
+      document.body.append(container);
+      const restored: string[] = [];
+      const sheet = createUntrackedSheet({
+        container,
+        path: () => null,
+        answers: { skipped: () => false, skip: () => {} },
+        restoreFocus: () => restored.push('editor'),
+      });
+      back.focus();
+      expect(document.activeElement, how).toBe(back);
+      const answer = sheet.ask('accept-pending', { title: 'Accept?', confirm: 'Accept' });
+      if (how === 'hidden') back.hidden = true;
+      else back.disabled = true;
+      await vi.advanceTimersByTimeAsync(200);
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      expect(await answer, how).toBe('cancel');
+      expect(restored, how).toEqual(['editor']);
+    }
+  });
 });

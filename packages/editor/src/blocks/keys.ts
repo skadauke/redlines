@@ -17,6 +17,7 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
+import { CUT_LINE, cutByBound } from '../nesting.ts';
 import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
@@ -83,6 +84,7 @@ import {
 import { blockAt, neighbours, type Block } from './structure.ts';
 import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.ts';
 import { blockDrag } from './drag.ts';
+import { blockHandle } from './handle.ts';
 import { moveBlocks } from './move.ts';
 import { planTab } from './tab.ts';
 import { picturesOn } from '../picture-line.ts';
@@ -1072,9 +1074,23 @@ function lastPastedText(items: readonly PastedItem[]): string {
   return item.text.split('\n').at(-1)!.trim();
 }
 
-/** A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. */
+/**
+ * A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. So it does on a line the
+ * parse's depth bound cut (#2258's review): there the editor's tree holds fewer quotes and lists
+ * than the file, and a write planned from it would be the tree's, not the file's. An edit inside
+ * the line's text goes through and the format tracks it; one that would change its quotes and
+ * lists is told (`cutLineGuard`).
+ */
 function blockKey(run: Command): Command {
-  return (view) => view.state.field(viewModeField, false) !== 'raw' && run(view);
+  return (view) =>
+    view.state.field(viewModeField, false) !== 'raw' && !onCutLine(view.state) && run(view);
+}
+
+/** Whether a line of the selection was cut by the parse's depth bound (`cutByBound`). */
+function onCutLine(state: EditorState): boolean {
+  return state.selection.ranges.some(
+    (range) => cutByBound(state, range.head) || cutByBound(state, range.anchor),
+  );
 }
 
 /**
@@ -1315,8 +1331,8 @@ const TAB_DOES_NOTHING = new Set(['paragraph', 'heading', 'rule', 'definition'])
  * then Tab (CodeMirror's `tabFocusMode`, which keydown handles before any key) or ⇧⌥M to leave.
  * The blocks that give Tab a meaning of their own (code, tables, front matter) decline here.
  */
-const tabKey = (outdent: boolean) =>
-  blockKey((view) => {
+const tabKey = (outdent: boolean): Command => {
+  const key = blockKey((view) => {
     if (view.state.selection.ranges.length > 1) return false;
     // Tab in an item of an HTML list (that has an exact twin) converts the list first (#690), and
     // only when there is an item above to go under (or, for Shift-Tab, a level to leave).
@@ -1329,6 +1345,14 @@ const tabKey = (outdent: boolean) =>
     if (code) return applyKeyEdit(view, code);
     return !!block && TAB_DOES_NOTHING.has(block.kind);
   });
+  // On a line the depth bound cut, Tab and Shift-Tab change its lists: told, and nothing written.
+  return (view) => {
+    if (view.state.field(viewModeField, false) === 'raw' || !onCutLine(view.state))
+      return key(view);
+    view.dispatch({ effects: refusedEditEffect.of(CUT_LINE) });
+    return true;
+  };
+};
 
 /**
  * Indents or outdents the list items at the selection, as Tab and Shift-Tab do (the Paragraph
@@ -1968,6 +1992,7 @@ export function blockKeys(): Extension {
     wrapCaret,
     keyCaret,
     blockDrag(),
+    blockHandle(),
     Prec.lowest(openLineSpaces),
     lastChange,
   ];

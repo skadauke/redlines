@@ -10,7 +10,7 @@
 
 import { EditorSelection, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/editor';
+import { colorsOf, type Editor, IN_PLAIN, pastHidden, viewModeField } from '@redlines/editor';
 import { EditError, newestView } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { type PinnedElement, visibleSpace } from '@redlines/review';
@@ -118,7 +118,6 @@ export interface Ask {
 }
 
 /** Why Ask is grayed in Plain, which shows markers that no answer could be about (#1601). */
-const RAW = 'Ask works in Clean or Redlines.';
 /** Why Ask is grayed with no text selected and no word at the caret (#1601). */
 const NOTHING = 'Select some text to ask about.';
 
@@ -142,7 +141,6 @@ function askRange(state: EditorState): { from: number; to: number } | null {
 
 /** Why Ask can't be chosen in `state`, as the grayed command's hint, or undefined when it can. */
 function askReason(state: EditorState): string | undefined {
-  if (state.field(viewModeField, false) === 'raw') return RAW;
   const range = askRange(state);
   // Only markers selected (the text read without them is what is asked about) is nothing.
   if (
@@ -550,7 +548,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
 
   const start = (): boolean => {
     if (view.state.field(viewModeField) === 'raw') {
-      options.notice(RAW);
+      options.notice(IN_PLAIN);
       return false;
     }
     const range = rangeOf();

@@ -136,8 +136,11 @@ export class CommentBox {
    */
   private fit(): void {
     const { field } = this;
+    // A field that has left the page (the refit after Cancel or Post) gets no observer; one that
+    // is on it but not laid out does, to be fitted when it is.
+    if (!field.isConnected) return;
     this.watchWidth();
-    if (!field.isConnected || field.clientWidth === 0) return;
+    if (field.clientWidth === 0) return;
     field.style.height = 'auto';
     field.style.height = `${field.scrollHeight + 1 + field.offsetHeight - field.clientHeight}px`;
   }
