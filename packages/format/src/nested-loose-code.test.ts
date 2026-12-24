@@ -59,6 +59,22 @@ describe('Delete in the code of a nested loose item (#2424)', () => {
       ['> - b\n> - <pre>a</pre >\n> - <pre>\n>   x</p>\n', '>\n'],
     ];
     for (const [file, more] of RAW) expect(readAs(file), file).not.toBe(readAs(file + more));
+    // A `<pre>` in a `<pre>`, and a `</pre>` that is text inside raw text in a `<pre>` (round 3).
+    const nested: [string, string][] = [
+      [
+        '- <pre>\n  <pre>a</pre>\n  x</p>\n- b\n',
+        '- <pre>\n  <pre>a</pre>\n  x</p>\n  <!--x-->\n- b\n',
+      ],
+      [
+        '- <pre><script></pre></script>\n  x</p>\n- b\n',
+        '- <pre><script></pre></script>\n  x</p>\n  <!--x-->\n- b\n',
+      ],
+      [
+        '- <pre><textarea></pre></textarea>\n  x</p>\n- b\n',
+        '- <pre><textarea></pre></textarea>\n  x</p>\n  <!--x-->\n- b\n',
+      ],
+    ];
+    for (const [a, b] of nested) expect(readAs(a), a).not.toBe(readAs(b));
     // A raw block closed (`</PRE >`) before the item ends is no longer open.
     expect(readAs('- b\n- <pre>x</PRE >\n\n  ```\n  a\n  ```\n  <!--x-->\n\n- c\n')).toBe(
       readAs('- b\n- <pre>x</PRE >\n\n  ```\n  a\n  ```\n\n- c\n'),

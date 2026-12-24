@@ -95,15 +95,27 @@ const RAW_TAG = /<(\/?)(pre|listing|xmp|plaintext|textarea|script|style)(?=[\s/>
 function insideRaw(html: string): boolean {
   // Openers and closers by name, in order: an opener's name ends at white space, a slash, `>` or the
   // text's end (`<pre>`, `<pre/>`, `<pre⏎`, `<PRE class="a>b">`), a closer may hold white space
-  // before its `>` (`</pre >`), and `<plaintext>` never closes.
-  let open: string | undefined;
+  // before its `>` (`</pre >`). `<pre>` and `<listing>` nest, each closed by its own closer; inside
+  // raw text (`<textarea>`, `<script>`, `<style>`, `<xmp>`) every tag but its own closer is text;
+  // and `<plaintext>` never closes (#2441's review, round 3).
+  const open: string[] = [];
   for (const tag of html.matchAll(RAW_TAG)) {
     const name = (tag[2] ?? '').toLowerCase();
-    if (open === undefined && tag[1] === '') open = name;
-    else if (open === name && tag[1] === '/' && name !== 'plaintext') open = undefined;
+    const closer = tag[1] === '/';
+    const top = open.at(-1);
+    if (top === 'plaintext') break;
+    if (top !== undefined && RAW_TEXT.has(top)) {
+      if (closer && name === top) open.pop();
+      continue;
+    }
+    if (!closer) open.push(name);
+    else if (top === name) open.pop();
   }
-  return open !== undefined;
+  return open.length > 0;
 }
+
+/** Elements whose content is text up to their own closer. */
+const RAW_TEXT = new Set(['textarea', 'script', 'style', 'xmp']);
 
 /** Whether the body of a file reads as its newest view does. */
 export const readsAsNewest = (text: string): boolean =>
