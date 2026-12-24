@@ -99,6 +99,16 @@ export interface TourDeps {
  */
 type WelcomeEnd = 'finished' | 'skipped';
 
+/** Where the app writes the Redlines skill for each agent it writes it for (agents/skills.rs). */
+const SKILL_FOLDERS: Record<string, string> = {
+  claude: '~/.claude/skills',
+  codex: '~/.agents/skills',
+};
+
+/** Preferences › Agents' note on Claude Code, which lists its plugin's copy beside this one. */
+export const SKILL_TWICE =
+  'If you also installed the Redlines plugin in Claude Code, Claude Code lists the skill twice (redlines and redlines:redlines): keep one, either this copy or the plugin.';
+
 /** The questions, counted; the welcome and the offer to try it aren't (#2351), and the tour that
  * follows has its own count (#1871). */
 const STEPS = 3;
@@ -471,6 +481,10 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       const pick = el('label', 'rl-onb-pick');
       const select = el('select', 'rl-sheet-field');
       select.setAttribute('aria-label', 'Answers when no agent is named');
+      // Kept as it is chosen, so that Back and Continue come back to it.
+      select.addEventListener('change', () => {
+        answers.agent = select.value;
+      });
       pick.append(el('span', undefined, 'Answers when no agent is named'), select);
       pick.hidden = true;
       const skill = installRow(
@@ -483,11 +497,22 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       skill.box.addEventListener('change', () => {
         answers.skill = skill.box.checked;
       });
+      // What Claude Code shows beside its plugin's copy, as Preferences › Agents says it.
+      const twice = el('span', 'rl-onb-install-text rl-onb-twice', SKILL_TWICE);
+      twice.hidden = true;
+      skill.result.before(twice);
+      // It says what is found as it is found, for VoiceOver too, and holds the keys until then.
       const note = el('div', 'rl-onb-note', 'Looking for agents on this Mac…');
+      note.setAttribute('role', 'status');
+      note.tabIndex = -1;
       const next = button('Continue', true);
+      // Continue waits for the agents: before they are found it would go on with nothing chosen
+      // and nothing installed.
+      next.disabled = true;
       let busy = false;
       const go = (save: boolean) => {
         if (busy) return;
+        if (save && found.list === null) return;
         const agentsFound = found.list ?? [];
         if (save && agentsFound.length) {
           answers.agent = select.value;
@@ -521,11 +546,21 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         buttons: [back(you), next],
         onEscape: () => go(false),
       });
+      note.focus();
+      /** The agents are known: Continue goes on, and takes the keys if the note had them. */
+      const settled = () => {
+        next.disabled = false;
+        if (document.activeElement === note || !sheet.contains(document.activeElement)) {
+          if (pick.hidden) next.focus();
+          else select.focus();
+        }
+      };
       void deps.agents().then(
         (all) => {
           if (ended || sheet.dataset['step'] !== '2') return;
           found.list = all;
           if (all.length === 0) {
+            settled();
             note.textContent =
               deps.agentsUnavailable ??
               'No agent was found on this Mac. Redlines runs Claude, Codex and OpenClaw agents: add one any time in Preferences › Agents.';
@@ -555,18 +590,23 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
           // With one agent there is nothing to choose: it answers.
           pick.hidden = all.length < 2;
           skill.item.hidden = !!deps.agentsUnavailable;
+          // Where the skill is written, for the agents found.
+          const folders = all.flatMap((agent) => {
+            const folder = SKILL_FOLDERS[agent.id];
+            return folder ? [folder] : [];
+          });
+          if (folders.length) {
+            skill.text.textContent = `Writes the Redlines skill to ${folders.join(' and ')}, so that the agents keep changes and comments when they edit a Markdown file outside Redlines.`;
+          }
+          twice.hidden = !all.some((agent) => agent.id === 'claude');
           note.textContent =
             'OpenClaw, or another kind of agent: Preferences › Agents › Add Agent…';
-          // The list takes the keys as it shows, unless the person has moved them on.
-          if (
-            !pick.hidden &&
-            (document.activeElement === next || !sheet.contains(document.activeElement))
-          ) {
-            select.focus();
-          }
+          settled();
         },
         () => {
+          found.list = [];
           note.textContent = 'Couldn’t look for agents. Preferences › Agents has them.';
+          settled();
         },
       );
     };
@@ -588,7 +628,8 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         result,
       );
       item.append(box, words);
-      return { item, box, result };
+      const textEl = words.querySelector<HTMLElement>('.rl-onb-install-text')!;
+      return { item, box, result, text: textEl };
     }
 
     // 3. Finder and Terminal: the two installs left, each said in a line.
@@ -643,7 +684,11 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         );
       }
       const problem = skillProblem
-        ? el('div', 'rl-onb-note rl-onb-failed', `The Redlines skill: ${skillProblem}`)
+        ? el(
+            'div',
+            'rl-onb-note rl-onb-failed',
+            `The Redlines skill: ${skillProblem}${skillProblem.includes('Preferences') ? '' : ' Preferences › Agents can try it again.'}`,
+          )
         : null;
       let busy = false;
       let done = false;
@@ -722,7 +767,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       frame({
         title: 'Try it in a real document',
         detail:
-          'A short document is ready, with changes and a comment in it. A few small things to try, about a minute.',
+          'A short document is ready, with changes and a comment in it, and a few cards show you around. It stays in Help › Welcome to Redlines.',
         body: [paper],
         buttons: [tryIt],
         left: empty,

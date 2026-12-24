@@ -117,6 +117,11 @@ Only when your person asks, and only the changes they name: `redlines accept <fi
 `redlines reject <file> <id>`. A change that is part of a suggestion is decided with the rest of
 it, and the command names them. A comment gets a reply instead.
 
+A replacement can hold other people's pending changes in the text it replaces. Accepting it keeps
+their words as its new text reads them, whatever is decided on them, so `accept` refuses and names
+them. Tell your person whose changes they are, and run it again with `--settle-held` only if they
+want that. The output names the changes it settled.
+
 When you are done, run `redlines view <file> --review` and tell your person what you suggested,
 with the ids.
 
@@ -133,4 +138,4 @@ Only when your person asks for a Word file, or gives you one.
 
 Both print the path they wrote, and say on stderr what Word or Markdown can't hold.
 
-<!-- redlines-skill 8 -->
+<!-- redlines-skill 9 -->

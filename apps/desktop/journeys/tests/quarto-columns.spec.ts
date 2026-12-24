@@ -120,7 +120,8 @@ test.describe('quarto columns @blocks', () => {
     expect(head).toBeGreaterThanOrEqual(opener);
     expect(head).toBeLessThanOrEqual(closer);
     await expect(j.page.locator('.rl-columns')).toHaveCount(0);
-    await j.press('Meta+a');
+    // ⇧⌘A selects the whole document at once; ⌘A goes by steps (#2354).
+    await j.press('Meta+Shift+a');
     await expect(j.page.locator('.rl-columns')).toHaveCount(1);
     expect(await j.cmText()).toBe(DOC);
   });

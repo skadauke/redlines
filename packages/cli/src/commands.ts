@@ -10,6 +10,7 @@ import {
   applyChanges,
   commentOnQuote,
   describeEdits,
+  heldChangesOf,
   dialectOfName,
   hideEmbedded,
   lighten,
@@ -24,7 +25,7 @@ import {
   suggestionOf,
   warningNotes,
 } from '@redlines/format';
-import type { EditContext, LightDocument, Person, TextChange } from '@redlines/format';
+import type { EditContext, LightDocument, Parsed, Person, TextChange } from '@redlines/format';
 
 /** A command line that can't be understood: an option or an argument is wrong or missing. */
 export class UsageError extends Error {
@@ -200,6 +201,33 @@ function replyTo(text: string, input: Input): Outcome {
 }
 
 /**
+ * Other people's pending changes that the replacements in `ids` hold in their old text (format
+ * §3.12), which accepting them settles: their words stay as the new text reads them, whatever is
+ * decided on them (#2325). A change held by its holder's own author, or decided with it, is left
+ * out. Words such as `2 pending changes by Bo Chen (t2nq, pgxz)`, or empty.
+ */
+function heldWords(parsed: Parsed, ids: readonly string[]): string {
+  const deciding = new Set(ids);
+  const byPerson = new Map<string, string[]>();
+  for (const mark of parsed.marks) {
+    if (!deciding.has(mark.id)) continue;
+    for (const held of heldChangesOf(parsed, mark)) {
+      if (held.entry.by === mark.entry.by || deciding.has(held.id)) continue;
+      byPerson.set(held.entry.by, [...(byPerson.get(held.entry.by) ?? []), held.id]);
+    }
+  }
+  const parts = [...byPerson].map(([handle, held]) => {
+    const name = parsed.ledger.people.find((one) => one.handle === handle)?.name.trim() || handle;
+    const n = held.length;
+    return `${n} pending ${n === 1 ? 'change' : 'changes'} by ${name} (${held.join(', ')})`;
+  });
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
+}
+
+/** The switch that lets `accept` settle the changes of others that a replacement holds. */
+const SETTLE_HELD = 'settle-held';
+
+/**
  * A command that accepts or rejects the change with the id it is given, with the other marks of
  * its suggestion (format §5.4, `group`): the marks of one edit only read right decided together,
  * and a person decides them as one card. A mark of no group is decided alone, as before.
@@ -211,13 +239,23 @@ function decision(
 ): (text: string, input: Input) => Outcome {
   return (text, input) => {
     const [id = ''] = input.args;
-    const ids = suggestionOf(parse(text), id);
+    const parsed = parse(text);
+    const ids = suggestionOf(parsed, id);
+    // Accepting a replacement that holds other people's pending changes settles them: only when
+    // the caller says so, and the output names them (#2325).
+    const held = done === 'Accepted' ? heldWords(parsed, ids.length ? ids : [id]) : '';
+    if (held && !input.flags.has(SETTLE_HELD)) {
+      throw new EditError(
+        `${id} holds ${held} in the text it replaces. Accepting it keeps their words as its new text reads them, whatever is decided on them. Tell your person, and run the command again with --${SETTLE_HELD} only if they want that.`,
+      );
+    }
+    const settled = held ? `; it held ${held}, settled as written` : '';
     if (ids.length <= 1)
-      return { text: applyChanges(text, one(text, id)), output: `${done} ${id}\n` };
+      return { text: applyChanges(text, one(text, id)), output: `${done} ${id}${settled}\n` };
     const rest = ids.filter((other) => other !== id).join(', ');
     return {
       text: applyChanges(text, many(text, ids)),
-      output: `${done} ${id}, with ${rest} of the same suggestion\n`,
+      output: `${done} ${id}, with ${rest} of the same suggestion${settled}\n`,
     };
   };
 }
@@ -259,11 +297,11 @@ export const COMMANDS: Record<string, Command> = {
     run: replyTo,
   },
   accept: {
-    usage: '<file> <id>',
+    usage: `<file> <id> [--${SETTLE_HELD}]`,
     args: ['id'],
     flags: [],
     texts: [],
-    switches: [],
+    switches: [SETTLE_HELD],
     run: decision(accept, acceptMarks, 'Accepted'),
   },
   reject: {
