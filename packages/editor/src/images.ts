@@ -1485,13 +1485,18 @@ const dropLineOf = (view: EditorView) => {
 
 /**
  * The pointer of a drag of an image file from the sidebar is at client height `y`: a line shows the
- * gap between blocks it is nearest. False where the document takes no such drag.
+ * gap between blocks it is nearest. In Plain no line shows: the link goes in as text at the pointer,
+ * as a file dropped from Finder does (#2193). False where the document takes no such drag.
  */
 export function overProjectImage(view: EditorView, y: number): boolean {
   // Raw, with Track Changes on, takes no image: no line, and the drop is not allowed.
   const drops = view.state.facet(projectDropsFacet);
   // A document with no folder takes no such drag either: no line, and the drop is not allowed.
   if (!drops || rawIsReadOnly(view.state) || drops.hasFolder?.() === false) return false;
+  if (view.state.field(viewModeField, false) === 'raw') {
+    dropLineOf(view).hide();
+    return true;
+  }
   const near = nearestGap(view, y, writable(view.state));
   if (near) {
     dropLineOf(view).show(near.y, near.left, () => nearestGap(view, y, writable(view.state)));
@@ -1507,9 +1512,11 @@ export function leaveProjectImage(view: EditorView): void {
 /**
  * An image file of the project, `dragged`, is dropped at client height `y`: a link to it is written
  * as a block of its own at the nearest gap between blocks, as the person's own insertion (tracked
- * while Track Changes is on, one step for Undo). The host says what to write (`projectImageLink`).
+ * while Track Changes is on, one step for Undo). In Plain, the source, it goes in as text at the
+ * text under the pointer (`x`, `y`), or at the caret off the text, as a file dropped from Finder
+ * does (#2193). The host says what to write (`projectImageLink`).
  */
-export function dropProjectImage(view: EditorView, y: number, dragged: string): void {
+export function dropProjectImage(view: EditorView, y: number, dragged: string, x?: number): void {
   dropLineOf(view).hide();
   const drops = view.state.facet(projectDropsFacet);
   if (!drops || rawIsReadOnly(view.state)) return;
@@ -1520,6 +1527,11 @@ export function dropProjectImage(view: EditorView, y: number, dragged: string): 
   const link = dragged ? drops.linkFor(dragged) : null;
   if (link === null) {
     drops.notice?.(NO_LINK);
+    return;
+  }
+  if (view.state.field(viewModeField, false) === 'raw') {
+    const point = x === undefined ? null : textAt(view, { x, y });
+    plainSpot(view, plainRange(view, point))?.insert([link]);
     return;
   }
   const near = nearestGap(view, y, writable(view.state));
@@ -1565,6 +1577,7 @@ function projectDrops(
           view,
           event.clientY,
           event.dataTransfer?.getData(PROJECT_IMAGE_TYPE) ?? '',
+          event.clientX,
         );
         return true;
       },
