@@ -6,10 +6,11 @@ import { newestView, originalView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
-import { BlockDrag, type DragGeometry } from './drag.ts';
-import { handleTargetAt, runOfTarget } from './handle.ts';
-import { textMove } from './text-drag.ts';
+import { BlockDrag, type DragGeometry, dragBlockAt, draggableRead } from './drag.ts';
+import { handleSpotAt, handleTargetAt, runOfTarget } from './handle.ts';
+import { dropPlace, moveText, textMove, textMovePlan } from './text-drag.ts';
 import { parsed } from '../test-editors.ts';
+import { file } from '../../../format/src/test-helpers.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -101,7 +102,7 @@ describe('what the handle picks up', () => {
     const { state } = editor.view;
     const shed = handleTargetAt(state, at(DOC, 'Shed'))!;
     const run = runOfTarget(state, shed)!;
-    const lands = run.gaps.filter((gap) => shed.lands?.(gap) ?? true);
+    const lands = run.gaps.filter((gap) => shed.lands?.(gap, state) ?? true);
     // Before "# Harbor office" and at the end (before "# Supplies" is where it stands); never
     // between a heading and its text, nor inside the list.
     expect(lands.map((gap) => (gap.after ? 'end' : state.doc.lineAt(gap.at).text))).toEqual([
@@ -111,14 +112,46 @@ describe('what the handle picks up', () => {
     expect(run.gaps.length).toBeGreaterThan(lands.length);
   });
 
+  it('takes a whole quote, which has room among the blocks around it (#2460)', () => {
+    const doc = 'Intro.\n\n> Quote one\n> line two\n>\n> - an item\n\nAfter.\n';
+    const editor = mount(doc);
+    const { state } = editor.view;
+    for (const line of ['Quote one', 'line two', 'an item']) {
+      const target = handleTargetAt(state, at(doc, line))!;
+      expect(doc.slice(target.from, target.to), line).toBe(
+        '> Quote one\n> line two\n>\n> - an item',
+      );
+      expect(target.label).toBe('Select the quote, or drag it');
+      expect(runOfTarget(state, target)!.gaps.length, line).toBeGreaterThan(0);
+      expect(handleSpotAt(state, at(doc, line))).toMatchObject({
+        line: doc.indexOf('> Quote'),
+        label: 'Select the quote, or drag it',
+      });
+    }
+  });
+
+  it('stands beside the same line, saying the same, from the syntax tree as from the blocks', () => {
+    const editor = mount(DOC);
+    const { state } = editor.view;
+    for (const text of ['Harbor office', 'The lantern', 'Cotton', 'Trimmed', 'Lamp oil', 'Shed']) {
+      const spot = handleSpotAt(state, at(DOC, text))!;
+      const target = handleTargetAt(state, at(DOC, text))!;
+      expect(spot.line, text).toBe(target.line);
+      expect(spot.label, text).toBe(target.label);
+    }
+  });
+
   it('leaves a table and a picture alone on its line to their own handles, and has none in Plain', () => {
     const doc = 'Text.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n![Lamp](lamp.png)\n';
     const editor = mount(doc);
     expect(handleTargetAt(editor.view.state, at(doc, '| 1'))).toBeUndefined();
     expect(handleTargetAt(editor.view.state, at(doc, '![Lamp'))).toBeUndefined();
     expect(handleTargetAt(editor.view.state, at(doc, 'Text'))).toBeDefined();
+    expect(handleSpotAt(editor.view.state, at(doc, '| 1'))).toBeUndefined();
+    expect(handleSpotAt(editor.view.state, at(doc, '![Lamp'))).toBeUndefined();
     const raw = mount(doc, false, 'raw');
     expect(handleTargetAt(raw.view.state, at(doc, 'Text'))).toBeUndefined();
+    expect(handleSpotAt(raw.view.state, at(doc, 'Text'))).toBeUndefined();
   });
 });
 
@@ -139,7 +172,7 @@ describe('a drag from the handle', () => {
         runOfTarget(state, target)!,
         geometry,
         undefined,
-        target.lands,
+        target.lands && ((gap) => target.lands!(gap, state)),
       );
       drag.move(10_000);
       expect(drag.gap?.after).toBe(true);
@@ -155,15 +188,72 @@ describe('a drag from the handle', () => {
   });
 });
 
+describe('a drag from the handle after a Return (#2460, important 1)', () => {
+  const body = '# A\n\nPara one.\n\n## B\n\nText B.\n\n# C\n\nText C.\n\n# D\n\nText D.\n';
+  for (const tracking of [false, true]) {
+    it(`lands only between sections, and moves, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const editor = mount(body, tracking);
+      const { view } = editor;
+      const end = body.indexOf('Para one.') + 'Para one.'.length;
+      view.dispatch({ selection: EditorSelection.cursor(end) });
+      view.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      expect(view.state.doc.toString()).not.toBe(body);
+      const text = view.state.doc.toString();
+      const target = handleTargetAt(view.state, text.indexOf('## B') + 1)!;
+      // The press, a move past the arm, and the let-go, as the handle makes them.
+      const press = new MouseEvent('mousedown', { button: 0, clientX: 10, clientY: 10 });
+      const started = dragBlockAt(view, target, press, () => {}, { lands: target.lands });
+      expect(started).toBe(true);
+      document.dispatchEvent(
+        new MouseEvent('mousemove', { clientX: 10, clientY: 10_000, bubbles: true }),
+      );
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      const after = view.state.doc.toString();
+      const reads = tracking ? newestView(after).text : after;
+      expect(reads, 'the section moved').not.toBe(newestView(text).text);
+      // Wherever it went, it is whole and between sections: never between a heading and its text.
+      expect(reads).toContain('## B\n\nText B.');
+      for (const heading of ['# A', '# C', '# D']) {
+        const next = reads.indexOf(heading);
+        expect(reads.slice(next, next + heading.length + 3), heading).not.toMatch(/\n\n## B/);
+      }
+      expect(reads).toMatch(/# C\n\nText C\./);
+      expect(reads).toMatch(/# D\n\nText D\./);
+      if (tracking) expect(originalView(after).text.trimEnd()).toBe(body.trimEnd());
+    });
+  }
+
+  it('reads its gaps on the file’s text: before # A, before # D, and at the end', () => {
+    const editor = mount(body);
+    const { view } = editor;
+    const end = body.indexOf('Para one.') + 'Para one.'.length;
+    view.dispatch({ selection: EditorSelection.cursor(end) });
+    view.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    const target = handleTargetAt(view.state, view.state.doc.toString().indexOf('## B') + 1)!;
+    view.dispatch({ selection: EditorSelection.range(target.from, target.to) });
+    const found = draggableRead(view)!;
+    const read = found.read.file;
+    const lands = found.run.gaps.filter((gap) => target.lands!(gap, read));
+    expect(lands.map((gap) => (gap.after ? 'end' : read.doc.lineAt(gap.at).text))).toEqual([
+      '# A',
+      '# D',
+      'end',
+    ]);
+  });
+});
+
 describe('a drag inside a selection (#2355)', () => {
   const doc = 'Cotton wicks, trimmed short, kept dry.\n';
 
   it('moves the selected text to where it is let go, and selects it there', () => {
     const editor = mount(doc);
     const from = doc.indexOf(' trimmed short,');
-    const to = from + ' trimmed short,'.length;
-    const move = textMove(editor.view.state, from, to, doc.indexOf('.'))!;
-    editor.view.dispatch({ ...move, userEvent: 'move.drop' });
+    const plan = textMovePlan(editor.view.state, from, from + ' trimmed short,'.length)!;
+    expect(moveText(editor.view, plan, doc.indexOf('.'))).toBe(true);
     expect(editor.getDoc()).toBe('Cotton wicks, kept dry trimmed short,.\n');
     const { main } = editor.view.state.selection;
     expect(editor.view.state.sliceDoc(main.from, main.to)).toBe(' trimmed short,');
@@ -171,28 +261,28 @@ describe('a drag inside a selection (#2355)', () => {
 
   it('moves nothing when let go inside the selection', () => {
     const editor = mount(doc);
-    expect(textMove(editor.view.state, 6, 12, 8)).toBeNull();
-    expect(textMove(editor.view.state, 6, 6, 20)).toBeNull();
+    const plan = textMovePlan(editor.view.state, 6, 12)!;
+    expect(dropPlace(editor.view.state, plan, 8)).toBeNull();
+    expect(textMove(plan, 8)).toBeNull();
+    expect(textMovePlan(editor.view.state, 6, 6)).toBeNull();
   });
 
   it('is a deletion and an insertion with Track Changes on, which Reject All takes back', () => {
     const editor = mount(doc, true);
     const from = doc.indexOf('kept dry');
-    const move = textMove(editor.view.state, from, from + 'kept dry'.length, 0)!;
-    editor.view.dispatch({ ...move, userEvent: 'move.drop' });
+    const plan = textMovePlan(editor.view.state, from, from + 'kept dry'.length)!;
+    moveText(editor.view, plan, 0);
     const text = editor.getDoc();
     expect(newestView(text).text).toBe('kept dryCotton wicks, trimmed short, .\n');
     expect(originalView(text).text).toBe(doc);
   });
 
-  it('lands the newest text, without the markers of the marks in it', () => {
-    const editor = mount('Lamp oil.\n');
-    const state = editor.view.state;
-    // As a paste of it would: the markers are not carried.
-    const withMark = state.update({
-      changes: { from: 0, insert: 'A <!--ins k3x9-->bright<!--/k3x9--> ' },
-    }).state;
-    const move = textMove(withMark, 0, withMark.doc.length - 1, withMark.doc.length);
-    expect(move?.changes[1]?.insert).not.toContain('<!--');
+  it('lands the newest text of the mover’s own marks with Track Changes on', () => {
+    const doc = file('A <!--ins k3x9-->bright<!--/k3x9--> lamp.\n\nOil.', { k3x9: 'ada' });
+    const editor = mount(doc, true);
+    const end = doc.indexOf(' lamp.');
+    const plan = textMovePlan(editor.view.state, 0, end)!;
+    expect(plan.verbatim).toBe(false);
+    expect(plan.insert).toBe('A bright');
   });
 });

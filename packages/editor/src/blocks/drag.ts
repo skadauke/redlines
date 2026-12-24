@@ -4,7 +4,13 @@
 // doesn't move is a click, which puts the caret there as ever. Escape lets the blocks go where they
 // were.
 
-import { EditorSelection, type Extension, StateEffect, StateField } from '@codemirror/state';
+import {
+  EditorSelection,
+  type EditorState,
+  type Extension,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -411,8 +417,12 @@ export function dragBlockAt(
   event: MouseEvent,
   onClick: () => void,
   options: {
-    /** The gaps it may land at, where not every one: a heading's section's (#2355). */
-    lands?: (gap: BlockGap) => boolean;
+    /**
+     * The gaps it may land at, where not every one: a heading's section's (#2355). Read on the
+     * state the run is read in, the file's (an open paragraph taken back), whose offsets the gaps
+     * are in.
+     */
+    lands?: (gap: BlockGap, state: EditorState) => boolean;
     /** Called when the press ends, however it ends. */
     onEnd?: () => void;
   } = {},
@@ -421,7 +431,9 @@ export function dragBlockAt(
   const doc = view.dom.ownerDocument;
   const win = doc.defaultView;
   const start = { x: event.clientX, y: event.clientY };
-  const pressed = view.state.doc;
+  // The document the drag is made on: the one pressed on, and once the block is selected, the one
+  // that selecting leaves (it takes an open paragraph back, #888).
+  let pressed = view.state.doc;
   let drag: BlockDrag | undefined;
   let y = event.clientY;
   // While the pointer is at the page's edge the page keeps scrolling, and the line follows.
@@ -455,9 +467,18 @@ export function dragBlockAt(
         selection: EditorSelection.range(range.from, range.to),
         userEvent: 'select',
       });
+      pressed = view.state.doc;
       const found = draggableRead(view);
       if (!found) return abandon();
-      drag = new BlockDrag(view, found.run, pageGeometry, found.read, options.lands);
+      const { lands } = options;
+      const read = found.read?.file ?? view.state;
+      drag = new BlockDrag(
+        view,
+        found.run,
+        pageGeometry,
+        found.read,
+        lands && ((gap) => lands(gap, read)),
+      );
     }
     drag.move(y);
     scroll.move(e.clientX, y);
