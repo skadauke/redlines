@@ -31,6 +31,7 @@ import { selectedCells } from '../table/cells.ts';
 import { tablesOf } from '../table/model.ts';
 import { alignCols, deleteCols, deleteRows, insertCols, moveCols, moveRows } from '../table/ops.ts';
 import { idFor, longDocument } from '../test-documents.ts';
+import { moveText, textMovePlan } from './text-drag.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -1708,3 +1709,83 @@ describe.skipIf(!process.env['REDLINES_COST'])(
     }, 120_000);
   },
 );
+
+// A drag of selected text with Track Changes off (#2460): the move is two changes in one step, and
+// costs what those two changes cost dispatched as one edit (the plan is read at the press, and not
+// timed); reading the newest view of the file, which costs its size, is left to Track Changes on,
+// which alone needs it. Held to 1.5 times the plain edit and two milliseconds, in a 0.65 MB file. A timing test: it runs with
+// REDLINES_COST set, and a run over the bound is timed twice more before it fails.
+describe.skipIf(!process.env['REDLINES_COST'])('the cost of a text drag', () => {
+  it('costs at most 1.5 times the same two changes as one edit, Track Changes off', () => {
+    const doc = documentOf(650_000, 200);
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, { doc, author: ada, tracking: false });
+    open.push(editor);
+    const { view } = editor;
+    forceParsing(view, view.state.doc.length, 10_000);
+    const word = 'brown fox';
+    // The words of paragraph 300, moved before paragraph 600's, and back.
+    const places = () => {
+      const text = view.state.doc.toString();
+      const from = text.indexOf(word, Math.floor(text.length / 3));
+      const at = text.indexOf(WORDS.slice(0, 3), Math.floor((text.length * 2) / 3));
+      return { from, to: from + word.length, at };
+    };
+    // Each move timed alone: the plan is read at the press, before the drag, and isn't timed.
+    type Move = (from: number, to: number, at: number) => () => void;
+    const time = (prepare: Move) => () => {
+      let took = 0;
+      const run = (from: number, to: number, at: number) => {
+        const act = prepare(from, to, at);
+        const start = performance.now();
+        act();
+        took += performance.now() - start;
+      };
+      for (let i = 0; i < 4; i++) {
+        const { from, to, at } = places();
+        run(from, to, at);
+        // Back where it was: it stands just before `at`, which moved back by its length.
+        run(at - word.length, at, from);
+      }
+      return took / 8;
+    };
+    const drag = time((from, to, at) => {
+      const plan = textMovePlan(view.state, from, to)!;
+      return () => moveText(view, plan, at);
+    });
+    // The same edit as one dispatch, the moved text selected where it lands and scrolled to, as
+    // the drag does.
+    const plain = time((from, to, at) => {
+      const insert = view.state.sliceDoc(from, to);
+      const landed = at > to ? at - (to - from) : at;
+      return () =>
+        view.dispatch({
+          changes: [
+            { from, to },
+            { from: at, insert },
+          ],
+          selection: EditorSelection.single(landed, landed + insert.length),
+          userEvent: 'move.drop',
+          scrollIntoView: true,
+        });
+    });
+    drag();
+    plain();
+    const attempt = (): Held => {
+      const ours: number[] = [];
+      const base: number[] = [];
+      for (let turn = 0; turn < 5; turn++) {
+        ours.push(drag());
+        base.push(plain());
+      }
+      return { ours: median(ours), limit: 1.5 * median(base) + 2 };
+    };
+    const result = held(attempt(), attempt);
+    console.log(
+      `cost: text drag, Track Changes off: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+    );
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(result.ours).toBeLessThan(result.limit);
+  }, 600_000);
+});

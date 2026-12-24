@@ -1334,7 +1334,9 @@ mode has no counterpart in the desktop app.
   own handles, and Plain has none. A press inside a selection of whole blocks drags them the same
   way; a press inside any other selection drags its text, as a picture is dragged: a caret in the
   drop line's blue stands where it would land among the words, its first words go with the
-  pointer, and letting go moves it there, selected, in one step to undo. That move is the text's
+  pointer, and letting go moves it there, selected, in one step to undo; letting go with ⌥ held
+  copies it there instead, as on the Mac (its newest text, typed in, tracked with Track Changes
+  on, and the text where it was stays as it is). That move is the text's
   deletion where it was and its insertion where it lands, as a cut and a paste are, tracked with
   Track Changes on by the rules every edit follows (it widens, or asks before going untracked,
   and where no host can ask, as in an embed, it moves nothing and says why), and the text that
@@ -1348,7 +1350,8 @@ mode has no counterpart in the desktop app.
   with them when Track Changes is off, and with it on stays on the deleted words where they were.
   With Track Changes off nothing is asked: text with no marker in it, moved out of or into a
   paragraph that starts with a marker, moves as the file has it. A piece that cuts a format or a mark in
-  two takes in the whole of it, so that it closes in both places (a paragraph that starts with a
+  two takes in the whole of it, so that it closes in both places, as does one that cuts an inline
+  HTML tag pair (`<b>` and `</b>`) or an entity (`&amp;`) (a paragraph that starts with a
   marker is read for its formats and code as the format reads it, without its markers), and text with marks in it lands
   after a mark it is dropped in, never in code. Plain has no text drag: there a press is the
   editor's own, whose drag moves the file's text as it is. Letting go inside the selection, or
