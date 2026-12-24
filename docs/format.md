@@ -2055,8 +2055,12 @@ holds such a block only where that can be told for sure: its lines are indented 
 where the text of their container starts, with blank lines between them, back to a blank line in
 the typed text, or to its start at the start of a line that has a blank line or no line above it;
 nothing follows the last of them on its line; and a blank line comes after it in the typed text,
-or, at its end, in a list or a quote, as after a fence. Other typed text with indented code in it
-is refused (`inside-code`), and so is code that the next line with text would go on.
+or, at its end, in a list or a quote, as after a fence. A line that starts with a tab within its
+first tab stop, typed in a quote or a list item, is left to the narrower write, as a line of the
+container (#2444's review); not where the line break before it leaves the quote, at the margin: it
+is code at the top level there, written whole as four spaces are (#2518). Other typed text with
+indented code in it is refused (`inside-code`), and so is code that the next line with text would
+go on.
 
 Typed text holds a fenced code block only where it can be told for sure how CommonMark reads it:
 the opening fence starts the text of a line, after a container prefix whose content column is

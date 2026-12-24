@@ -1561,6 +1561,10 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
     // (A tab within the first tab stop only: four spaces in front of it are code by themselves,
     // written whole as four spaces are, #2444's review, round 2.)
     if (!token || !('text' in token) || !/^ {0,3}\t/.test(token.text)) return false;
+    // (A line that the break takes out of a quote, at the margin, is code at the top level, and
+    // written whole as there, as four spaces are: lines pasted into another person's item in a
+    // quote, #2518.)
+    if (containerOf(i) === '' && goesOn.includes('>')) return false;
     return containerOf(i) !== '' || goesOn !== '';
   };
   const codeAt = (i: number): boolean =>

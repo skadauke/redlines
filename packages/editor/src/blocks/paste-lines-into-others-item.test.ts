@@ -188,3 +188,75 @@ describe('Shift-Return in a nested item under an item after a pending split: a h
     }
   }
 });
+
+// #2518: three lines, or a line after a tab, pasted into Bo's pending item in a quote or a callout.
+// A plain paste there goes in as it came (another person's change is in the quote, #2191): the lines
+// after a blank line are at the margin, out of the quote, and the tab makes code of the line. The
+// code is written whole, its closer on the line after it, as four spaces are (before, a tab was left
+// to the narrower write, which would put the closer in the code, and the quote was replaced with
+// Bo's marks in its old text).
+describe('lines pasted into Bo’s pending item in a quote (#2518)', () => {
+  const shapes = [
+    ['his bullet in a quote', '> text<!--ins m2bd--><!--split n8fx-->⏎>⏎> - ‸<!--/m2bd-->', '  '],
+    [
+      'his numbered item in a quote',
+      '> text<!--ins m2bd--><!--split n8fx-->⏎>⏎> 1. ‸<!--/m2bd-->',
+      '   ',
+    ],
+    [
+      'his bullet in a callout',
+      '> [!NOTE]⏎> text<!--ins m2bd--><!--split n8fx-->⏎>⏎> - ‸<!--/m2bd-->',
+      '  ',
+    ],
+  ] as const;
+  const pinned: Record<string, string> = {
+    'his bullet in a quote|pqa⏎⏎\tpqb':
+      '> text<ins><split>⏎>⏎> - </ins><ins>⏎>   pqa<split>⏎⏎\tpqb⏎</ins>',
+    'his bullet in a quote|pqa⏎⏎  pqb⏎⏎  pqc':
+      '> text<ins><split>⏎>⏎> - </ins><ins>⏎>   pqa⏎⏎  pqb⏎⏎  pqc</ins>',
+  };
+  for (const [where, shape, indent] of shapes) {
+    for (const paste of [
+      `pqa⏎⏎${indent}pqb⏎⏎${indent}pqc`,
+      'pqa⏎⏎\tpqb',
+      'pqa⏎⏎\tpqb⏎⏎\tpqc',
+      'pqa⏎⏎    pqb',
+    ]) {
+      for (const eol of ['lf', 'crlf'] as const) {
+        it(`${where}: ${paste}, ${eol}`, () => {
+          const crlf = (d: string) => (eol === 'crlf' ? d.replaceAll('⏎', '\r\n') : d);
+          const doc = crlf(shape + LEDGER(['m2bd', 'n8fx']));
+          const result = runScript({
+            name: `${where} ${paste} ${eol}`,
+            doc,
+            keys: [{ paste: paste.replaceAll('⏎', '\n') }],
+            tc: true,
+            expect: {},
+          });
+          expect(result.refusals).toEqual([]);
+          const marks = parse(result.file).marks;
+          for (const id of ['m2bd', 'n8fx']) {
+            expect(marks.find((mark) => mark.id === id)?.entry.by, `${id} live and Bo's`).toBe(
+              'bo',
+            );
+          }
+          expect(result.file.includes('-\\-'), 'no mark in a payload').toBe(false);
+          expect(result.file.includes('\r\n')).toBe(eol === 'crlf');
+          expectSound(`${where}: ${paste}`, result.file);
+          // The newest view is the paste as it came, at the caret.
+          const plain = shape.replace(/<!--[^>]*-->/g, '').replaceAll('⏎', '\n');
+          const at = plain.indexOf('‸');
+          const pasted = paste.replaceAll('⏎', eol === 'crlf' ? '\r\n' : '\n');
+          expect(lf(newestView(result.file).text).trimEnd()).toBe(
+            lf(plain.slice(0, at) + pasted + plain.slice(at + 1)).trimEnd(),
+          );
+          const pin = pinned[`${where}|${paste}`];
+          if (pin !== undefined) {
+            expect(lf(result.caret).replace('‸', '').replace(/⏎+$/, '')).toBe(pin);
+          }
+          checkInvariants(result);
+        });
+      }
+    }
+  }
+});
