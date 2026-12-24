@@ -88,6 +88,7 @@ const COMMANDS: &[&str] = &[
     "open_preferences",
     "open_quick_look_settings",
     "open_welcome",
+    "open_welcome_document",
     "open_window",
     "opened_files",
     "paste_in_field",
