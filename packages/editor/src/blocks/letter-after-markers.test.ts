@@ -43,3 +43,24 @@ describe('a letter after another person’s marks that are all of an item’s te
           );
         }
 });
+
+// A line break typed there is no text on the line: the check is not loosened for it, and Return
+// after two of Bo's deletions under a line of text is asked about as before. Let off, the repair
+// put the next item under the new one, `Intro text<!--split …-->⏎⏎- ⏎- <!--del cq29 pw-->⏎  <!--del
+// cq28 xy-->⏎  - three`.
+describe('Return after another person’s marks that are all of an item’s text (#2546)', () => {
+  const two = `\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  cq29: {by: bo, ${AT}}\n  cq28: {by: bo, ${AT}}\n-->\n`;
+  for (const nl of ['\n', '\r\n'])
+    it(`two deletions under a line of text${nl === '\r\n' ? ', CRLF' : ''}: no item moves under another`, () => {
+      const body = 'Intro text\n- <!--del cq29 pw--><!--del cq28 xy-->‸\n- three';
+      const doc = `${body}${two}`.replaceAll('\n', nl);
+      const run = runScript(
+        { name: 'two deletions', doc, keys: ['Enter'], tc: true, expect: {} },
+        { light: true },
+      );
+      expect(run.file).not.toMatch(/\n {2}- three/);
+      expect(run.file.split(/\r?\n\r?\n<!-- redlines/)[0]).toBe(
+        body.replace('‸', '').replaceAll('\n', nl),
+      );
+    });
+});

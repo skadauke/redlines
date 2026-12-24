@@ -5762,7 +5762,10 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
   // (Nor one that, with no text after it, is all of an item's text on its line, `- <!--del cq29
   // pw-->`, which the parse reads as an HTML block: it stays alone on the bullet's line and text
   // typed after it goes under it at the content column, §3.3's form, #2546.)
-  for (const id of markersOnlyItemOpeners(plan.text, plan.parsed)) startedLine.add(id);
+  // (Only for text typed on the line: no line break, which would give the item's lines another
+  // shape than the form, and no split.)
+  const onLine = plan.breaks.size === 0 && !plan.changes.some((c) => /[\r\n]/.test(c.insert));
+  if (onLine) for (const id of markersOnlyItemOpeners(plan.text, plan.parsed)) startedLine.add(id);
   for (const [id, count] of carriers(parsed.marks, after)) {
     if (grown(id)) continue;
     if (startedLine.has(id) && segments.get(id) === had.get(id)) continue;
