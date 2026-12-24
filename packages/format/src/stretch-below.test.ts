@@ -132,7 +132,8 @@ const ROWS: [string, string, string, string][] = [
     'task/para/gap+ins-one',
     "before⏎⏎- [ ] one<!--ins k3x9--> bo<!--/k3x9-->⏎- [x] two⏎⏎‸⏎⏎para after⏎⏎<!-- redlines⏎# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.⏎version: 1⏎people:⏎  bo: {name: Bo}⏎marks:⏎  k3x9: {by: bo, at: 2026-10-30T09:00Z}⏎-->⏎",
     '- pqa\n- pqb\n\nA sentence.',
-    'before⏎⏎- [ ] one<!--ins k3x9--> bo<!--/k3x9-->⏎- [x] two<!--sub m7zd \\n\\n-->⏎⏎- pqa⏎- pqb⏎⏎A sentence.<!--/m7zd-->⏎⏎para after⏎',
+    // (since the Epic's #2473 and #2522, the item's text goes into the replacement here)
+    'before⏎⏎- [ ] one<!--ins k3x9--> bo<!--/k3x9-->⏎- [x] <!--sub m7zd two\\n\\n-->⏎  two⏎⏎- pqa⏎- pqb⏎⏎A sentence.<!--/m7zd-->⏎⏎para after⏎',
   ],
   [
     'loose/para/gap+ins-one',
