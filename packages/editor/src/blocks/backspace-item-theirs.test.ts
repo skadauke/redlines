@@ -12,6 +12,7 @@ const FIRST_LINE =
   "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
 const UNDERLINE =
   "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
+const IN_FRONT = "Changes in front of a line's bullet, quote mark or heading # can't be tracked.";
 const ASKED =
   "This change can't be tracked without taking in the pending changes and comments next to it.";
 const MARK =
@@ -149,9 +150,12 @@ describe('#2451: Bo’s change past the outermost container, where the write rea
           '> > ‸# Harbor lamp fog⏎> >⏎> > Ledger THEIRS.',
         ]) {
           const result = runScript({ ...script(at(doc)), ids: MANY });
-          // Asked, or (Bo's split in the paragraph after) said no as the Epic already did, on the
-          // file's first line and under a paragraph: the file as it was, Bo's mark live.
-          expect([[ASKED], [FIRST_LINE], [UNDERLINE]], doc).toContainEqual(result.refusals);
+          // Asked, or (Bo's split) said no as the Epic already did: on the file's first line, under
+          // a paragraph, and in front of a heading's # two quotes deep. The file as it was, Bo's
+          // mark live.
+          expect([[ASKED], [FIRST_LINE], [UNDERLINE], [IN_FRONT]], doc).toContainEqual(
+            result.refusals,
+          );
           expect(result.file, doc).toBe(result.start);
         }
       });
