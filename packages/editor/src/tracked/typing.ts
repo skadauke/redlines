@@ -82,6 +82,7 @@ import {
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
+  TAKES_IN,
   THEIRS_TAKEN_IN,
   theirsInTheWayOf,
   standsWhole,
@@ -2185,6 +2186,12 @@ function trackedSpec(
       ) {
         const asked = acceptedTracked(tr, edits, backward, error);
         if (asked) return asked;
+        // On a lazy line, where the edit can't be tracked after their change is accepted either:
+        // asked to be made without tracking, which keeps their change as it is (#2445).
+        if (error.message === THEIRS_TAKEN_IN) {
+          const untracked = askedUntrackable(tr, plain, backward, TAKES_IN);
+          if (untracked) return untracked;
+        }
       }
       return refused(tr, error);
     }

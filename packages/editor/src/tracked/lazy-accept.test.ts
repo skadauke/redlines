@@ -29,7 +29,7 @@ function load(doc: string, answers: UntrackedAnswer[]) {
       doc,
       author: { handle: 'ada', name: 'Ada' },
       tracking: true,
-      view: 'markup',
+      view: 'redlines',
       askUntracked: {
         ask: (reason, words) => {
           asked.push({ reason, words });
@@ -76,4 +76,33 @@ describe('#2445: a key on a lazy line that would take Bo’s change in asks to a
       }
     });
   }
+});
+
+describe('#2445: where only Bo’s comment is in the way, it asks to make the edit without tracking', () => {
+  it('keeps his comment as it is', async () => {
+    const shape = 'pa <!--cmt c8d2-->ra\n‸2. cd<!--/c8d2--> ef\n';
+    const doc = `${shape.replace('‸', '')}\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  c8d2:\n    by: bo\n    at: 2026-12-22T09:30Z\n    text: |-\n      A note.\n-->\n`;
+    const { editor, asked } = load(doc, ['make']);
+    editor.view.dispatch({ selection: { anchor: shape.indexOf('‸') } });
+    editor.view.dispatch(editor.view.state.replaceSelection('x'), { userEvent: 'input.type' });
+    await tick();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.reason).not.toBe('accept-pending');
+    expect(body(editor.getDoc())).toBe('pa <!--cmt c8d2-->ra\nx2. cd<!--/c8d2--> ef\n');
+  });
+});
+
+describe('#2445: where the edit can’t be tracked after Bo’s change is accepted either', () => {
+  it('asks to make it without tracking, which keeps his change', async () => {
+    // A letter that makes a heading's line a lazy line of the paragraph above: refused at the base
+    // without his change too.
+    const doc = file('pa ra\n# cd <!--ins k3x9-->bo<!--/k3x9--> ef\n', { k3x9: 'bo' });
+    const { editor, asked } = load(doc, ['make']);
+    editor.view.dispatch({ selection: { anchor: 'pa ra\n'.length } });
+    editor.view.dispatch(editor.view.state.replaceSelection('x'), { userEvent: 'input.type' });
+    await tick();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.reason).not.toBe('accept-pending');
+    expect(body(editor.getDoc())).toBe('pa ra\nx# cd <!--ins k3x9-->bo<!--/k3x9--> ef\n');
+  });
 });

@@ -163,6 +163,7 @@ import {
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
+  theirsTakenInMessage,
   theirsTakenInSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
@@ -6237,20 +6238,28 @@ export function trackedEdits(
       ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
       : editsWidening(text, edits, ctx, true);
   const taken = theirsTakenInSoFar();
+  // Another person's mark was in the way of a write on a lazy line: another writer's write, or its
+  // refusal, is not the answer: their change is theirs to accept, or their comment kept by an edit
+  // without tracking, as where no writer makes one (#2445).
+  const theirsInTheWay = () => {
+    if (theirsTakenInSoFar() === taken) return;
+    throw theirsTakenInMessage() === TAKES_IN
+      ? new EditError(TAKES_IN, 'no-legal-placement')
+      : new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+  };
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
       written = write();
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
+      theirsInTheWay();
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
       if (bare) return bare;
       throw error;
     }
     const made = leadWrittenAsNothing(text, edits, ctx, written) ?? written;
-    // Another person's mark was in the way of a write on a lazy line, and the write is another
-    // writer's: theirs to accept, as where no writer makes one (#2445).
-    if (theirsTakenInSoFar() !== taken) throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    theirsInTheWay();
     return made;
   });
 }

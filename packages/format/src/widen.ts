@@ -54,7 +54,7 @@ import {
   shapeOf,
   unitsOf,
 } from './widen-units.ts';
-import { THEIRS_TAKEN_IN } from './takes-in.ts';
+import { TAKES_IN, THEIRS_TAKEN_IN } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, Range, TextChange } from './types.ts';
@@ -164,7 +164,19 @@ export function widen(
       .marks.filter((mark) => mark.entry.by !== ctx.author.handle)
       .map((mark) => mark.id),
   );
-  const folds = (done: Widened) => done.held.some((id) => theirs.has(id));
+  // Their comments have nothing to accept: an edit that only those are in the way of is asked to be
+  // made without tracking, which keeps them (`TAKES_IN`).
+  const comments = new Set(
+    parse(text)
+      .marks.filter((mark) => mark.kind === 'cmt')
+      .map((mark) => mark.id),
+  );
+  let changesHeld = false;
+  const folds = (done: Widened) => {
+    const held = done.held.filter((id) => theirs.has(id));
+    if (held.some((id) => !comments.has(id))) changesHeld = true;
+    return held.length > 0;
+  };
   const original = ctx.random;
   const drawn: Uint8Array[] = [];
   const recording: EditContext = original
@@ -184,7 +196,7 @@ export function widen(
     const done = asBeforeLazyItemLines(() => widenAsRead(text, edits, ctx, beside, blocks));
     if (!folds(done)) return done;
     heard.length = told;
-    throw theirsTakenIn();
+    throw theirsTakenIn(changesHeld);
   }
   const view = newestView(text);
   const lo = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
@@ -230,7 +242,7 @@ export function widen(
       if (attempt !== tries[0]) first ??= error;
     }
   }
-  if (folded || !first) throw theirsTakenIn();
+  if (folded || !first) throw theirsTakenIn(changesHeld);
   throw first;
 }
 
@@ -240,9 +252,16 @@ export function widen(
 let theirsTakenInCount = 0;
 export const theirsTakenInSoFar = (): number => theirsTakenInCount;
 
-function theirsTakenIn(): EditError {
+let theirsTakenInWhy = THEIRS_TAKEN_IN;
+/** Why the last edit that `theirsTakenInSoFar` counts was refused. */
+export const theirsTakenInMessage = (): string => theirsTakenInWhy;
+
+function theirsTakenIn(changes: boolean): EditError {
   theirsTakenInCount++;
-  return new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+  theirsTakenInWhy = changes ? THEIRS_TAKEN_IN : TAKES_IN;
+  return changes
+    ? new EditError(THEIRS_TAKEN_IN, 'no-legal-placement')
+    : new EditError(TAKES_IN, 'no-legal-placement');
 }
 
 /** The lines a write of the units before #2445 must stay in (`widen`): the ladder ends past them. */
