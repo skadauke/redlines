@@ -57,6 +57,14 @@ const SHAPES: Record<string, string> = {
     '> one\n>\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,
   'a blank line between items': '> - one\n>\n> - two',
   'two blank lines': '> one <!--ins wq3m-->new<!--/wq3m-->\n>\n> \n> two' + LEDGER,
+  // Under an empty item: in front of the paragraph below.
+  'under an empty item': '> - \n>\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,
+  'under an empty item with no space': '> -\n>\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,
+  'under an empty item after an item':
+    '> - a\n> -\n>\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,
+  'under an empty numbered item': '> 1.\n>\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,
+  'under an empty item, in a quote in a quote':
+    '> > -\n> >\n> > two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER,
 };
 
 describe('a letter typed at the start of a blank quote line (#2419)', () => {
@@ -149,6 +157,19 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
     const editor = load('> - one\n> - \n> - two', false);
     typeAt(editor, editor.view.state.doc.line(2).from, 'x');
     expect(editor.view.state.doc.toString()).toBe('> - one\n> - x\n> - two');
+  });
+
+  it('under an empty item, a second letter goes on after the first, in one insertion', () => {
+    const doc = '> -\n>\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER;
+    const editor = load(doc, true);
+    typeAt(editor, editor.view.state.doc.line(2).from, 'x');
+    const { head } = editor.view.state.selection.main;
+    editor.view.dispatch(editor.view.state.replaceSelection('y'), { userEvent: 'input.type' });
+    const text = editor.view.state.doc.toString();
+    expect(text.split('\n\n<!-- redlines')[0]).toMatch(
+      /^> -\n>\n> <!--ins (\w{4})-->\n>\n> xy<!--\/\1--><!--split \w{4}-->\n>\n> two <!--ins wq3m-->new<!--\/wq3m-->$/,
+    );
+    expect(editor.view.state.selection.main.head).toBe(head + 1);
   });
 
   it('in a code block in a quote, nothing moves', () => {

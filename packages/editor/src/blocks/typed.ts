@@ -37,6 +37,7 @@ import {
 } from '../tracked/field.ts';
 import { trackingField } from '../tracked/typing.ts';
 import { textStart } from './edits.ts';
+import { caretAfterText } from './keys.ts';
 import { blockAt, isGapLine, treeThrough } from './structure.ts';
 
 /** A transaction's annotations (CodeMirror reads them by type only; a transaction keeps a list). */
@@ -448,14 +449,18 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   // Changes on it is one insertion after the block above, and the blocks around it are no part of
   // the change. Over more blank lines of the quote, it is written after the nearest block above.
   // A quote whose first lines are blank has no block above to write after, and the line is left as
-  // it is, as after an empty item, which is no block's last line of text (#2419).
+  // it is (#2419).
   let n = line.number - 1;
   while (n >= 1 && /^(?: {0,3}>[ \t]?)+$/.test(start.doc.line(n).text)) n--;
   if (n < 1) return tr;
   const above = start.doc.line(n);
   const aboveLead = LEAD.exec(above.text)?.[0] ?? '';
-  if (!/\S/.test(above.text.slice(aboveLead.length))) return tr;
   const bare = marks.replace(/[ \t]+$/, '');
+  // An empty item is a block above too (#2419).
+  const emptyText = !/\S/.test(above.text.slice(aboveLead.length));
+  if (emptyText && !/(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.test(aboveLead.slice(bare.length))) {
+    return tr;
+  }
   // After an item's line, where the block below goes on in the item: at the item's content column,
   // so that the list goes on around the new paragraph.
   const below = start.doc.lines > line.number ? start.doc.line(line.number + 1).text : '';
@@ -476,6 +481,22 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     if (spanning !== close.to || !(next === '' || /^(?: {0,3}>[ \t]?)*$/.test(next))) return tr;
     if (!close.text.startsWith(bare)) return tr;
     from = close.to;
+  }
+  // Under an empty item, the paragraph is written in front of the block below. After the item, a
+  // marker can't stand at the end of an item with no space after its marker (`> -`), and the
+  // paragraph would be written with the blocks around it, another person's changes in them taken
+  // in. The caret goes after the letter, which the tracked layer's caret would leave behind.
+  if (emptyText) {
+    const next = start.doc.lines > line.number ? start.doc.line(line.number + 1) : undefined;
+    if (spanning !== undefined || !next?.text.startsWith(bare)) return tr;
+    const at = next.from + bare.length;
+    return {
+      changes: { from: at, insert: ` ${typed}\n${bare}\n${bare}` },
+      selection: EditorSelection.cursor(at + 1 + typed.length),
+      annotations: [...annotationsOf(tr), caretAfterText(next.from, `${bare} ${typed}`)],
+      effects: tr.effects,
+      scrollIntoView: tr.scrollIntoView,
+    };
   }
   const insert = `\n${bare}\n${prefix}${typed}`;
   const end = from + insert.length;

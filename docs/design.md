@@ -2652,7 +2652,9 @@ syntax Markdown needs, and never shows them.
   a click lands at either end). A blank line under another or under a hard break, where Return or
   Shift-Return opens an empty line, is left as typed. The paragraph has blank `>` lines around it
   and is written after the nearest block above; after an item whose paragraphs go on below the
-  blank line, at the item's content column, so that the list goes on around it. Typed on the blank
+  blank line, at the item's content column, so that the list goes on around it; under an empty
+  item, in front of the block below, since no change may start at the end of an item with nothing
+  after its marker. Typed on the blank
   line itself it would join the blocks around it. Inside another person's pending change that
   spans the blocks around the blank line, the paragraph is written after the change's closer where
   that ends its paragraph, and otherwise the key writes as before, never parting their change in
