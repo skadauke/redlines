@@ -796,6 +796,10 @@ export const baseThemeSpec: ThemeSpec = {
     paddingLeft: `calc(var(--rl-hang) * ${MONO})`,
     textIndent: `calc(var(--rl-hang) * -${MONO})`,
   },
+  // An item in a quote (#2505) hangs after the quote's bar and padding, as it does at the margin.
+  '.rl-quote.rl-hang': {
+    paddingLeft: `calc(var(--rl-quote-in) + var(--rl-hang) * ${MONO})`,
+  },
   // A box in a list item (a Quarto callout, #1538; code and a quote, #1551): it starts where the
   // item's text does, `--rl-box` columns in at the text's size (a heading's columns are wider), and
   // its lines start inside the box's padding. A line indented past the box hangs there as it would
