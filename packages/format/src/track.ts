@@ -185,7 +185,7 @@ import { indentedCodeBlocks } from './indented-code.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
-import { TAKES_IN } from './takes-in.ts';
+import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
 import { scopeOf } from './widen-scope.ts';
 import { atWrappedLine, wrappedLineStart } from './wrapped-line.ts';
 import type {
@@ -644,7 +644,15 @@ function beforeTheirsAtItemStart(plan: Plan, position: number, trail: string): n
   const first = plan.markers.find((m) => m.from === start && segmentOf(m) !== undefined);
   if (!first) return undefined;
   const line = plan.text.slice(lineStart(plan.text, start), start);
-  return ITEM_PREFIX_ALONE.test(line) ? start : undefined;
+  if (!ITEM_PREFIX_ALONE.test(line)) return undefined;
+  // Only where text follows, which goes down with their change: on the next line after a carrier,
+  // or on this line after the caret. Where their change is all of the item's text (a deletion
+  // with nothing after it but white space or markers), the split goes after it, and their change
+  // stays in its item (#2539).
+  if (segmentOf(first)?.carrier) return start;
+  const end = plan.text.indexOf('\n', position);
+  const rest = plan.text.slice(position, end < 0 ? plan.text.length : end);
+  return /\S/.test(rest.replace(/<!--[^]*?-->/g, '')) ? start : undefined;
 }
 
 /** The place for breaks that are typed with no text: after the markers that stand there, so that
@@ -1111,7 +1119,8 @@ export function pendingInTheWay(error: EditError): boolean {
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
-    error.message === GRID_THEIRS
+    error.message === GRID_THEIRS ||
+    error.message === THEIRS_FIRST
   );
 }
 
