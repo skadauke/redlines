@@ -30,20 +30,20 @@ test.describe('the palette in the toolbar @views', () => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean' });
     await search(j, 'unordered list');
     await expect(toolbar(j).locator('.rl-toolbar-input')).toBeFocused();
-    expect(await names(j)).toEqual(['Make Bulleted List']);
+    expect(await names(j)).toEqual(['Bulleted List']);
     expect(await isOpaque(toolbar(j))).toBe(true);
     await j.shot('unordered-list');
     // "ordered list" is whole-word: it finds the numbered list, not the bulleted one.
     await j.page.locator('.rl-toolbar-input').fill('ordered list');
-    expect(await names(j)).toEqual(['Make Numbered List']);
+    expect(await names(j)).toEqual(['Numbered List']);
     await j.page.locator('.rl-toolbar-input').fill('todo');
-    expect(await names(j)).toEqual(['Make Checklist']);
+    expect(await names(j)).toEqual(['Checklist']);
     await j.page.locator('.rl-toolbar-input').fill('h2o');
     expect(await names(j)).toEqual(['Subscript']);
     await j.page.locator('.rl-toolbar-input').fill('picture');
     // File › Save a Copy with Pictures Inside… is found too (#1604), after the command a person
     // who types "picture" most likely means.
-    expect(await names(j)).toEqual(['Insert Image', 'Save a Copy with Pictures Inside']);
+    expect(await names(j)).toEqual(['Image', 'Save a Copy with Pictures Inside']);
     await j.shot('picture');
   });
 
@@ -99,7 +99,7 @@ test.describe('the palette in the toolbar @views', () => {
     expect(await names(j)).toEqual(expect.arrayContaining(['Larger Text', 'Smaller Text']));
     await j.page.locator('.rl-toolbar-input').fill('preferences');
     expect(await names(j)).toEqual(
-      expect.arrayContaining(['Open Preferences', 'Open Agents Preferences']),
+      expect.arrayContaining(['Preferences', 'Open Agents Preferences']),
     );
     await j.shot('menu-preferences');
   });

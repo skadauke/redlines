@@ -1,5 +1,5 @@
 /*
- * The sheet's base, for the Welcome mode of the Preferences window (preferences/main.ts, onboarding.ts):
+ * The sheet's base, for the first run's window (welcome/main.ts, onboarding.ts, #2350):
  * the document window's alert sheet (styles.css) drawn over a window that has no such stylesheet.
  * The same card, in the theme's tokens.
  */

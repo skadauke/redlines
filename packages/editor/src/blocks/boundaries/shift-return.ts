@@ -320,11 +320,7 @@ export const SHIFT_RETURN: Row[] = [
     odd: 'the first line of a callout',
     file: '> [!NOTE]⏎>⏎> x⏎>⏎> apples pears⏎',
   },
-  {
-    odd: 'the first line of a code block',
-    file: '```⏎⏎xapples pears⏎```⏎',
-    known: { on: { issue: 2019, file: '```⏎⏎xapples pears⏎```⏎⏎' } },
-  },
+  { odd: 'the first line of a code block', file: '```⏎⏎xapples pears⏎```⏎' },
   { odd: 'a table cell', file: '| a | b |⏎| - | - |⏎| <br>xapples pears | c |⏎' },
   { odd: 'an item after a picture', file: '- ![a](p.png)⏎- \\⏎  xapples pears⏎' },
   {

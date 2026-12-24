@@ -308,6 +308,12 @@ export function forgetWidenings(count: number): void {
   heard.splice(count);
 }
 
+/** Forgets the units heard from `from` up to `to` (`widenedSoFar` counts): a write tried and
+ * written, then given up for one tried after it. */
+export function forgetWideningsBetween(from: number, to: number): void {
+  heard.splice(from, Math.max(0, to - from));
+}
+
 /**
  * Names the units heard while `write` ran as tables: a grid table of pandoc is a paragraph to the
  * parser, and a table to the person who is told what was replaced (format §9.7).
@@ -1056,6 +1062,18 @@ function tryRung(
   if (text.slice(rung.to, bodyEnd).trim() === '') {
     viewTo = Math.max(viewTo, view.text.replace(/\s+$/, '').length);
   }
+  // Items written past a list's blank lines, made from the list's end (`itemsFromListAbove`,
+  // #2215): the unit takes in the blank lines the edit replaces, in the view and in the file. No
+  // other edit does.
+  let rungTo = rung.to;
+  for (const edit of edits) {
+    if (!(edit as ListAboveEdit).listAbove || edit.from > viewTo || edit.to <= viewTo) continue;
+    if (view.text.slice(viewTo, edit.to).trim() !== '') continue;
+    const sourceTo = view.map.toSource(edit.to, -1);
+    if (sourceTo < rungTo || text.slice(rungTo, sourceTo).trim() !== '') continue;
+    viewTo = edit.to;
+    rungTo = sourceTo;
+  }
   if (edits.some((edit) => edit.from < viewFrom || edit.to > viewTo)) return giveUp('span');
   let now = applyChanges(
     view.text.slice(viewFrom, viewTo),
@@ -1063,7 +1081,7 @@ function tryRung(
   );
   // Nothing left of the unit is a deletion of it, not a replacement.
   if (now.trim() === '') return giveUp('empty');
-  const range = { from: rung.lineFrom, to: rung.to };
+  const range = { from: rung.lineFrom, to: rungTo };
   // The new text is one unit of the kind the old one was: an edit that makes an item two, or takes
   // a block of it out of its container, is a change of the unit around it.
   // A list at the top of the document may become several lists: nothing around it holds them (an
@@ -1091,7 +1109,7 @@ function tryRung(
       !encloses(mark, region),
   );
   const from = rung.from;
-  const to = rung.to;
+  const to = rungTo;
   let old = text.slice(from, to);
   if (own.length > 0) {
     // The unit holds its marks whole, so they are decided in it as a file of its own, with the
@@ -1326,7 +1344,9 @@ function tryRung(
     text: done,
     id,
     unit: {
-      kind: rung.kind,
+      // An item's text that takes in the items written below its list (#2215) is told as the list
+      // item it is, not as a paragraph.
+      kind: rungTo !== rung.to && rung.kind === 'block' ? 'item' : rung.kind,
       rung: index,
       from: rung.from,
       to: rung.to,
@@ -1388,7 +1408,15 @@ function sameFrame(
     top.every(
       (unit, i) =>
         unit.kind === 'list' ||
-        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')),
+        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')) ||
+        // (indented code between them, which text that left the list can read as, #2291: not
+        // last, where the replacement's closer would follow it, and only where no other person's
+        // change is in the list's lines, which the replacement would fold into its old text)
+        (unit.kind === 'code' &&
+          paragraphFirst &&
+          i > 0 &&
+          i < top.length - 1 &&
+          top[0]?.kind === 'list'),
     )
   ) {
     return true;
@@ -2018,6 +2046,9 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
       .slice(start, edit.from)
       .replace(/<!--[^]*?-->/g, '')
       .replace(/^[ \t]*(?:>[ \t]*)*/, '');
+    // Items written on an empty line below a list, past a blank line (#2215): the insertion's opener
+    // alone on its line between them would end the list, which the newest view goes on.
+    if (itemsBelowList(text, edit, start)) return true;
     // A key typed into an empty line (a block start typed into an empty paragraph or item) is the
     // typed-syntax code's, not this check's.
     const typed =
@@ -2060,6 +2091,134 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
 }
 
 /**
+ * Whether `edit` writes lines that start with a list marker on an empty line (quote markers aside)
+ * whose nearest line with text above it, past blank lines, is a list's line: an item, or an item's
+ * indented later line. Only the blank lines between are read.
+ */
+function itemsBelowList(text: string, edit: TextChange, start: number): boolean {
+  if (edit.from !== edit.to || !edit.insert.includes('\n') || !LIST_LINE.test(edit.insert)) {
+    return false;
+  }
+  // (Items that end in a line break, or a run of blank lines above them, keep what they had.)
+  if (/\n$/.test(edit.insert)) return false;
+  if (!/^[ \t>]*$/.test(text.slice(start, edit.from))) return false;
+  if (!/^[ \t>]*(?:\r?\n|$)/.test(text.slice(edit.from))) return false;
+  if (start < 2) return false;
+  const blank = lineStart(text, start - 1);
+  if (/[^ \t>\r\n]/.test(text.slice(blank, start)) || blank < 1) return false;
+  const line = text.slice(lineStart(text, blank - 1), blank - 1).replace(/\r$/, '');
+  if (!LIST_LINE.test(line) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(line)) return false;
+  // A change's marker in the list keeps the write it had: the list's replacement would hold that
+  // change in its old text. Only the list's lines are read, up to its first.
+  // A list's item must be above: lines indented under code are no list's.
+  let firstItem: string | undefined;
+  for (let end = blank - 1; end > 0;) {
+    const from = lineStart(text, end);
+    const here = text.slice(from, end);
+    if (here.includes('<!--')) return false;
+    if (/^[ \t>]*\r?$/.test(here)) {
+      const above = from > 0 ? text.slice(lineStart(text, from - 1), from - 1) : '';
+      if (!LIST_LINE.test(above) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(above)) break;
+    } else if (LIST_LINE.test(here)) firstItem = here;
+    else if (!/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(here)) break;
+    end = from - 1;
+  }
+  return firstItem !== undefined;
+}
+
+/**
+ * Whether a change's marker (anyone's) is in the block after the items `edit` writes below a list,
+ * past the blank lines: the list's own unit would take that block in (#2215).
+ */
+export function markerAfterItems(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    let at = text.indexOf('\n', edit.from);
+    let seen = false;
+    while (at >= 0 && at < text.length) {
+      const next = text.indexOf('\n', at + 1);
+      const here = text.slice(at + 1, next < 0 ? text.length : next);
+      if (here.startsWith('<!-- redlines')) break;
+      if (/^[ \t>]*\r?$/.test(here)) {
+        if (seen) break;
+      } else {
+        if (here.includes('<!--')) return true;
+        seen = true;
+      }
+      at = next;
+    }
+    return false;
+  });
+}
+
+/** A list line's quote depth, its marker's column after the quotes, and the marker's kind (the
+ * bullet, or the number's delimiter); undefined for a line that is no item's. */
+function itemShape(line: string): string | undefined {
+  const found = /^((?:[ \t]*>)*)([ \t]*)([-*+]|\d{1,9}([.)]))(?:[ \t]|$)/.exec(line);
+  if (!found) return undefined;
+  const depth = (found[1]!.match(/>/g) ?? []).length;
+  return `${depth}|${found[2]!.replace(/^ /, '').length}|${found[4] ?? found[3]}`;
+}
+
+/**
+ * Whether the items each edit of `itemsFromListAbove`'s writes below a list join that list: their
+ * first line is an item at the column of an item of the list, in the same quote, with the same kind
+ * of marker (`-`, `*`, `+`, or a number's `.` or `)`). Lines that start another list, or none, read
+ * apart from it, and their insertion is written as typed (#2319's review).
+ */
+export function itemsJoinListAbove(text: string, edits: readonly TextChange[]): boolean {
+  return edits.every((edit) => {
+    const start = lineStart(text, edit.from);
+    if (!itemsBelowList(text, edit, start)) return true;
+    const first = text.slice(start, edit.from) + edit.insert.split('\n')[0]!;
+    const shape = itemShape(first);
+    if (shape === undefined) return false;
+    // A line between in fewer quotes ends the quote: items in a quote below it start another.
+    const depth = Number(shape.split('|')[0]);
+    const quotes = (line: string) => (/^(?:[ \t]*>)*/.exec(line)![0].match(/>/g) ?? []).length;
+    let end = start - 1;
+    while (end > 0) {
+      const from = lineStart(text, end);
+      const here = text.slice(from, end).replace(/\r$/, '');
+      if (quotes(here) < depth) return false;
+      if (itemShape(here) === shape) return true;
+      if (here.trim() !== '' && !/^[ \t>]+/.test(here) && itemShape(here) === undefined) break;
+      end = from - 1;
+    }
+    return false;
+  });
+}
+
+/** An edit `itemsFromListAbove` made, which the list's unit takes in with its blank lines. */
+type ListAboveEdit = TextChange & { listAbove?: true };
+
+/**
+ * `edits` with each that writes items below a list (`itemsBelowList`) starting at the end of the
+ * list's last line, the blank lines between taken into its text: the same edit, which the list's
+ * unit holds where no block follows it (the end of the file). Undefined where none does.
+ */
+export function itemsFromListAbove(
+  text: string,
+  edits: readonly TextChange[],
+): TextChange[] | undefined {
+  let any = false;
+  const out = edits.map((edit) => {
+    const start = lineStart(text, edit.from);
+    if (!itemsBelowList(text, edit, start)) return edit;
+    const from = lineStart(text, start - 1);
+    const end = from - (text[from - 2] === '\r' ? 2 : 1);
+    any = true;
+    const made: ListAboveEdit = {
+      from: end,
+      to: edit.to,
+      insert: text.slice(end, edit.from) + edit.insert,
+      listAbove: true,
+    };
+    return made;
+  });
+  return any ? out : undefined;
+}
+
+/**
  * Whether an edit types a line break in front of text that four or more columns of white space
  * start after a quote's `>` and its space, tabs counted to their stops (`  >     ‸r`, a quote in an
  * item, #1765; `>⇥‸r` has two): the
@@ -2072,6 +2231,25 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
     if (!edit.insert.includes('\n')) return false;
     const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
     return /^[ \t>]*$/.test(before) && indentAfterQuote(before) >= 4;
+  });
+}
+
+/**
+ * Whether an edit types a line break (an insertion that starts with one) right after the white
+ * space that starts a line of a container (an item's later paragraph, a nested item's text): the
+ * split that stands for the break is then alone on that line, an HTML block of the item, and the
+ * text after the break leaves the indentation behind, which can end the list. The list then reads
+ * otherwise than its newest view (a tight list made loose by the block, #2291). Only these are read
+ * for it (`readsOtherAtBoundary`).
+ */
+export function breakAfterLineIndent(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    // Only a typed break: a replacement whose new text holds a break (a picture sized as one edit,
+    // with its parting) is written as it was, whose fine write reads as its newest view.
+    if (edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    // (a quote's `>` and the one space that goes with it are its marker, not indentation)
+    return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
   });
 }
 
@@ -2211,14 +2389,23 @@ function changedStretch(
   let from = Infinity;
   let to = -Infinity;
   for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
-    // (the ledger is no text of the file's body)
-    if (change.from + delta < limit) {
+    // (the ledger is no text of the file's body, nor is a ledger written after the body's last
+    // text with the blank line before it)
+    const lead = ledgerLead(change);
+    if (change.from + delta < limit && !(lead >= 0 && change.from + delta + lead >= limit)) {
       from = Math.min(from, change.from + delta);
       to = Math.max(to, change.from + delta + change.insert.length);
     }
     delta += change.insert.length - (change.to - change.from);
   }
   return from === Infinity ? undefined : { from, to };
+}
+
+/** Where a change writes a ledger with nothing but white space before it: the length of that
+ * white space, or -1 where it writes text of the body. */
+function ledgerLead(change: TextChange): number {
+  const at = change.insert.indexOf('<!-- redlines');
+  return at >= 0 && /^\s*$/.test(change.insert.slice(0, at)) ? at : -1;
 }
 
 /** Raw HTML that goes on past a blank line: a tag of raw text, a processing instruction, a declaration. */
@@ -2247,6 +2434,65 @@ function opensBlock(above: string): boolean {
  * where reading them alone reads them as the file does: no fence or raw HTML open above or in them,
  * no mark across their edges, no CRLF; undefined where it is not so.
  */
+/** A list item's first line: a bullet or a number, then a space, a tab or the line's end. */
+const ITEM_START = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;
+
+/** Whether the paragraph at `at` is part of a list or a container: indented, or an item's line. */
+function listy(text: string, at: number): boolean {
+  return text[at] === ' ' || text[at] === '\t' || ITEM_START.test(text.slice(at, at + 12));
+}
+
+/**
+ * Where the stretch that starts at `from` is read from, so that it reads alone as it does in the
+ * file. A stretch that starts indented is the rest of a container past a blank line in it (an
+ * item's text, a nested list, the lines under a footnote): read alone, four spaces or a tab make it
+ * indented code, where the markers are text, and even two can end a list a Return began (#2182).
+ * Its container's own line is the first line above it that is not indented after a blank line,
+ * however far up that is (#2204: three blank lines up at most gave the fifth paragraph of an item
+ * no reading, and a write that needed none was widened). Inside a loose list that is the list's
+ * first item: a write in one item can end the list, or join it to another, and change how its
+ * other items read. The cost is the list's length, not the file's.
+ */
+function containerStart(text: string, from: number): number {
+  for (;;) {
+    if (from <= 0) return 0;
+    const indented = text[from] === ' ' || text[from] === '\t';
+    if (!indented && !ITEM_START.test(text.slice(from, from + 12))) return from;
+    // Back over the blank lines above to the end of the paragraph before them, then to its start:
+    // each pass moves up, past at least one line that is not blank.
+    let end = from;
+    while (end > 0 && text[end - 1] === '\n') end--;
+    if (end === from) return from;
+    const before = end > 0 ? text.lastIndexOf('\n\n', end - 1) : -1;
+    let above = before < 0 ? 0 : before + 2;
+    while (text[above] === '\n') above++;
+    // An item's line goes on up only while the paragraph above is of its list.
+    if (!indented && !listy(text, above)) return from;
+    from = above;
+  }
+}
+
+/**
+ * Where the stretch that ends at `to` (a blank line, or `limit`) is read to: past the paragraphs
+ * under it that are the rest of its container or its list (indented, or an item's line), when the
+ * stretch is in one. A write in the stretch can end the container or the list, and those lines then
+ * read otherwise than they did, which the stretch alone can't see (#2204: a Return in an item's
+ * paragraph wrote a paragraph at the first column, which ended the list, and the next item's
+ * paragraphs read as code). The cost is the list's length.
+ */
+function containerEnd(text: string, from: number, to: number, limit = text.length): number {
+  const inList = listy(text, from);
+  for (;;) {
+    let next = to;
+    while (next < limit && text[next] === '\n') next++;
+    if (next === to || next >= limit) return to;
+    const indented = text[next] === ' ' || text[next] === '\t';
+    if (!indented && !(inList && ITEM_START.test(text.slice(next, next + 12)))) return to;
+    const after = text.indexOf('\n\n', next);
+    to = after < 0 || after > limit ? limit : after;
+  }
+}
+
 function stretchOf(
   body: string,
   parsed: Parsed,
@@ -2260,15 +2506,20 @@ function stretchOf(
   }
   const lastBreak = body.lastIndexOf('\n\n', Math.max(0, stretch.from - 1));
   const nextBreak = body.indexOf('\n\n', stretch.to);
-  const from = lastBreak < 0 ? 0 : lastBreak + 2;
-  const to = nextBreak < 0 ? body.length : nextBreak;
+  // (an indented stretch is read from its container's own line)
+  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2);
+  // (and to the end of its container, past the indented paragraphs under it)
+  const to = containerEnd(body, from, nextBreak < 0 ? body.length : nextBreak);
   const here = body.slice(from, to);
   if (opensBlock(body.slice(0, from)) || opensBlock(here)) return undefined;
   // A mark that runs across a blank line is cut in two by the stretch.
   const across = (at: number) =>
     parsed.marks.some((mark) =>
       mark.segments.some(
-        (segment) => segment.open.from < at && (segment.close?.to ?? Infinity) > at,
+        (segment) =>
+          segment.open.from < at &&
+          // (a split is a point, which runs across nothing)
+          (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
       ),
     );
   if (across(from) || across(to)) return undefined;
@@ -2401,12 +2652,20 @@ export function ordersReadNear(
     const after = file.indexOf('\n\n', Math.min(at, end));
     return after < 0 || after > end ? end : after;
   };
-  let from = startOf(first);
-  let to = endOf(last);
+  let near = startOf(first);
+  let from: number;
+  let nearEnd = endOf(last);
+  let to: number;
   // A mark that runs out of the paragraphs takes the paragraphs it spans in, a few times over; past
   // that the unit is replaced.
   let ids = new Set<string>();
   for (let round = 0; ; round++) {
+    // The stretch is read from its container's own line (`containerStart`) to the end of the
+    // container's paragraphs under it (`containerEnd`), and only the marks of the paragraphs it
+    // started with are decided: the container's other lines are read as they stand, so that a long
+    // item adds no marks to decide.
+    from = containerStart(file, near);
+    to = containerEnd(file, from, nearEnd, end);
     ids = new Set<string>();
     let grown = false;
     for (const mark of parsed.marks) {
@@ -2416,10 +2675,10 @@ export function ordersReadNear(
         const inside = segment.open.from >= from && stop <= to;
         const touches = segment.open.to > from && segment.open.from < to;
         if (touches && !inside) {
-          from = Math.min(from, startOf(segment.open.from));
-          to = Math.max(to, endOf(stop));
+          near = Math.min(near, startOf(segment.open.from));
+          nearEnd = Math.max(nearEnd, endOf(stop));
           grown = true;
-        } else if (inside) ids.add(mark.id);
+        } else if (inside && stop > near && segment.open.from < nearEnd) ids.add(mark.id);
       }
     }
     if (!grown) break;
@@ -2494,7 +2753,12 @@ export function readsOtherMicromark(
     delta += c.insert.length - (c.to - c.from);
   }
   const same = changes
-    .filter((c) => c.from < oldBody.length || written.has(c))
+    .filter(
+      (c) =>
+        (c.from < oldBody.length || written.has(c)) &&
+        // (a ledger written after the body's last text is no change of its paragraphs)
+        !(ledgerLead(c) >= 0 && /^\s*$/.test(text.slice(c.from, oldBody.length))),
+    )
     .map((c) => ({ from: c.from, to: c.to, insert: ' '.repeat(c.to - c.from) }));
   const oldHere = here !== undefined ? stretchOf(oldBody, old, same, true) : undefined;
   if (here !== undefined && oldHere === undefined) return true;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import type { RunReach } from '@redlines/agent-process';
-import { describe, expect, it } from 'vitest';
+import { NETWORK_GRACE_MS, type RunReach } from '@redlines/agent-process';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AgentEvent,
   AgentRequest,
@@ -63,7 +63,8 @@ function toolUse(name: string, input: unknown): string {
 interface FakeOptions {
   which?: string | null;
   exec?: (program: string, args: string[]) => { code: number | null; stdout: string };
-  lines?: string[];
+  /** The program's lines; a number is a wait, in milliseconds, before the next. */
+  lines?: (string | number)[];
   code?: number | null;
   stderr?: string;
   hang?: boolean;
@@ -88,12 +89,24 @@ function fakeProcesses(options: FakeOptions = {}) {
       let release: () => void = () => {};
       const released = new Promise<void>((resolve) => (release = resolve));
       let killed = false;
+      // A program ends after its last line: with waits among its lines, not before them.
+      const waits = (options.lines ?? []).some((line) => typeof line === 'number');
+      let written: () => void = () => {};
+      const allWritten = new Promise<void>((resolve) => (written = resolve));
+      if (!waits) written();
       return Promise.resolve({
         lines: (async function* () {
-          for (const line of options.lines ?? []) yield line;
+          for (const line of options.lines ?? []) {
+            if (typeof line === 'number') {
+              await new Promise((resolve) => setTimeout(resolve, line));
+              if (killed) return;
+            } else yield line;
+          }
+          written();
           if (options.hang) await released;
         })(),
         ended: (async () => {
+          await Promise.race([allWritten, released]);
           if (options.hang) await released;
           return { code: killed ? null : (options.code ?? 0), stderr: options.stderr ?? '' };
         })(),
@@ -795,6 +808,110 @@ describe('run', () => {
       { type: 'started', logPath: '/logs/run.jsonl' },
       { type: 'error', message: 'Claude has hit its usage limit.', cause: 'limit' },
     ]);
+  });
+
+  describe('with the network down (#2345)', () => {
+    // With the network off, Claude Code retries for minutes, each retry a line with no HTTP status,
+    // its waits doubling from half a second.
+    const offline = (attempt: number) =>
+      JSON.stringify({
+        type: 'system',
+        subtype: 'api_retry',
+        attempt,
+        max_retries: 10,
+        retry_delay_ms: 500 * 2 ** (attempt - 1),
+        error_status: null,
+        error: 'unknown',
+      });
+    const overloaded = JSON.stringify({
+      type: 'system',
+      subtype: 'api_retry',
+      attempt: 1,
+      max_retries: 10,
+      retry_delay_ms: 500,
+      error_status: 529,
+      error: 'overloaded_error',
+    });
+    const answer = JSON.stringify({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'Fine.',
+    });
+    const start = () => fixture('scripted-retry-500.jsonl')[0] ?? '';
+    /** The run's events, with the clock run on to its end, and when each came. */
+    const runTimed = async (lines: (string | number)[], hang = false) => {
+      const fake = fakeProcesses({ lines: [start(), ...lines], hang });
+      const began = Date.now();
+      const running = collect(
+        createClaudeProvider(fake.processes, { emptyFolder }).run(
+          folderRequest,
+          endpoint,
+          new AbortController().signal,
+        ),
+      );
+      await vi.runAllTimersAsync();
+      const events = await running;
+      return { events, took: Date.now() - began, stopped: fake.stopped() };
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it('says so within seconds while the retries keep coming, and stops the program', async () => {
+      vi.useFakeTimers();
+      // The retries as Claude Code makes them: at 0, 0.5, 1.5, 3.5 and 7.5 seconds.
+      const { events, took, stopped } = await runTimed(
+        [offline(1), 500, offline(2), 1000, offline(3), 2000, offline(4), 4000, offline(5)],
+        true,
+      );
+      expect(events.at(-1)).toEqual({
+        type: 'error',
+        message: "Claude can't reach the network.",
+        cause: 'network',
+      });
+      expect(took).toBeGreaterThanOrEqual(NETWORK_GRACE_MS);
+      expect(took).toBeLessThan(NETWORK_GRACE_MS + 3_000);
+      expect(stopped).toBeGreaterThan(0);
+      // Try Again is a new run, which answers once the network is back.
+      const again = await runTimed([answer]);
+      expect(again.events.at(-1)?.type).toBe('done');
+    });
+
+    it('lets a run that recovered after one retry answer, however late', async () => {
+      vi.useFakeTimers();
+      const { events } = await runTimed([offline(1), 20_000, answer]);
+      expect(events.at(-1)?.type).toBe('done');
+      expect(events.some((event) => event.type === 'error')).toBe(false);
+    });
+
+    it('lets a run that recovered after four retries answer, however late', async () => {
+      vi.useFakeTimers();
+      const { events } = await runTimed([
+        offline(1),
+        500,
+        offline(2),
+        1000,
+        offline(3),
+        2000,
+        offline(4),
+        20_000,
+        answer,
+      ]);
+      expect(events.at(-1)?.type).toBe('done');
+    });
+
+    it('counts again after a retry for another reason', async () => {
+      vi.useFakeTimers();
+      const { events } = await runTimed([
+        offline(1),
+        3000,
+        overloaded,
+        3000,
+        offline(2),
+        1000,
+        answer,
+      ]);
+      expect(events.at(-1)?.type).toBe('done');
+    });
   });
 
   it('says which failure a failed run is: a sign-in, a limit', async () => {
