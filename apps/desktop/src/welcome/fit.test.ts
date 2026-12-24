@@ -35,6 +35,24 @@ describe('the first run’s window', () => {
     expect(heard).toEqual(['Escape', 'Tab+shift', 'Tab']);
   });
 
+  it('leaves a key the card took alone, though the screen it drew took its target away (#2351)', () => {
+    document.body.innerHTML = '<div class="rl-sheet-backdrop"><button id="a">A</button></div>';
+    forwardKeys(document);
+    const backdrop = document.querySelector('.rl-sheet-backdrop')!;
+    let heard = 0;
+    backdrop.addEventListener('keydown', (event) => {
+      heard += 1;
+      // The card draws its next screen in place of the one the key was pressed on.
+      backdrop.replaceChildren(document.createElement('div'));
+      event.preventDefault();
+    });
+    const button = document.getElementById('a')!;
+    button.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(heard).toBe(1);
+  });
+
   it('measures the card as tall as it would be with nothing scrolling', () => {
     document.body.innerHTML = '<div class="rl-onb"><div class="rl-onb-content"></div></div>';
     const card = document.querySelector<HTMLElement>('.rl-onb')!;
