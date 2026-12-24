@@ -1,34 +1,87 @@
-// An edit made inside another person's pending insertion or replacement whose only write takes
+// An edit made inside another person's pending insertion or replacement whose fine write takes
 // their change into the author's old text (#2472): the first word of a line deleted in front of
-// their closer, where the rest of the line would start with the closer, an HTML block, and no form
-// with a carrier reads right (the issue has the forms tried). Accepting the author's change would
-// accept theirs. It is refused with words that name whose change it is, and the editor asks to make
-// it without tracking, which keeps their change as it is; it is never written as a fold.
+// their closer, where the rest of the line would start with the closer, an HTML block. Accepting
+// the author's change would accept theirs. It is written as a deletion of the line break and the
+// word inside their text, and the author's own line break after their closer; where that doesn't
+// read as the newest view, it is refused with words that name whose changes it would take, and
+// their ids, which the editor asks to accept first. It is never written as a fold.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
+import { expectSound, readAs, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
 import { bo, bodyOf, context, file } from './test-helpers.ts';
 import { trackedEdits, withoutAskAround } from './track.ts';
-import { expectSound } from './oracle.ts';
+import { newestView } from './views.ts';
 
-const SHAPES: [string, string][] = [
-  ['an item, their insertion', '- a <!--ins n8fx-->is\n- bee<!--/n8fx--> cat\n- third\n'],
-  ['an item, their replacement', '- a <!--sub n8fx was-->is\n- bee<!--/n8fx--> cat\n- third\n'],
-  ['a paragraph, their insertion', 'a <!--ins n8fx-->is\n\nbee<!--/n8fx--> cat\n'],
-  ['a paragraph, their replacement', 'a <!--sub n8fx was-->is\n\nbee<!--/n8fx--> cat\n'],
-  ['a quote', '> a <!--ins n8fx-->is\n>\n> bee<!--/n8fx--> cat\n'],
+/** [shape, body, what deleting `bee` writes after the line's break inside Cy's text] */
+const SHAPES: [string, string, string][] = [
+  [
+    'an item, their insertion',
+    '- a <!--ins n8fx-->is\n- bee<!--/n8fx--> cat\n- third\n',
+    '- a <!--ins n8fx-->is<!--del k3x7 \\n- bee--><!--/n8fx--><!--split k3x8-->\n-  cat\n- third\n',
+  ],
+  [
+    'an item, their replacement',
+    '- a <!--sub n8fx was-->is\n- bee<!--/n8fx--> cat\n- third\n',
+    '- a <!--sub n8fx was-->is<!--del k3x7 \\n- bee--><!--/n8fx--><!--split k3x8-->\n-  cat\n- third\n',
+  ],
+  [
+    'a paragraph, their insertion',
+    'a <!--ins n8fx-->is\n\nbee<!--/n8fx--> cat\n',
+    'a <!--ins n8fx-->is<!--del k3x7 \\n\\nbee--><!--/n8fx--><!--split k3x8-->\n\n cat\n',
+  ],
+  [
+    'a paragraph, their replacement',
+    'a <!--sub n8fx was-->is\n\nbee<!--/n8fx--> cat\n',
+    'a <!--sub n8fx was-->is<!--del k3x7 \\n\\nbee--><!--/n8fx--><!--split k3x8-->\n\n cat\n',
+  ],
+  [
+    'a quote',
+    '> a <!--ins n8fx-->is\n>\n> bee<!--/n8fx--> cat\n',
+    '> a <!--ins n8fx-->is<!--del k3x7 \\n>\\n> bee--><!--/n8fx--><!--split k3x8-->\n>\n>  cat\n',
+  ],
+  [
+    'an item, their closer a space later',
+    '- a <!--ins n8fx-->is\n- bee <!--/n8fx-->cat\n',
+    '- a <!--ins n8fx-->is<!--del k3x7 \\n- bee--> <!--/n8fx--><!--split k3x8-->\n- cat\n',
+  ],
+];
+
+/** Where the narrower write doesn't hold: [shape, body, the refusal, the ids it names]. */
+const ASKED: [string, string, string, string[]][] = [
+  [
+    'a soft-wrapped paragraph, their closer at its end',
+    'a <!--ins n8fx-->is\nbee cat<!--/n8fx-->\n',
+    'Tracking this change would take cy’s pending change into yours.',
+    ['n8fx'],
+  ],
+  [
+    'Dee’s change after theirs in the paragraph, named nowhere',
+    'a <!--ins n8fx-->is\nbee cat<!--/n8fx--> <!--ins k3x9-->dee<!--/k3x9-->\n',
+    'Tracking this change would take cy’s pending change into yours.',
+    ['n8fx'],
+  ],
+  [
+    'Dee’s insertion inside Cy’s, both holding the edit',
+    '- a <!--ins n8fx-->is <!--ins k3x9-->x\n- bee<!--/k3x9--> cat<!--/n8fx-->\n',
+    'Tracking this change would take cy’s and dee’s pending changes into yours.',
+    ['n8fx', 'k3x9'],
+  ],
 ];
 
 const crlf = (s: string) => s.replaceAll('\n', '\r\n');
+const PEOPLE = { n8fx: 'cy', k3x9: 'dee' } as const;
 
 function write(doc: string, from: number, to: number, insert = ''): string {
   try {
     return applyChanges(
       doc,
-      trackedEdits(doc, [{ from, to, insert }], context(bo, ['p2bd'])).changes,
+      trackedEdits(doc, [{ from, to, insert }], context(bo, ['p2bd', 'k3x7', 'k3x8', 'k3xa']))
+        .changes,
     );
   } catch (error) {
     if (error instanceof EditError) return `refused: ${error.message}`;
@@ -36,16 +89,36 @@ function write(doc: string, from: number, to: number, insert = ''): string {
   }
 }
 
+/** Rejecting Bo's changes gives the file back; accepting them reads as the newest view with the
+ * word deleted (made untracked, the edit would start the line with their closer, and is refused). */
+function expectDecisions(doc: string, after: string, word: string) {
+  const back = applyChanges(
+    after,
+    rejectAll(after, (mark) => mark.entry.by === 'bo'),
+  );
+  expect(bodyOf(back)).toBe(bodyOf(doc));
+  const kept = applyChanges(
+    after,
+    acceptAll(after, (mark) => mark.entry.by === 'bo'),
+  );
+  expect(readAs(newestView(kept).text)).toBe(readAs(newestView(doc).text.replace(word, '')));
+}
+
 describe('deleting the first word of a line in front of another person’s closer (#2472)', () => {
-  for (const [shape, body] of SHAPES)
+  for (const [shape, body, written] of SHAPES)
     for (const eol of ['LF', 'CRLF'] as const) {
-      const doc = (eol === 'LF' ? (s: string) => s : crlf)(file(body, { n8fx: 'cy' }));
+      const conv = eol === 'LF' ? (s: string) => s : crlf;
+      const doc = conv(file(body, PEOPLE));
       const at = doc.indexOf('bee');
-      it(`${shape}, ${eol}: asks, naming whose change, where it folded`, () => {
+      it(`${shape}, ${eol}: the break and the word deleted inside their text, a split after it`, () => {
         expect(withoutAskAround(() => write(doc, at, at + 3))).toContain('<!-\\-');
-        expect(write(doc, at, at + 3)).toBe(
-          'refused: Tracking this change would take cy’s pending change into yours.',
-        );
+        const after = write(doc, at, at + 3);
+        expect(bodyOf(after)).toBe(conv(written));
+        expect(
+          parse(after).marks.map((mark) => `${mark.id} ${mark.kind} ${mark.entry.by}`),
+        ).toEqual(expect.arrayContaining([expect.stringMatching(/^n8fx (?:ins|sub) cy$/)]));
+        expectSound(shape, after);
+        expectDecisions(doc, after, 'bee');
       });
       it(`${shape}, ${eol}: a letter of the word is written as before`, () => {
         const one = write(doc, at + 1, at + 2);
@@ -54,8 +127,27 @@ describe('deleting the first word of a line in front of another person’s close
         expectSound(shape, one);
       });
     }
+  for (const [shape, body, refusal, ids] of ASKED)
+    it(`${shape}: refused, naming whose changes and their ids`, () => {
+      const doc = file(body, PEOPLE);
+      const at = doc.indexOf('bee');
+      expect(withoutAskAround(() => write(doc, at, at + 3))).toContain('<!-\\-');
+      let thrown: unknown;
+      try {
+        trackedEdits(
+          doc,
+          [{ from: at, to: at + 3, insert: '' }],
+          context(bo, ['p2bd', 'k3x7', 'k3x8', 'k3xa']),
+        );
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(EditError);
+      expect((thrown as EditError).message).toBe(refusal);
+      expect((thrown as EditError).marks).toEqual(ids);
+    });
   it('names the person by their name in the ledger', () => {
-    const doc = file('- a <!--ins n8fx-->is\n- bee<!--/n8fx--> cat\n', { n8fx: 'ada' });
+    const doc = file('a <!--ins n8fx-->is\nbee cat<!--/n8fx-->\n', { n8fx: 'ada' });
     const at = doc.indexOf('bee');
     expect(write(doc, at, at + 3)).toMatch(/take Ada Lovelace’s pending change/);
   });
@@ -68,18 +160,29 @@ function verdict(doc: string, from: number, to: number, insert: string): Verdict
   try {
     after = applyChanges(
       doc,
-      trackedEdits(doc, [{ from, to, insert }], context(bo, ['p2bd'])).changes,
+      trackedEdits(doc, [{ from, to, insert }], context(bo, ['p2bd', 'k3x7', 'k3x8', 'k3xa']))
+        .changes,
     );
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     return 'asked';
   }
   const live = new Set(parse(after).marks.map((mark) => mark.id));
-  return parse(doc).marks.every((mark) => live.has(mark.id)) &&
-    !/<!-\\-(?:ins|sub) /.test(bodyOf(after))
-    ? 'sound'
-    : 'fold';
+  if (
+    !parse(doc).marks.every((mark) => live.has(mark.id)) ||
+    /<!-\\-(?:ins|sub) /.test(bodyOf(after))
+  )
+    return 'fold';
+  // Sound: it reads as the newest view, and rejecting Bo's changes gives the file back.
+  const back = applyChanges(
+    after,
+    rejectAll(after, (mark) => mark.entry.by === 'bo'),
+  );
+  return readsAsNewest(after) && bodyOf(back) === bodyOf(doc) ? 'sound' : 'other';
 }
+
+/** The random edits' files: the shapes, and the ones whose deletion is still asked about. */
+const RANDOM = [...SHAPES.map(([, body]) => body), ...ASKED.map(([, body]) => body)];
 
 describe('edits inside another person’s change, against before #2472', () => {
   const draws = fuzzCount(40);
@@ -91,9 +194,10 @@ describe('edits inside another person’s change, against before #2472', () => {
       const counts = { before: {} as Record<string, number>, now: {} as Record<string, number> };
       const failures: string[] = [];
       for (let n = 0; n < draws; n++) {
-        const [, body] = pick(SHAPES);
+        const body = pick(RANDOM);
         const word = pick(['bee', 'b', 'bee two', 'x1']);
-        const doc = file(body.replace('bee', word), { n8fx: 'cy' });
+        const conv = random() < 0.3 ? crlf : (t: string) => t;
+        const doc = conv(file(body.replace('bee', word), PEOPLE));
         const at = doc.indexOf(word);
         const from = at + Math.floor(random() * (word.length + 1));
         const to = Math.min(at + word.length, from + Math.floor(random() * (word.length + 1)));

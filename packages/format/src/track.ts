@@ -6251,11 +6251,11 @@ export function trackedEdits(
       throw error;
     }
     const lead = leadWrittenAsNothing(text, edits, ctx, written);
-    if (!lead) foldsAround(text, edits, written, ctx);
+    const outside = lead ? undefined : foldsAround(text, edits, written, ctx);
     return besideGrid(
       text,
       ctx,
-      lead ?? written,
+      lead ?? outside ?? written,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
@@ -6290,19 +6290,22 @@ function atTextStart(text: string, at: number): boolean {
 }
 
 /**
- * Refuses a write that takes into its old text another person's pending insertion or replacement
- * whose new text holds every edit (#2472): the text from a line's start to their closer deleted,
- * which no narrower write can hold (the rest of the line would start with the closer, an HTML
- * block, and a deletion's carrier must follow its opener). Accepting the author's change would accept theirs. The
- * editor asks to make the edit without tracking, which keeps their change as it is; the words
- * name whose change it is.
+ * A write that takes into its old text another person's pending insertion or replacement whose
+ * new text holds every edit (#2472): the text from a line's start to their closer deleted, where
+ * the fine form would start the rest of the line with their closer, an HTML block. Accepting the
+ * author's change would accept theirs. It is written instead as a deletion of the line break and
+ * the word inside their text, and the author's own line break after their closer
+ * (`is<!--del p2bd \n- bee--><!--/n8fx--><!--split k3x9-->⏎-  cat`), where that reads as the
+ * newest view in every order and keeps their marks; where it doesn't, it is refused with words
+ * that name whose changes it would take, and the ids of those marks, which the editor asks to
+ * accept first. Nothing where the write keeps their marks.
  */
 function foldsAround(
   text: string,
   edits: readonly TextChange[],
   written: TrackedEdits,
   ctx: EditContext,
-): void {
+): TrackedEdits | undefined {
   // Deletions only: text typed or pasted there is #2472's next step (a paste of items falls back
   // to other writes when a step is refused).
   if (!askAround || edits.length === 0 || written.changes.length === 0) return;
@@ -6338,12 +6341,82 @@ function foldsAround(
   const folded = around.filter(
     (mark) => !after.marks.some((m) => m.id === mark.id && m.kind === mark.kind),
   );
-  const [first] = folded;
-  if (!first) return;
-  const name =
-    parsed.ledger?.people.find((person) => person.handle === first.entry.by)?.name ??
-    first.entry.by;
-  throw new EditError(`${TAKES_THEIRS} ${name}’s pending change into yours.`, 'no-legal-placement');
+  if (folded.length === 0) return;
+  const outside = breakOutside(text, edits, folded, ctx);
+  if (outside) return outside;
+  const names = [...new Set(folded.map((mark) => mark.entry.by))].map(
+    (by) => `${parsed.ledger?.people.find((person) => person.handle === by)?.name ?? by}’s`,
+  );
+  const whose =
+    names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const changes = folded.length === 1 ? 'pending change' : 'pending changes';
+  throw new EditError(
+    `${TAKES_THEIRS} ${whose} ${changes} into yours.`,
+    'no-legal-placement',
+    folded.map((mark) => mark.id),
+  );
+}
+
+/**
+ * The narrower write of a deletion at a line's text start whose fine form folds `folded`, other
+ * people's changes around it (#2472): the line break before the line and the deleted text, inside
+ * their text, deleted, and the same break typed after their closer, which is then the author's own.
+ * Only for one deletion whose closer is on its line with nothing but white space between; and only
+ * where the write keeps their marks, adds no warning, and reads as the newest view, in the file and
+ * in every order of decisions near it.
+ */
+function breakOutside(
+  text: string,
+  edits: readonly TextChange[],
+  folded: readonly MarkRange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (!edit || edits.length !== 1) return undefined;
+  const segment = folded
+    .flatMap((mark) => mark.segments)
+    .find((s) => s.close !== undefined && s.open.to <= edit.from && edit.to <= s.close.from);
+  const close = segment?.close;
+  if (!segment || !close || !/^[ \t]*$/.test(text.slice(edit.to, close.from))) return undefined;
+  // Back over the line's containers and the blank lines above it, to the end of the text before.
+  let brk = text.lastIndexOf('\n', edit.from - 1);
+  while (brk > 0) {
+    const above = text.lastIndexOf('\n', brk - 1);
+    if (!/^[ \t>]*\r?$/.test(text.slice(above + 1, brk))) break;
+    brk = above;
+  }
+  if (brk <= 0) return undefined;
+  if (text[brk - 1] === '\r') brk--;
+  const prefix = text.slice(brk, edit.from);
+  if (brk < segment.content.from || prefix.includes('<!--')) return undefined;
+  const plan: TextChange[] = [
+    { from: brk, to: edit.to, insert: '' },
+    { from: close.to, to: close.to, insert: prefix },
+  ];
+  let written: TrackedEdits;
+  try {
+    written = trackedEdits(text, plan, ctx);
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  const result = applyChanges(text, written.changes);
+  const after = parse(result);
+  if (after.warnings.length > parse(text).warnings.length) return undefined;
+  const kept = (mark: MarkRange) =>
+    after.marks.some(
+      (m) => m.id === mark.id && m.kind === mark.kind && m.entry.by === mark.entry.by,
+    );
+  const escapes = (file: string) => file.split('<!-\\-').length;
+  if (!folded.every(kept) || escapes(result) > escapes(text)) return undefined;
+  if (readsOtherMicromark(text, written.changes)) return undefined;
+  const first = written.changes.reduce((least, change) => Math.min(least, change.from), Infinity);
+  const last = written.changes.reduce(
+    (most, change) => Math.max(most, change.from + change.insert.length),
+    -Infinity,
+  );
+  if (ordersReadOtherwiseNear(result, first, last)) return undefined;
+  return written;
 }
 
 /**

@@ -2432,11 +2432,49 @@ function acceptPlan(
   why?: EditError,
   tracking = false,
 ): { tracked: Tracked; words: UntrackedWords } | null {
+  // The changes the refusal names (#2472): those alone first, the question naming only them. Past
+  // them, the ladder, in the words of any other acceptance.
+  const named = why?.message.startsWith(TAKES_THEIRS) ? (why.marks ?? []) : [];
+  if (named.length > 0) {
+    const marks = parsed.marks.filter((mark) => named.includes(mark.id));
+    const made =
+      marks.length === named.length && acceptedThen(state, text, marks, edits, backward, tracking);
+    // (Where the edit's write after them would take in another mark, the ladder decides it too.)
+    if (made && keepsOthers(text, parsed, named, made)) {
+      return { tracked: made, words: acceptWords(state, parsed, marks, '', why) };
+    }
+  }
   for (const { marks, where } of acceptLadder(text, parsed, edits)) {
     const made = acceptedThen(state, text, marks, edits, backward, tracking);
-    if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+    if (made) {
+      const words = acceptWords(state, parsed, marks, where, named.length > 0 ? undefined : why);
+      return { tracked: made, words };
+    }
   }
   return null;
+}
+
+/** Whether `made`, written on `text`, keeps every mark of `parsed` but those of `decided`, live and
+ * unescaped. */
+function keepsOthers(
+  text: string,
+  parsed: Parsed,
+  decided: readonly string[],
+  made: Tracked,
+): boolean {
+  let after = '';
+  let at = 0;
+  made.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+    after += text.slice(at, from) + inserted.toString();
+    at = to;
+  });
+  after += text.slice(at);
+  const live = new Set(parse(after).marks.map((mark) => mark.id));
+  const escapes = (file: string) => file.split('<!-\\-').length;
+  return (
+    parsed.marks.every((mark) => decided.includes(mark.id) || live.has(mark.id)) &&
+    escapes(after) <= escapes(text)
+  );
 }
 
 /**
@@ -2621,6 +2659,10 @@ function untrackedSpec(
  * tracked, after the acceptance. */
 const acceptTrackedAnnotation = Annotation.define<boolean>();
 
+/** Put with it where the question answers a refusal that names the changes to accept (#2472): Make
+ * Edit accepts those, as the question said. */
+const acceptWhyAnnotation = Annotation.define<EditError>();
+
 /**
  * With Track Changes on, an edit that another person's pending change is in the way of (`why`: their
  * line break taken in, or their changes hidden in code), which no unit holds either: the person is
@@ -2648,7 +2690,11 @@ function acceptedTracked(
     return holdEdit(
       tr,
       'accept-pending',
-      [...annotationsOfTransaction(tr), acceptTrackedAnnotation.of(true)],
+      [
+        ...annotationsOfTransaction(tr),
+        acceptTrackedAnnotation.of(true),
+        ...(why?.marks ? [acceptWhyAnnotation.of(why)] : []),
+      ],
       plan.words,
     );
   }
@@ -2758,7 +2804,10 @@ const typingFilter = EditorState.transactionFilter.of((tr) => {
   }
   if (start.field(trackingField) && answered && tr.annotation(acceptTrackedAnnotation)) {
     // Make Edit on the question of accepting: the changes around it accepted, the edit tracked.
-    return acceptedTracked(tr, keepingSpaces(tr, edits), backward) ?? {};
+    return (
+      acceptedTracked(tr, keepingSpaces(tr, edits), backward, tr.annotation(acceptWhyAnnotation)) ??
+      {}
+    );
   }
   if (start.field(trackingField) && !answered) {
     return trackedSpec(tr, keepingSpaces(tr, edits), backward, edits);

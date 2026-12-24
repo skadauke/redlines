@@ -30,9 +30,12 @@ export class EditError extends Error {
   override name = 'EditError';
   /** Why, when the editor should tell the cases apart. */
   readonly code: EditErrorCode | undefined;
+  /** The ids of the marks the refusal is about, where the editor may decide them (#2472). */
+  readonly marks: readonly string[] | undefined;
 
-  constructor(message: string, code?: EditErrorCode) {
+  constructor(message: string, code?: EditErrorCode, marks?: readonly string[]) {
     super(message);
     this.code = code;
+    this.marks = marks;
   }
 }

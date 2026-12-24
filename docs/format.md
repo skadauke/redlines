@@ -5138,15 +5138,21 @@ that the edit would hide in code), is asked about in the same way, never made wi
 edit would take in Bo Chen's pending line break. Accept it and make the edit?" Make Edit accepts the
 changes around it, as above, and tracks the edit on the text that results, as one step.
 
-So is a deletion at a line's text start inside another person's pending insertion or replacement whose
-only tracked write would take their change into the author's old text (#2472): their first word on
-the line deleted in front of their closer (`- a <!--ins n8fx-->is`⏎`- bee<!--/n8fx--> cat`). The
-rest of the line would start with their closer, which makes the line an HTML block, and a deletion's
-carrier must follow its opener, so no narrower write holds it; with Track Changes off the closer
-would start the line too. "This edit would take Cy Diaz's pending change into yours. Accept it and
-make the edit?" A move's copy is taken whole with its other half, as before (#1517), and so is an
-edit that takes all of their text. Text typed or pasted at that place is written as before, which
-takes their change in too (#2472, its next step).
+**A deletion at a line's text start inside another person's pending insertion or replacement**
+whose fine write would take their change into the author's old text (#2472): their first word on
+the line deleted in front of their closer (`- a <!--ins n8fx-->is`⏎`- bee<!--/n8fx--> cat`). There
+the rest of the line would start with their closer, which makes the line an HTML block. It is
+written as a deletion of the line break and the word inside their text, and the author's own line
+break after their closer: `- a <!--ins n8fx-->is<!--del p2bd \n- bee--><!--/n8fx--><!--split k3x9-->`⏎`-  cat`.
+Their marks stay where they were, and rejecting the author's two changes gives the file back.
+Where that write doesn't read as the newest view in every order of decisions, or the closer has
+other text before it on the line (`a <!--ins n8fx-->is`⏎`bee cat<!--/n8fx-->`), the editor asks to
+accept, first, only the changes the edit would take, by name: "This edit would take Cy Diaz's
+pending change into yours. Accept it and make the edit?" Every other mark stays as it was. With
+Track Changes off the closer would start the line too. A move's copy is taken whole with its other
+half, as before (#1517), and so is an edit that takes all of their text. Not yet covered, and still
+written as before, which takes their change in too: text typed or pasted at that place, and the
+same deletion in front of another person's comment or highlight closer (#2472, its next steps).
 
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret
