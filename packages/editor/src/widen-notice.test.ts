@@ -87,12 +87,24 @@ describe('the notice of a widened edit (#1188)', () => {
   });
 
   it('is shown once when a format over a table is written as a replacement of the table', () => {
+    // (A table whose rows have no leading pipe takes a format of its cells only so.)
+    const bare = `a | b\n--- | ---\none | alpha\ntwo | beta${LEDGER(BO('m2bd'))}`;
+    const editor = load(bare, true);
+    editor.view.dispatch({
+      selection: { anchor: bare.indexOf('one'), head: bare.indexOf('beta') + 4 },
+    });
+    boldKey(editor);
+    expect(editor.getDoc()).not.toBe(bare);
+    expect(widened()).toEqual([widenedNotice(['table'])]);
+  });
+
+  it('is not shown where the replacement would hold another person’s change: nothing is written (#2527)', () => {
     const editor = load(CROSSING, true);
     const from = CROSSING.indexOf('12');
     editor.view.dispatch({ selection: { anchor: from, head: CROSSING.indexOf('33') + 2 } });
     boldKey(editor);
-    expect(editor.getDoc()).not.toBe(CROSSING);
-    expect(widened()).toEqual([widenedNotice(['table'])]);
+    expect(editor.getDoc()).toBe(CROSSING);
+    expect(widened()).toEqual([]);
   });
 
   it('is shown once for a delimiter typed in a table cell beside another person’s bold', () => {

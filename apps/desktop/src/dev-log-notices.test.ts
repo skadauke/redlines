@@ -122,14 +122,10 @@ const NO_HEADING_CODE =
   "A heading can't become a code block while Track Changes is on. Make it body text first.";
 const HEADING = 'Intro.\n\n# Head\n\nEnd.\n';
 
-const LEDGER = '\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n';
-/** Bo's inserted row crosses the rectangle that Bold formats: the format library can't write the
- * bold finely, and the table is replaced (the case of widen-notice.test.ts in the editor). */
-const CROSSING = `| a | b | c |
-| - | - | - |
-| 11 | 12 | 13 |
-| <!--ins m2bd row--> 21 | 22 | 23 |
-| 31 | 32 | 33 |${LEDGER}  m2bd: {by: bo, at: 2026-11-01T10:00Z}\n-->\n`;
+/** A table whose rows have no leading pipe: the format library can't write Bold on its cells
+ * finely, and the table is replaced (the case of widen-notice.test.ts in the editor). With another
+ * person's change in the table it would be asked about instead (#2527). */
+const BARE = `a | b\n--- | ---\none | alpha\ntwo | beta\n`;
 const WIDENED =
   'Tracked as a replacement of the whole table, so that the file and the document read alike.';
 
@@ -215,12 +211,12 @@ describe('a refusal that a command says (#1561)', () => {
 
 describe('a notice that refuses nothing (#1561)', () => {
   it('is no line and no entry in a release build', async () => {
-    const { editor, notice, shown, lines, entries, reads } = await mount(CROSSING, {
+    const { editor, notice, shown, lines, entries, reads } = await mount(BARE, {
       tracking: true,
       log: false,
     });
     notice.flash('Copied the answer.');
-    select(editor, CROSSING.indexOf('12'), CROSSING.indexOf('33') + 2);
+    select(editor, BARE.indexOf('one'), BARE.indexOf('beta') + 4);
     // The widen notice is told from a refusal there too.
     editor.commands.run('format.bold');
     expect(shown).toEqual(['Copied the answer.', WIDENED]);
@@ -247,10 +243,10 @@ describe('a notice that refuses nothing (#1561)', () => {
   });
 
   it('is a note line, and no entry, when an edit was widened to keep the file and the document alike', async () => {
-    const { editor, shown, lines, entries, reads } = await mount(CROSSING, { tracking: true });
-    select(editor, CROSSING.indexOf('12'), CROSSING.indexOf('33') + 2);
+    const { editor, shown, lines, entries, reads } = await mount(BARE, { tracking: true });
+    select(editor, BARE.indexOf('one'), BARE.indexOf('beta') + 4);
     editor.commands.run('format.bold');
-    expect(editor.getDoc()).not.toBe(CROSSING);
+    expect(editor.getDoc()).not.toBe(BARE);
     // The person still sees it, once; the log calls it a note, which is not a refusal to study.
     expect(shown).toEqual([WIDENED]);
     expect(lines.filter(([kind]) => kind === 'note')).toEqual([['note', WIDENED]]);
