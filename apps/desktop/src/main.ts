@@ -2756,9 +2756,10 @@ if (agentUpdates) {
 let onboarding = false;
 
 /**
- * The first-launch onboarding (#1206, design §5.11a). Its first three screens are a window of their
- * own (#2350), which holds the app's install commands (this window is granted none of them): it is
- * opened, and says through the page's storage how it ended. This window then runs the tour.
+ * The first-launch onboarding (#1206, design §5.11a). Its welcome, three questions and offer to
+ * try it are a window of their own (#2350), which holds the app's install commands (this window is
+ * granted none of them): it is opened, and says through the page's storage how it ended. This
+ * window then runs the tour.
  */
 async function runOnboarding(): Promise<void> {
   if (onboarding) return;
