@@ -3,6 +3,7 @@
 // with its types, and a `.md` file, which is all the website's demos show, is drawn the same
 // without that code as with it: Quarto's syntax is drawn in `.qmd` and `.Rmd` files only.
 
+import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as standIn from './no-quarto-drawing.ts';
 import * as real from './preview/quarto-drawing.ts';
@@ -49,6 +50,10 @@ const drawn = async (useStandIn: boolean): Promise<string> => {
     author: { handle: 'ada', name: 'Ada' },
     view: 'clean',
   });
+  // The preview draws what the parser has reached, which on a busy machine can stop short of the
+  // document's end when the editor is made (the CI's full run, 0ffb33066: the first editor, made
+  // cold, drew nothing from the figure on): both are read with the whole document parsed.
+  forceParsing(editor.view, editor.view.state.doc.length, 10_000);
   const content = editor.view.contentDOM.cloneNode(true) as HTMLElement;
   // CodeMirror numbers its generated style classes as they are made: no part of the drawing.
   for (const el of [content, ...content.querySelectorAll('*')]) {
