@@ -1365,8 +1365,9 @@ mode has no counterpart in the desktop app.
   with them when Track Changes is off, and with it on stays on the deleted words where they were.
   With Track Changes off nothing is asked: text with no marker in it, moved out of or into a
   paragraph that starts with a marker, moves as the file has it. A piece that cuts a format or a mark in
-  two takes in the whole of it, so that it closes in both places, as does one that cuts an inline
-  HTML tag pair (`<b>` and `</b>`) or an entity (`&amp;`) (a paragraph that starts with a
+  two takes in the whole of it, so that it closes in both places, as does one that cuts the tag
+  pair of an HTML element the editor draws (`<b>` and `</b>`, `<sub>` and `</sub>`), a single
+  tag (`<br>`, or `<u>` and `</u>` each alone), an HTML comment or an entity (`&amp;`) (a paragraph that starts with a
   marker is read for its formats and code as the format reads it, without its markers), and text with marks in it lands
   after a mark it is dropped in, never in code. Plain has no text drag: there a press is the
   editor's own, whose drag moves the file's text as it is. Letting go inside the selection, or

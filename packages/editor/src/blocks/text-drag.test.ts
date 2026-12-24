@@ -437,6 +437,10 @@ describe('with ⌥ held at the drop (#2460 round 3, minor 1)', () => {
       expect(bos.map((mark) => mark.id)).toEqual(['k3x9']);
       // The copy is its newest text, typed in: Ada's insertion with Track Changes on.
       expect(newestView(text).text).toContain('Gamma Beta Bo addedlast.');
+      // The copy is selected, inside Ada's markers with Track Changes on, as a move is.
+      const { from: selFrom, to: selTo } = view.state.selection.main;
+      expect(view.state.sliceDoc(selFrom, selTo)).toBe('Beta Bo added');
+      expect(selFrom).toBeGreaterThan(text.indexOf('Gamma'));
       if (tracking) {
         const adas = parse(text).marks.filter((mark) => mark.entry.by === 'ada');
         expect(adas.map((mark) => mark.kind)).toEqual(['ins']);
@@ -475,6 +479,24 @@ describe('a piece that cuts inline HTML (#2460 round 3, minor 3)', () => {
     // Inside the pair, both tags left out: the words alone.
     expect(planOf('tag words')).toBe('tag words');
   });
+  it('takes a drawn element’s tag pair, a single tag and an HTML comment whole', () => {
+    const more =
+      'H<sub>2</sub>O, x<sup>2</sup>, one<br>line, <u>under</u> and <!-- note here --> end.\n';
+    const of = (piece: string) => {
+      const editor = mount(more);
+      const from = more.indexOf(piece);
+      const plan = textMovePlan(editor.view.state, from, from + piece.length)!;
+      return more.slice(plan.from, plan.to);
+    };
+    // `<sub>` and `<sup>` are drawn: the pair comes too.
+    expect(of('ub>2')).toBe('<sub>2</sub>');
+    expect(of('x<sup>2</s')).toBe('x<sup>2</sup>');
+    expect(of('r>line')).toBe('<br>line');
+    // `<u>` isn't drawn: each of its tags is taken alone.
+    expect(of('u>under')).toBe('<u>under');
+    expect(of('te here --> end')).toBe('<!-- note here --> end');
+  });
+
   it('takes the whole entity it cuts', () => {
     expect(planOf('and &am')).toBe('and &amp;');
     expect(planOf('mp; more')).toBe('&amp; more');

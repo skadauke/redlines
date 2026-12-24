@@ -156,8 +156,11 @@ const FORMATS = new Set([
   'Strikethrough',
   'InlineCode',
   'Link',
-  // An inline HTML element: its opening and closing tags (`<b>`, `</b>`), as a format's two marks.
+  // An inline HTML element the editor draws: its opening and closing tags (`<b>`, `</b>`; `<sub>`,
+  // `</sub>`; `<sup>`, `</sup>`), as a format's two marks.
   'HtmlElement',
+  'Subscript',
+  'Superscript',
 ]);
 
 /** Where text with markers in it can't land: code. (A block that starts with a marker parses as an
@@ -203,9 +206,19 @@ interface Read {
   markers: Span[] | undefined;
 }
 
-/** A lone tag (`<br>`, a tag with no pair) and an entity (`&amp;`), each read whole (#2460): a
- * piece that stops inside one takes it in. A tag and its pair are an `HtmlElement`, a format. */
-const INLINE_HTML = new Set(['HTMLTag', 'Entity']);
+/** Inline HTML read whole (#2460), each alone: a piece that stops inside one takes it in. A tag
+ * (`<br>`, `<wbr>`, and the tags of an element the editor doesn't draw, as `<u>`, which are taken
+ * one by one, not as a pair), an HTML comment and an entity (`&amp;`). The tags of an element the
+ * editor draws are a format's (`FORMATS`). */
+const INLINE_HTML = new Set([
+  'HTMLTag',
+  'HtmlBreak',
+  'HtmlWbr',
+  'HtmlDropped',
+  'HtmlChip',
+  'Comment',
+  'Entity',
+]);
 
 /** Blocks the editor's tree reads as HTML or a comment, which a line that starts with a marker is. */
 const MARKER_LED = new Set(['HTMLBlock', 'CommentBlock']);
@@ -635,13 +648,28 @@ export function copyText(view: EditorView, plan: TextMovePlan, at: number): bool
   const { state } = view;
   const insert = plainOf(state.sliceDoc(plan.from, plan.to));
   if (!insert || (at > plan.from && at < plan.to)) return false;
-  view.dispatch({
+  const tr = state.update({
     changes: { from: at, insert },
     selection: EditorSelection.single(at, at + insert.length),
     userEvent: 'input.drop',
     scrollIntoView: true,
   });
-  return view.state.doc !== state.doc;
+  view.dispatch(tr);
+  if (!tr.docChanged) return false;
+  if (!view.state.field(trackingField, false)) return true;
+  // Written with its markers: the copy is found in the newest view, and selected there, as a move.
+  const viewAt = newestView(state.doc.toString()).map.fromSource(at);
+  const after = newestView(view.state.doc.toString());
+  if (after.text.slice(viewAt, viewAt + insert.length) === insert) {
+    view.dispatch({
+      selection: EditorSelection.single(
+        after.map.toSource(viewAt, 1),
+        after.map.toSource(viewAt + insert.length, -1),
+      ),
+      userEvent: 'select',
+    });
+  }
+  return true;
 }
 
 /**

@@ -1711,12 +1711,13 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 );
 
 // A drag of selected text with Track Changes off (#2460): the move is two changes in one step, and
-// costs what those two changes cost dispatched as one edit (the plan is read at the press, and not
-// timed); reading the newest view of the file, which costs its size, is left to Track Changes on,
-// which alone needs it. Held to 1.5 times the plain edit and two milliseconds, in a 0.65 MB file. A timing test: it runs with
-// REDLINES_COST set, and a run over the bound is timed twice more before it fails.
+// is held to what those two changes cost dispatched as one edit (the plan is read at the press, and
+// not timed), at 1.5 times and two milliseconds, in a 0.65 MB file. A guard, not a measure of the
+// newest view left out with Track Changes off: happy-dom times both alike, and WebKit is where that
+// was measured. A timing test: it runs with REDLINES_COST set, and a run over the bound is timed
+// twice more before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of a text drag', () => {
-  it('costs at most 1.5 times the same two changes as one edit, Track Changes off', () => {
+  it('holds a drag with Track Changes off to the same edit as one dispatch', () => {
     const doc = documentOf(650_000, 200);
     const parent = document.createElement('div');
     document.body.append(parent);
