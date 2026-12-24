@@ -313,6 +313,17 @@ describe('Tab in a quote, the review of #2423', () => {
     return { editor, said, asked };
   }
 
+  it('in Plain, Tab is the text’s: no quote level changes (#2356)', () => {
+    const doc = '> One.\n>\n> Two.\n';
+    const { editor, said } = told(doc, false);
+    editor.setViewMode('raw');
+    put(editor, 'Two');
+    press(editor, 'Tab');
+    press(editor, 'Tab', true);
+    expect(editor.getDoc()).not.toContain('> > Two.');
+    expect(said).toEqual([]);
+  });
+
   it('six levels: Tab says why it does nothing (I3)', () => {
     const { editor, said } = told('> > > > > > Six deep.\n', false);
     put(editor, 'Six');
