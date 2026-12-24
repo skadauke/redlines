@@ -11,6 +11,7 @@
 import { EditorView } from '@codemirror/view';
 import {
   type Editor,
+  IN_PLAIN,
   imageAt,
   imageInSelection,
   setImageAlt,
@@ -64,7 +65,6 @@ export const NO_IMAGE = 'Select an image to describe it.';
 export const WRITTEN_BY = (agent: string) =>
   `Written by ${agent}. Read it and change it before saving.`;
 /** Why Edit Image Alt Text is grayed in Plain, where the picture's Markdown is text (#1601). */
-const RAW = 'Alt text works in Clean or Redlines.';
 const STYLE_ID = 'rl-alt-style';
 
 const px = (n: number) => `calc(${n}px * var(--rl-note-scale, 1))`;
@@ -123,7 +123,7 @@ export function createAltText(editor: Editor, options: AltTextOptions): AltText 
 
   const start = (): boolean => {
     if (view.state.field(viewModeField) === 'raw') {
-      options.notice(RAW);
+      options.notice(IN_PLAIN);
       return false;
     }
     const image = imageInSelection(view.state);
@@ -312,12 +312,7 @@ export function createAltText(editor: Editor, options: AltTextOptions): AltText 
       shortcut: 'Ctrl-Meta-a',
       // Alt text is written in a field of its own, so the key may come from another field.
       runsInFields: true,
-      disabledReason: (state) =>
-        state.field(viewModeField, false) === 'raw'
-          ? RAW
-          : imageInSelection(state) === null
-            ? NO_IMAGE
-            : undefined,
+      disabledReason: (state) => (imageInSelection(state) === null ? NO_IMAGE : undefined),
       run: start,
     },
   ]);

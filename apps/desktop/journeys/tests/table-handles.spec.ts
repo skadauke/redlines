@@ -90,9 +90,18 @@ test.describe('table handles @tables', () => {
             const style = getComputedStyle(el, '::before');
             return { width: style.width, height: style.height, ground: style.backgroundColor };
           });
+      // 6 × 22 px at 100% text; the handles follow the text size, held between 75% and 150%, on
+      // whole pixels (#2357, docs/design.md): 9 × 33 px in the 200% looks.
+      const textScale = await j.page
+        .locator('.cm-content')
+        .evaluate(
+          (el) => parseFloat(getComputedStyle(el).getPropertyValue('--rl-text-scale')) || 1,
+        );
+      const scale = Math.min(1.5, Math.max(0.75, textScale));
+      const px = (n: number) => `${Math.round(n * scale)}px`;
       for (const [selector, width, height] of [
-        ['.rl-grip', '6px', '22px'],
-        ['.rl-col-grip', '22px', '6px'],
+        ['.rl-grip', px(6), px(22)],
+        ['.rl-col-grip', px(22), px(6)],
       ] as const) {
         await j.hover(selector === '.rl-grip' ? '1' : 'A');
         expect(await size(selector), `${selector} away from the pointer`).toEqual({

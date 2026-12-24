@@ -22,13 +22,13 @@
 //   line's text starts (#2428).
 
 import type { SyntaxNode } from '@lezer/common';
+import type { MarkRange } from '@redlines/format';
 import {
   EditorSelection,
   EditorState,
   Prec,
   type Annotation,
   type Line,
-  type Text,
   type Transaction,
 } from '@codemirror/state';
 import {
@@ -39,6 +39,7 @@ import {
 } from '../tracked/field.ts';
 import { trackingField } from '../tracked/typing.ts';
 import { textStart } from './edits.ts';
+import { caretAfterText } from './keys.ts';
 import { blockAt, isGapLine, treeThrough } from './structure.ts';
 
 /** A transaction's annotations (CodeMirror reads them by type only; a transaction keeps a list). */
@@ -392,12 +393,15 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   });
   const [typed] = inserted;
   if (!single || !typed || /\n/.test(typed)) return tr;
-  // A `>` or white space typed there is the line's syntax, not its text: it is written where it is
-  // typed, as before.
-  if (/^[>\s]+$/.test(typed)) return tr;
+  // A `>` or white space typed there is the line's syntax, not its text, and so is a lone `-`, `*`,
+  // `+` or `#`, an item or a heading in waiting: it is written where it is typed, as before.
+  if (/^(?:[>\s]+|[-*+#])$/.test(typed)) return tr;
   const line = start.doc.lineAt(main.head);
   const marks = /^(?: {0,3}>[ \t]?)+/.exec(line.text)?.[0];
   if (!marks) return tr;
+  // A callout's title line (`> [!NOTE]`): its marker is the callout's syntax, and a letter in front
+  // of it would end the callout. Written as typed.
+  if (/^\[!/.test(line.text.slice(marks.length).trimStart())) return tr;
   // Where the line's text starts: past an item's marker and the spaces around it, which the view
   // draws apart from the text; on a line of text alone, right after the marks, as typing there
   // writes it.
@@ -417,11 +421,14 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     n >= 1 &&
     n <= start.doc.lines &&
     /\S/.test(start.doc.line(n).text.replace(/^(?: {0,3}>[ \t]?)+/, ''));
-  const between =
+  // Under a hard break or a pending line break, the blank line is the empty line that Return or
+  // Shift-Return opened, at either end: a letter there goes on it, as typed.
+  const underBreak =
     blankLine &&
-    quoteText(line.number - 1) &&
-    !/(?:\\|<!--split [a-z0-9]+-->)$/.test(start.doc.line(line.number - 1).text) &&
-    quoteText(line.number + 1);
+    line.number > 1 &&
+    /(?:\\|<!--split [a-z0-9]+-->)$/.test(start.doc.line(line.number - 1).text);
+  if (underBreak) return tr;
+  const between = blankLine && quoteText(line.number - 1) && quoteText(line.number + 1);
   if (main.head >= (blankLine ? (between ? line.to + 1 : line.from + marks.length) : text)) {
     return tr;
   }
@@ -457,6 +464,15 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   const above = start.doc.line(n);
   const aboveLead = LEAD.exec(above.text)?.[0] ?? '';
   if (!/\S/.test(above.text.slice(aboveLead.length))) return tr;
+  // A setext heading's underline or a rule above: the paragraph written after it would be read with
+  // it, and the key is written as typed.
+  if (
+    /^[ \t]*(?:=+|-+|(?:[-*_][ \t]*){3,})[ \t]*$/.test(
+      above.text.replace(/^(?: {0,3}>[ \t]?)+/, ''),
+    )
+  ) {
+    return tr;
+  }
   const bare = marks.replace(/[ \t]+$/, '');
   // After an item's line, where the block below goes on in the item: at the item's content column,
   // so that the list goes on around the new paragraph.
@@ -471,13 +487,54 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   // written after the mark's closer, where that ends the paragraph it is in; else as before (the
   // mark is never parted in two).
   let from = above.to;
-  const spanning = markAcross(start.doc, line);
+  const marksOf = start.field(parsedField).marks;
+  const spanning = markAcross(marksOf, line);
   if (spanning !== undefined) {
     const close = start.doc.lineAt(spanning);
     const next = close.number < start.doc.lines ? start.doc.line(close.number + 1).text : '';
     if (spanning !== close.to || !(next === '' || /^(?: {0,3}>[ \t]?)*$/.test(next))) return tr;
     if (!close.text.startsWith(bare)) return tr;
     from = close.to;
+  }
+  // Next to another person's change that ends the line written after, or a format change of theirs
+  // on it, the paragraph written there would take their change into the author's replacement. It
+  // is written in front of the block below instead, their change left as it is, and the caret goes
+  // after the letter, which the tracked layer's caret would leave behind. Where that block can't
+  // take it, the key is written as typed.
+  const handle = start.facet(authorFacet)?.handle;
+  const at = start.doc.lineAt(from);
+  const theirs = marksOf.some(
+    (mark) =>
+      mark.entry.by !== handle &&
+      mark.segments.some(
+        (g) =>
+          (mark.kind === 'fmt' && g.open.from <= at.to && (g.close?.to ?? g.open.to) >= at.from) ||
+          (g.close !== undefined && g.close.to === at.to && g.close.to !== spanning),
+      ),
+  );
+  if (theirs) {
+    const next = start.doc.lines > line.number ? start.doc.line(line.number + 1) : undefined;
+    if (spanning !== undefined || !next?.text.startsWith(bare) || inItem) return tr;
+    // Only in front of a paragraph's line of the same quote: an item, a nested quote, a fence, a
+    // table, a heading, a rule, an HTML block or indented code below would lose its syntax to the
+    // letter (#2429's review), and the key is written as typed there.
+    const rest = next.text.slice(bare.length);
+    if (
+      /^[ \t]*(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3}|~{3}|\||#{1,6}(?:[ \t]|$)|<|(?:[-*_][ \t]*){3,}$)/.test(
+        rest,
+      ) ||
+      /^ ?(?:\t| {4})/.test(rest)
+    ) {
+      return tr;
+    }
+    const point = next.from + bare.length;
+    return {
+      changes: { from: point, insert: ` ${typed}\n${bare}\n${bare}` },
+      selection: EditorSelection.cursor(point + 1 + typed.length),
+      annotations: [...annotationsOf(tr), caretAfterText(next.from, `${bare} ${typed}`)],
+      effects: tr.effects,
+      scrollIntoView: tr.scrollIntoView,
+    };
   }
   const insert = `\n${bare}\n${prefix}${typed}`;
   const end = from + insert.length;
@@ -544,17 +601,13 @@ const pastIndent = EditorState.transactionFilter.of((tr) => {
 
 /**
  * The end of the closer of a pending mark that opens before `line` and closes after it, if any: the
- * line is inside the mark. Read on the text, for a key on a blank quote line only.
+ * line is inside the mark. Read from the parse.
  */
-function markAcross(doc: Text, line: Line): number | undefined {
-  const before = doc.sliceString(0, line.from);
-  const after = doc.sliceString(line.to);
-  for (const opener of before.matchAll(/<!--(?:ins|del|sub|fmt|hl|cmt) ([a-z0-9]{4})[ -]/g)) {
-    const id = opener[1]!;
-    const closer = `<!--/${id}-->`;
-    if (before.includes(closer, opener.index)) continue;
-    const at = after.indexOf(closer);
-    if (at >= 0) return line.to + at + closer.length;
+function markAcross(marks: readonly MarkRange[], line: Line): number | undefined {
+  for (const mark of marks) {
+    for (const g of mark.segments) {
+      if (g.close && g.open.from < line.from && g.close.to > line.to) return g.close.to;
+    }
   }
   return undefined;
 }

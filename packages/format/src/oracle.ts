@@ -72,9 +72,50 @@ export function readAs(text: string): string {
       // A space at the start of a cell (after a marker that starts it) shows nowhere.
       .replace(/(<t[dh](?: [^>]*)?>)[ \t]+/g, '$1')
       .replace(/\n\s*\n/g, '\n')
+      // A line break between a block's end and its item's end shows nowhere. micromark writes none
+      // after the code of a loose nested item (`</pre></li>`) and one where an HTML block (a closer
+      // alone on its line) stood after it (`</pre>\n</li>`): one reading (#2424). Not inside a raw
+      // block (a `<pre>` written in the file, unclosed), whose line breaks are its text.
+      .replace(
+        new RegExp(`(</(?:${BLOCK_TAGS})>)\\n+(?=</li>)`, 'gi'),
+        (all, end: string, at: number, html: string) =>
+          insideRaw(html.slice(0, at + end.length)) ? all : end,
+      )
       .trim()
   );
 }
+
+/** The openers and closers of HTML whose white space is its text: `<pre>` and its old names, a
+ * text area, and raw text (`readAs`). */
+const RAW_TAG = /<(\/?)(pre|listing|xmp|plaintext|textarea|script|style)(?=[\s/>]|$)/gi;
+
+/** Whether the end of `html` stands inside a raw HTML block, whose white space is its text: a
+ * `<pre>`, `<listing>`, `<xmp>`, `<plaintext>`, `<textarea>`, `<script>` or `<style>` opened and
+ * not closed before it (#2441's review). */
+function insideRaw(html: string): boolean {
+  // Openers and closers by name, in order: an opener's name ends at white space, a slash, `>` or the
+  // text's end (`<pre>`, `<pre/>`, `<pre⏎`, `<PRE class="a>b">`), a closer may hold white space
+  // before its `>` (`</pre >`). `<pre>` and `<listing>` nest, each closed by its own closer; inside
+  // raw text (`<textarea>`, `<script>`, `<style>`, `<xmp>`) every tag but its own closer is text;
+  // and `<plaintext>` never closes (#2441's review, round 3).
+  const open: string[] = [];
+  for (const tag of html.matchAll(RAW_TAG)) {
+    const name = (tag[2] ?? '').toLowerCase();
+    const closer = tag[1] === '/';
+    const top = open.at(-1);
+    if (top === 'plaintext') break;
+    if (top !== undefined && RAW_TEXT.has(top)) {
+      if (closer && name === top) open.pop();
+      continue;
+    }
+    if (!closer) open.push(name);
+    else if (top === name) open.pop();
+  }
+  return open.length > 0;
+}
+
+/** Elements whose content is text up to their own closer. */
+const RAW_TEXT = new Set(['textarea', 'script', 'style', 'xmp']);
 
 /** Whether the body of a file reads as its newest view does. */
 export const readsAsNewest = (text: string): boolean =>

@@ -3,7 +3,7 @@
 // view hides (#2419): it goes into the quote, after the `>`, as a person reads that line, and another
 // person's pending change in the quote stays theirs.
 
-import { applyChanges, parse, rejectAll } from '@redlines/format';
+import { applyChanges, newestView, parse, rejectAll } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { parsed } from '../test-editors.ts';
@@ -288,4 +288,197 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
         if (!tracking) expect(bodyOf(text)).toBe(bodyOf(doc)!.replace('>    more', '>    xmore'));
       }
   });
+});
+
+describe('a letter on a blank quote line, round 2 of the review of #2429', () => {
+  const bodyOf = (t: string) => t.split(/\r?\n\r?\n<!-- redlines/)[0]!;
+  const ledgerOf = (id: string) =>
+    `\n\n<!-- redlines\nversion: 1\nmarks:\n  ${id}: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
+  /** Bo's marks as written, byte for byte, in front of Ada's own. */
+  const spansOf = (text: string) =>
+    [
+      ...bodyOf(text).matchAll(
+        /<!--(?:ins|del|sub|fmt|split|cmt) (bdf\d)[^]*?(?:<!--\/\1-->|-->)/g,
+      ),
+    ].map((m) => m[0]);
+  /** Bo's marks are as they were and his, in no payload of Ada's, and rejecting hers gives the body
+   * back. */
+  function keepsBo(doc: string, text: string): void {
+    expect(spansOf(text), text).toEqual(spansOf(doc));
+    for (const mark of parse(text).marks.filter((m) => m.entry.by === 'ada'))
+      expect(mark.payload ?? '', text).not.toMatch(/bdf\d/);
+    const ids = parse(text)
+      .marks.filter((m) => m.entry.by === 'ada')
+      .map((m) => m.id);
+    const back = applyChanges(
+      text,
+      rejectAll(text, (m) => ids.includes(m.id)),
+    );
+    expect(bodyOf(back), text).toBe(bodyOf(doc));
+  }
+
+  it('in front of a callout’s title, the letter is written as typed: the callout stays', () => {
+    const doc = '> [!NOTE] Title\n> one';
+    for (const col of [0, 1]) {
+      const editor = load(doc, false);
+      typeAt(editor, col, 'x');
+      expect(editor.view.state.doc.toString()).toBe(doc.slice(0, col) + 'x' + doc.slice(col));
+    }
+  });
+
+  const FMT = '> <!--fmt bdf5 +bold-->**one**<!--/bdf5-->\n>\n> two' + ledgerOf('bdf5');
+  for (const typed of ['x', '7'])
+    for (const col of [0, 1])
+      it(`Bo’s format change on the line above, \`${typed}\` at column ${col}: his mark stays his`, () => {
+        const editor = load(FMT, true);
+        typeAt(editor, editor.view.state.doc.line(2).from + col, typed);
+        const text = editor.view.state.doc.toString();
+        keepsBo(FMT, text);
+        // A paragraph of its own, in front of the block below, with the caret after the letter.
+        expect(newestView(text).text.split('\n').slice(0, 5)).toEqual([
+          '> **one**',
+          '>',
+          `> ${typed}`,
+          '>',
+          '> two',
+        ]);
+        const { head } = editor.view.state.selection.main;
+        expect(editor.view.state.sliceDoc(head - 1, head)).toBe(typed);
+      });
+
+  for (const [name, doc] of [
+    ['Bo’s insertion above', '> one <!--ins bdf2-->new<!--/bdf2-->\n>\n> two' + ledgerOf('bdf2')],
+    ['Bo’s deletion above', '> one <!--del bdf3 old-->\n>\n> two' + ledgerOf('bdf3')],
+    [
+      'Bo’s deletion over the blank line',
+      '> one<!--del bdf6 \\n>\\n> more-->\n>\n> two' + ledgerOf('bdf6'),
+    ],
+  ] as const)
+    for (const typed of ['*', '-', '+', '#'])
+      it(`a lone \`${typed}\` at the end of the blank line after ${name} is written as typed, and keeps his mark`, () => {
+        const editor = load(doc, true);
+        typeAt(editor, editor.view.state.doc.line(2).from + 1, typed);
+        const text = editor.view.state.doc.toString();
+        expect(spansOf(text), text).toEqual(spansOf(doc));
+      });
+
+  for (const above of ['> ---', '> ***'])
+    it(`under \`${above}\`, the end of the blank line is written as typed, as before`, () => {
+      const doc = `> one\n${above}\n>\n> two`;
+      for (const typed of ['x', '7']) {
+        const editor = load(doc, true);
+        typeAt(editor, editor.view.state.doc.line(3).from + 1, typed);
+        const text = editor.view.state.doc.toString();
+        // Not refused: a change of Ada's that rejecting gives back.
+        expect(text, text).not.toBe(doc);
+        keepsBo(doc, text);
+      }
+    });
+
+  // Return twice leaves a pending line break above a blank line; a letter there goes on that line at
+  // either end, and never moves another person's break (#111).
+  const CONTAINERS: [string, (s: string) => string][] = [
+    ['a quote', (s) => s],
+    ['a quote in an item', (s) => s.replace(/^/gm, '  ').replace(/^/, '- item\n\n')],
+    ['a nested quote', (s) => s.replace(/^>/gm, '> >')],
+    ['a callout', (s) => '> [!NOTE]\n' + s],
+  ];
+  for (const [where, wrap] of CONTAINERS)
+    for (const who of ['ada', 'bo'])
+      for (const crlf of [false, true])
+        it(`under ${who}’s pending line break in ${where}${crlf ? ', CRLF' : ''}: the letter goes on the line`, () => {
+          const id = who === 'bo' ? 'bdf8' : 'cdf3';
+          const ledger = `\n\n<!-- redlines\nversion: 1\nmarks:\n  ${id}: {by: ${who}, at: 2026-10-31T09:30Z}\n-->\n`;
+          const lf = wrap(`> one<!--split ${id}-->\n>\n> two`) + ledger;
+          const doc = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+          const lineNo =
+            lf.split('\n').findIndex((l) => /^[ >]*>$/.test(l) && !l.includes('one')) + 1;
+          for (const tracking of [false, true]) {
+            const written = [false, true].map((end) => {
+              const editor = load(doc, tracking);
+              const line = editor.view.state.doc.line(lineNo);
+              typeAt(editor, end ? line.to : line.from, 'x');
+              return editor.view.state.doc.toString();
+            });
+            // With Track Changes off the key is refused as before, and another person's break
+            // is never moved. (With it on, Bo's break is folded as at the base: #2189.)
+            if (!tracking) {
+              for (const text of written) expect(text).toBe(lf);
+              continue;
+            }
+            if (who === 'bo') continue;
+            // Both ends of the line write the same, but for the ids drawn.
+            const ids = (t: string) =>
+              t
+                .replace(/(<!--(?:ins|del|sub|split) )(?!cdf3)[a-z0-9]{4}/g, '$1id')
+                .replace(/<!--\/(?!cdf3)[a-z0-9]{4}-->/g, '<!--/id-->')
+                .replace(/^ {2}(?!cdf3)[a-z0-9]{4}:/gm, '  id:');
+            expect(ids(written[0]!)).toBe(ids(written[1]!));
+            const text = written[0]!;
+            // The letter goes on the line the break opened, right under `one`.
+            const lines = newestView(text).text.split(/\r?\n/);
+            const at = lines.findIndex((l) => /one$/.test(l));
+            expect(lines[at + 1], text).toMatch(/^[ >]*> x$/);
+          }
+        });
+});
+
+describe('a letter on a blank quote line under Bo’s format change, above a block that is no paragraph (round 3 of the review of #2429)', () => {
+  const ledger =
+    '\n\n<!-- redlines\nversion: 1\nmarks:\n  bdf5: {by: bo, at: 2026-10-31T09:30Z}\n-->\n';
+  const ABOVE = '> <!--fmt bdf5 +bold-->**one**<!--/bdf5-->\n>\n';
+  /** Ada's ids, which the run picks, as `ID`. */
+  const bodyOf = (t: string) => {
+    const body = t.split('\n\n<!-- redlines')[0]!;
+    const ids = [...body.matchAll(/<!--(?:ins|sub|split) (\w{4})/g)].map((m) => m[1]!);
+    return ids.reduce((b, id) => b.replaceAll(id, 'ID'), body);
+  };
+  // Written as typed, through the tracked layer, as before #2429: the block below keeps its syntax.
+  // At column 0 the Epic's write is a replacement from the line above (the bytes below are pinned).
+  const BELOW: [string, string, string | null][] = [
+    [
+      'fmt-above-item-below',
+      '> - two',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> - two-->\n\n> **one**\nx>\n> - two<!--/ID-->',
+    ],
+    [
+      'fmt-above-nested-below',
+      '> > two',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> > two-->\n\n> **one**\nx>\n> > two<!--/ID-->',
+    ],
+    [
+      'fmt-above-fence-below',
+      '> ```\n> two\n> ```',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> \\x60\\x60\\x60\\n> two\\n> \\x60\\x60\\x60-->\n\n> **one**\nx>\n> ```\n> two\n> ```\n<!--/ID-->',
+    ],
+    [
+      'fmt-above-table-below',
+      '> | a |\n> | - |\n> | two |',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> \\| a \\|\\n> \\| - \\|\\n> \\| two \\|-->\n\n> **one**\nx>\n> | a |\n> | - |\n> | two |<!--/ID-->',
+    ],
+    ['fmt-above-numbered-below', '> 1. two', null],
+    ['fmt-above-heading-below', '> # two', null],
+    ['fmt-above-rule-below', '> ---', null],
+    ['fmt-above-html-below', '> <div>\n> two\n> </div>', null],
+    ['fmt-above-code-below', '>     two', null],
+  ];
+  for (const [name, below, atZero] of BELOW)
+    for (const col of [0, 1])
+      it(`${name}, column ${col}: written as typed, and the block below stays what it was`, () => {
+        const doc = ABOVE + below + ledger;
+        const editor = load(doc, true);
+        typeAt(editor, editor.view.state.doc.line(2).from + col, 'x');
+        const text = editor.view.state.doc.toString();
+        if (col === 1) {
+          expect(bodyOf(text)).toBe(
+            `> <!--fmt bdf5 +bold-->**one**<!--/bdf5--><!--sub ID \\n>-->\n>x<!--/ID-->\n${below}`,
+          );
+        } else if (atZero !== null) {
+          expect(bodyOf(text)).toBe(atZero);
+        }
+        // The block below, line for line, in the newest view.
+        const lines = newestView(text).text.split('\n');
+        const start = lines.findIndex((l) => l === below.split('\n')[0]);
+        expect(lines.slice(start, start + below.split('\n').length).join('\n'), text).toBe(below);
+      });
 });
