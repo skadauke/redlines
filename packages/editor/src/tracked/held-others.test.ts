@@ -211,6 +211,33 @@ describe('accepting a replacement that holds another person’s pending changes 
     expect(caret.editor.getParsed().marks).toEqual([]);
   });
 
+  it('in Plain, neither asks nor accepts at Accept All Changes and Stop Tracking (#2356)', async () => {
+    const { editor, asked } = load(DOC(), ['make']);
+    editor.setViewMode('raw');
+    const at = editor.view.state.doc.toString().indexOf('Cotton wicks burn');
+    editor.view.dispatch({ selection: { anchor: at, head: at + 7 } });
+    expect(editor.getUiState().canAcceptAll).toBe(false);
+    const done: string[] = [];
+    expect(editor.acceptAllAndStopTracking(() => done.push(editor.getDoc()))).toBe(false);
+    await tick();
+    expect(asked).toEqual([]);
+    expect(done).toEqual([]);
+    expect(editor.getDoc()).toBe(DOC());
+  });
+
+  it('accepts nothing when the question is answered after the view went to Plain (#2356)', async () => {
+    const { editor, asked } = load(DOC(), ['make']);
+    const at = editor.view.state.doc.toString().indexOf('Cotton wicks burn');
+    editor.view.dispatch({ selection: { anchor: at, head: at + 7 } });
+    const done: string[] = [];
+    expect(editor.acceptAllAndStopTracking(() => done.push(editor.getDoc()))).toBe('asked');
+    editor.setViewMode('raw');
+    await tick();
+    expect(asked).toHaveLength(1);
+    expect(done).toEqual([]);
+    expect(editor.getDoc()).toBe(DOC());
+  });
+
   it('accepts at once where there is no host to ask', () => {
     const { editor } = load(DOC(), [], false);
     editor.accept('k3x9');

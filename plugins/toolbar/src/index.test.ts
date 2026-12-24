@@ -419,6 +419,29 @@ describe('the hint', () => {
     expect(tipOf()?.hidden).toBe(true);
   });
 
+  it('stays inside the window beside an item near its edge (#2193)', () => {
+    mount('Hello', {}, [
+      command('format.code', { title: 'Code', disabledReason: () => 'A long reason.' }),
+    ]);
+    mounted.at(-1)?.toolbar.show();
+    const button = itemFor('format.code')!;
+    const tip = tipOf()!;
+    Object.defineProperty(tip, 'offsetWidth', { value: 400, configurable: true });
+    const at = (left: number) => {
+      button.getBoundingClientRect = () =>
+        ({ left, right: left + 28, width: 28, top: 100, bottom: 128, height: 28 }) as DOMRect;
+      pointer(button, 'pointerenter');
+      vi.advanceTimersByTime(400);
+      const middle = parseFloat(tip.style.left);
+      pointer(button, 'pointerleave');
+      return middle;
+    };
+    // Its style centres it on its left: the middle is at least half of it in from an edge.
+    expect(at(window.innerWidth - 40)).toBe(window.innerWidth - 8 - 200);
+    expect(at(10)).toBe(8 + 200);
+    expect(at(500)).toBe(514);
+  });
+
   it('goes when the toolbar does', () => {
     mount();
     mounted.at(-1)?.toolbar.show();
