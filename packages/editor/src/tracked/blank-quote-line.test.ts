@@ -422,3 +422,63 @@ describe('a letter on a blank quote line, round 2 of the review of #2429', () =>
           }
         });
 });
+
+describe('a letter on a blank quote line under Bo’s format change, above a block that is no paragraph (round 3 of the review of #2429)', () => {
+  const ledger =
+    '\n\n<!-- redlines\nversion: 1\nmarks:\n  bdf5: {by: bo, at: 2026-10-31T09:30Z}\n-->\n';
+  const ABOVE = '> <!--fmt bdf5 +bold-->**one**<!--/bdf5-->\n>\n';
+  /** Ada's ids, which the run picks, as `ID`. */
+  const bodyOf = (t: string) => {
+    const body = t.split('\n\n<!-- redlines')[0]!;
+    const ids = [...body.matchAll(/<!--(?:ins|sub|split) (\w{4})/g)].map((m) => m[1]!);
+    return ids.reduce((b, id) => b.replaceAll(id, 'ID'), body);
+  };
+  // Written as typed, through the tracked layer, as before #2429: the block below keeps its syntax.
+  // At column 0 the Epic's write is a replacement from the line above (the bytes below are pinned).
+  const BELOW: [string, string, string | null][] = [
+    [
+      'fmt-above-item-below',
+      '> - two',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> - two-->\n\n> **one**\nx>\n> - two<!--/ID-->',
+    ],
+    [
+      'fmt-above-nested-below',
+      '> > two',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> > two-->\n\n> **one**\nx>\n> > two<!--/ID-->',
+    ],
+    [
+      'fmt-above-fence-below',
+      '> ```\n> two\n> ```',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> \\x60\\x60\\x60\\n> two\\n> \\x60\\x60\\x60-->\n\n> **one**\nx>\n> ```\n> two\n> ```\n<!--/ID-->',
+    ],
+    [
+      'fmt-above-table-below',
+      '> | a |\n> | - |\n> | two |',
+      '<!--sub ID > <!-\\-fmt bdf5 +bold-\\->**one**<!-\\-/bdf5-\\->\\n>\\n> \\| a \\|\\n> \\| - \\|\\n> \\| two \\|-->\n\n> **one**\nx>\n> | a |\n> | - |\n> | two |<!--/ID-->',
+    ],
+    ['fmt-above-numbered-below', '> 1. two', null],
+    ['fmt-above-heading-below', '> # two', null],
+    ['fmt-above-rule-below', '> ---', null],
+    ['fmt-above-html-below', '> <div>\n> two\n> </div>', null],
+    ['fmt-above-code-below', '>     two', null],
+  ];
+  for (const [name, below, atZero] of BELOW)
+    for (const col of [0, 1])
+      it(`${name}, column ${col}: written as typed, and the block below stays what it was`, () => {
+        const doc = ABOVE + below + ledger;
+        const editor = load(doc, true);
+        typeAt(editor, editor.view.state.doc.line(2).from + col, 'x');
+        const text = editor.view.state.doc.toString();
+        if (col === 1) {
+          expect(bodyOf(text)).toBe(
+            `> <!--fmt bdf5 +bold-->**one**<!--/bdf5--><!--sub ID \\n>-->\n>x<!--/ID-->\n${below}`,
+          );
+        } else if (atZero !== null) {
+          expect(bodyOf(text)).toBe(atZero);
+        }
+        // The block below, line for line, in the newest view.
+        const lines = newestView(text).text.split('\n');
+        const start = lines.findIndex((l) => l === below.split('\n')[0]);
+        expect(lines.slice(start, start + below.split('\n').length).join('\n'), text).toBe(below);
+      });
+});

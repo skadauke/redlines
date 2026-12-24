@@ -513,6 +513,18 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   if (theirs) {
     const next = start.doc.lines > line.number ? start.doc.line(line.number + 1) : undefined;
     if (spanning !== undefined || !next?.text.startsWith(bare) || inItem) return tr;
+    // Only in front of a paragraph's line of the same quote: an item, a nested quote, a fence, a
+    // table, a heading, a rule, an HTML block or indented code below would lose its syntax to the
+    // letter (#2429's review), and the key is written as typed there.
+    const rest = next.text.slice(bare.length);
+    if (
+      /^[ \t]*(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3}|~{3}|\||#{1,6}(?:[ \t]|$)|<|(?:[-*_][ \t]*){3,}$)/.test(
+        rest,
+      ) ||
+      /^ ?(?:\t| {4})/.test(rest)
+    ) {
+      return tr;
+    }
     const point = next.from + bare.length;
     return {
       changes: { from: point, insert: ` ${typed}\n${bare}\n${bare}` },
