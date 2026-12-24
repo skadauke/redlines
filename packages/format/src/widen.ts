@@ -1402,7 +1402,15 @@ function sameFrame(
     top.every(
       (unit, i) =>
         unit.kind === 'list' ||
-        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')),
+        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')) ||
+        // (indented code between them, which text that left the list can read as, #2291: not
+        // last, where the replacement's closer would follow it, and only where no other person's
+        // change is in the list's lines, which the replacement would fold into its old text)
+        (unit.kind === 'code' &&
+          paragraphFirst &&
+          i > 0 &&
+          i < top.length - 1 &&
+          top[0]?.kind === 'list'),
     )
   ) {
     return true;
@@ -2217,6 +2225,25 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
     if (!edit.insert.includes('\n')) return false;
     const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
     return /^[ \t>]*$/.test(before) && indentAfterQuote(before) >= 4;
+  });
+}
+
+/**
+ * Whether an edit types a line break (an insertion that starts with one) right after the white
+ * space that starts a line of a container (an item's later paragraph, a nested item's text): the
+ * split that stands for the break is then alone on that line, an HTML block of the item, and the
+ * text after the break leaves the indentation behind, which can end the list. The list then reads
+ * otherwise than its newest view (a tight list made loose by the block, #2291). Only these are read
+ * for it (`readsOtherAtBoundary`).
+ */
+export function breakAfterLineIndent(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    // Only a typed break: a replacement whose new text holds a break (a picture sized as one edit,
+    // with its parting) is written as it was, whose fine write reads as its newest view.
+    if (edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    // (a quote's `>` and the one space that goes with it are its marker, not indentation)
+    return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
   });
 }
 

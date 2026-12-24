@@ -4690,7 +4690,9 @@ blank line follows the unit already; with text right after the code, the unit is
 that rung, and the next one decides. A list whose container holds any blocks, at the top of the
 document or in quotes and nothing else, may become several lists in its new text (an outdent out of
 a nested list splits its parent), or a paragraph followed by lists (its first item out of the list,
-#291), so the list around the item takes the change there, its closer
+#291), or lists with paragraphs after them, and indented code between those (text that a Return
+took out of a nested item, #2291; code is never the last of them, where the closer would follow
+it), so the list around the item takes the change there, its closer
 after the text that follows the code; that write is kept only where micromark reads its file as
 the newest view, since a closer alone at the margin in front of the next item of the list would
 start a new list there. The columns are counted after the quote markers in a quote (a CRLF break
@@ -4817,7 +4819,13 @@ front of text that four or more columns of white space start after a quote's `>`
 (`  >     ‸r` in a quote in an item), leaves that line blank: a fine write whose markers stand on
 it, after the white space of code, reads otherwise in some order of decisions, and is no write. The unit is
 replaced; where none holds the edit (most often another person's change in it, or a blank line
-typed in a quote in a quote), the edit is asked about (#1765).
+typed in a quote in a quote), the edit is asked about (#1765). A line break typed right after the
+white space that starts a line of a container (`    ‸beta`, an item's later paragraph or a nested
+item's) is read the same way: its split stands alone on that line, a block of the item, and the
+text after the break, which the white space stays behind, can leave the list. The list then reads
+otherwise than its newest view (a tight list made loose by that block), and the unit is replaced.
+Where that replacement would take another person's pending change into its old text, the edit is
+asked about instead, and is made without tracking only if the person agrees (#2291).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
