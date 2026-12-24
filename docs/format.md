@@ -4645,8 +4645,9 @@ a code span, a link, an entity, a tag, another person's mark), an empty item, or
 into anything else (`http:`, `amp;`, `b*`, `b_`) is no place, and neither is the list's last item:
 the rung goes on as before. The write is kept only where it reads as its newest view in every order
 of decisions; elsewhere the next rung decides. The closer never starts the item's line, which would
-make it an HTML block (§3.2). An earlier reader reads the file as this one does, but that it
-refuses to reject the replacement where the item's fence was open (§3.5, #2284).
+make it an HTML block (§3.2). A reader older than the one that writes closing
+fences (#2284) reads such a file as this one does, but declines to reject such a replacement over an
+open fence.
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the
