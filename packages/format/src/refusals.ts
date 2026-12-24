@@ -131,6 +131,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   [
+    'packages/editor/src/tracked/format-intent.ts',
+    'TAKES_IN',
+    'alert',
+    "a list type written for a whole level, where the write would take another person's pending change in the level's other items into a replacement's old text: the question that offers to make it without tracking (#1601), never a refusal said alone (#2339)",
+  ],
+  [
     'packages/editor/src/blocks/edits.ts',
     'breakTakesTheirs(state, block.lines.from, block.lines.to)',
     'alert',
@@ -299,6 +305,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'NOT_IN_CELL_HINT',
     'disable',
     'a block command run past its gray in a table cell says the gray reason and writes nothing (#1784)',
+  ],
+  [
+    'packages/editor/src/blocks/keys.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
+  ],
+  [
+    'packages/editor/src/nesting.ts',
+    'CUT_LINE',
+    'keep',
+    "on a line longer than 4,096 characters that nests more than 100 quotes and lists, the editor's tree holds fewer than the file, and a change of the line's quotes and lists planned from it would be the tree's, not the file's; writing the file's would need the unbounded parse the bound exists to avoid. Typing in the line's text goes through, and Plain edits all of it (#2258)",
   ],
   [
     'packages/editor/src/images.ts',
@@ -1323,6 +1341,36 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a notice that tells, or shows an error that has its own tier',
   ],
   ['plugins/formatting/src/index.ts', 'ALREADY_CODE', 'disable', 'already a code block'],
+  [
+    'plugins/formatting/src/index.ts',
+    'ITEMS_LEFT(...whoseMarks(theirs))',
+    'info',
+    'a list type written around another person’s marks: the items that hold them keep their type, and the notice says whose mark and what it is (#2378)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'ITEMS_MANY(...whoseMarks(theirs))',
+    'info',
+    'a list type of more than six items beside another person’s comment or highlight: the caret’s item changes alone, and the notice says it is the number of items (#2378)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'IN_PARAGRAPH',
+    'info',
+    'the fine writer’s words, compared to ask about the caret’s item untracked (#2378); not said here',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'asked',
+    'alert',
+    'the error the caret’s item is asked about with (#1601, #2378): a question, not a refusal',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'saysMine',
+    'alert',
+    'the format’s own words for the caret’s item, said where it can’t be written or asked about beside another person’s mark (#2378)',
+  ],
   [
     'plugins/formatting/src/index.ts',
     'ITEM_NEEDS_TEXT_HINT',

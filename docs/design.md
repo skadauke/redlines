@@ -560,8 +560,11 @@ The window, on the desktop:
   line of six short buttons H1 to H6 (each one's hint gives its name and key), Quote, Bulleted List,
   Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
   list of that kind, or turn the selected items into another kind, with Track Changes on and off,
-  as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
-  run. A conversion the block commands can't make (in a table cell; in Plain every command of the palette but Edit is grayed, §5.3) is
+  as the menu bar's Paragraph menu does (an item turned into another kind gets that kind's own
+  marker, `- `, `1. ` or `- [ ] `, by design: a `* ` bullet comes back as `- `, and `10.` as `1.`,
+  and the lines under it keep their place under its text, format §2.6, #2477); Check Item, Indent
+  and Outdent show only where they can run. A conversion the block commands can't make (in a table
+  cell; in Plain every command of the palette but Edit is grayed, §5.3) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
@@ -1144,6 +1147,21 @@ a million characters that wraps stalls it. The file is unchanged. The chip is on
 steps over it, a click selects it, a deletion over it takes all of it (written whole, as any
 deletion), and a copy holds all of it, since a copy reads the document. There is no way yet to see
 it in parts. A `data:` URI of an image in `![](…)` or `<img src>` is drawn as the image.
+
+**Quotes and lists nested past 100 on a long line (every view).** On a line longer than 4,096
+characters, the parse holds at most 100 quotes and lists open at once (a list and its item count as
+two, and a list that would open at the 100th place is held too; `nesting.ts`, #2258). Past that, the
+rest of the line is a paragraph in the deepest one, its `>`, `-` or `1.` drawn as typed, and a line
+after it that would continue it lazily is read on its own. No document a person writes comes near
+it: it is there for a line of `> > > …` or `1. 1. 1. …` a megabyte long, which otherwise takes the
+parse gigabytes or minutes, and now parses in about a tenth of a second. A shorter line nests as
+deep as it says. The bound is on what is drawn, never on what a key writes: on a line it cut, no
+key and no command plans a write from the tree. Typing and deleting in the line's text go through,
+and the format reads them with the whole line. Return, Backspace or Delete across the line's markers
+or its line break, Tab and Shift-Tab, a paste of lines, and the list and quote commands write
+nothing, and say so: the line nests its quotes and lists too deeply to change them there, and Plain
+edits all of it. The bound reads the text alone, and the file is unchanged: it opens, and saves,
+byte for byte.
 
 Redlines remembers its look, the one a click on a change bar or the Simple Look switch chose last,
 the full markup at first.
@@ -2809,6 +2827,59 @@ syntax Markdown needs, and never shows them.
   is drawn as body text until the space completes it. The Paragraph menu writes the same syntax on
   an empty paragraph (Body does nothing); an empty heading, item, quote or code block stays when
   the caret leaves it, an empty paragraph goes.
+- **A marker typed in a new sub-item sets the sublist's kind.** In an item of a nested list (Tab
+  made it, or Return after a sub-item), `1. ` or `1) ` typed as the start of its text in a bulleted
+  sublist, or `-`, `*` or `+` and a space in a numbered one, means that the sublist is to be of
+  that kind: at the first letter typed after it the item's own marker turns into the typed one
+  (`- a⏎  - 1. x` becomes `- a⏎  1. x`), and the letter is its text (#2339). Only number 1 turns:
+  a list that starts at another number can't break into a paragraph's text, so `3. ` or `10. `
+  stays a list in the item, as before. Until the letter, the line shows the marker as typed: an
+  empty item under a line of text is no item for Markdown, and with Track Changes on the change
+  needs the item's text to hold it. Tracked, only the marker changes, inside your own insertion of
+  the new item: the text above it is not replaced, and another person's change or comment above,
+  below or over a blank line stays as it was. Numbered and bulleted items can't stand side by side
+  at one level: Markdown reads a new list wherever the kind of marker changes. So the turned item
+  starts a list of its own kind there, and the items above and below it keep theirs (`- pw‸⏎  -
+  sw`, Return, Tab and `1. x`, gives `- pw⏎  1. x⏎  - sw`: two lists at the level). At the left
+  edge, `1. ` typed in an item is still a numbered list in the item (#512), and a task's box is no
+  marker. Undo takes back the turn and the marker typed with it.
+- **A list's type changes for its level.** Bulleted List, Numbered List and Task List from the
+  Paragraph menu, the palette or the keys, with the caret in an item, change every item of that
+  item's level of its list, task items too: not the items of the list it is nested in, and not the
+  sublists under its items (#2339). With Track Changes on, a level of up to six items is written
+  item by item, each item's marker a change of its own; a list of more than six one-line items is
+  written as one replacement of the whole list, as a selection over them is, since the format
+  checks the changes it adds to one list item by item for up to six items. Where the format can't
+  write the whole level (#2370), and where a longer level has an item with lines under it (a
+  sublist, a paragraph), the item the caret is in changes alone, as before, and nothing is said. Where another
+  person's mark is in the level or the item that holds it, the caret's item changes with every item
+  whose lines hold no mark of theirs, as one group, where the format writes them so, and else
+  alone; the items left keep their type, and the notice says whose pending change, comment or
+  highlight they keep it beside. With the caret's item in their mark's way, the editor asks about it
+  first, saying that the other items keep their type, and writes nothing before the answer: Make
+  Edit makes it without tracking, Cancel leaves the level as it was; where it can't be made either,
+  it says why. The format is asked a few times for this, never once an item (#2378's second
+  review).
+- **Text typed in front of a quote's hidden `>` goes into the quote** (#2419). Where the caret rests
+  at the start of a quote's line, in front of the `>` the view hides, a letter goes where the line's
+  text starts: past the `>` and the spaces that start a paragraph's line, or, on an item's line,
+  past its marker; so does a letter typed between the `>` and the text. On a blank `>` line between
+  the quote's blocks it is a paragraph of its own there, typed in front of the `>`, or, where the
+  line lies between two lines of text, at either end of it (the caret steps over the line whole, so
+  a click lands at either end). A blank line under another, under a hard break or under a pending
+  line break, where Return or Shift-Return opens an empty line, is left as typed at either end, and
+  so is one under a setext heading's underline or a rule. The paragraph has blank `>` lines around
+  it and is written after the nearest block above; after an item whose paragraphs go on below the
+  blank line, at the item's content column, so that the list goes on around it. Where another
+  person's change ends the line it would be written after, or a format change of theirs is on it,
+  it is written in front of the block below instead, their change left as it is. Typed on the blank
+  line itself it would join the blocks around it. Inside another person's pending change that
+  spans the blocks around the blank line, the paragraph is written after the change's closer where
+  that ends its paragraph, and otherwise the key writes as before, never parting their change in
+  two. A `>`, a space, or a lone `-`, `*`, `+` or `#` typed there is the line's syntax and is
+  written where it is typed, and so is a letter in front of a callout's title (`> [!NOTE]`). Blank
+  lines of a quote at the very start of the file, and blank lines right after an empty item, are
+  left as they are; so is a letter composed with a dead key (⌥E E).
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or
