@@ -237,6 +237,32 @@ describe('a range that ends inside a setext underline', () => {
   }
 });
 
+describe('a CRLF range that ends between a line break’s `\\r` and its `\\n`', () => {
+  // No editor key makes one: the editor's document has LF line breaks only, and the file's CRLF
+  // are put back on the way out (`packages/editor/src/line-breaks.ts`). Pinned as written, from
+  // #2555's differential: the blocks deleted as blocks, Bo's insertion his, each of Ada's marks
+  // decided alone.
+  for (const write of [trackedEdit, fineEdit]) {
+    it(`a heading over blank lines, ${write.name}`, () => {
+      const text = file('## Head <!--ins k3x9-->new<!--/k3x9--> words\n\n\n\nUnder new line.', {
+        k3x9: 'bo',
+      }).replaceAll('\n', '\r\n');
+      const to = text.indexOf('\r\n\r\n') + 3;
+      expect(text.slice(to - 1, to + 1)).toBe('\r\n');
+      const changes = write(
+        text,
+        { from: text.indexOf('Head'), to, insert: '' },
+        context(ada, IDS),
+      );
+      const after = applyChanges(text, changes);
+      expect(after).toMatch(/^<!--del [a-z0-9]{4} ## Head -->\r\n/);
+      expect(readsOtherMicromark(text, changes)).toBe(false);
+      expect(parse(after).marks.find((mark) => mark.id === 'k3x9')?.entry.by).toBe('bo');
+      expectEachDecidedAlone('between CR and LF', text, after);
+    });
+  }
+});
+
 describe('the words of the refusal', () => {
   it('name whose change it is', () => {
     const text = file('## Head <!--sub k3x9 old-->new<!--/k3x9--> words\n\n> Quote new line.', {
