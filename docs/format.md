@@ -5133,8 +5133,9 @@ read from its item next to them), every order of deciding the marks there reads 
 view and refuses no decision, every other person's mark is live and theirs, accepting the
 author's marks gives the bytes Track Changes off writes, and rejecting them gives the bytes
 before, or the same with another person's older-form opener at the paragraph's start on a line of
-its own (§3.3), which reads alike. Under a heading's `#`s their opener at the start of the
-paragraph's text starts no line, and stays where it is. Where a command takes the first item of a
+its own (§3.3), which reads alike. Their opener inline at the paragraph's start, an older form
+that Redlines doesn't write, starts no line under a heading's `#`s, and stays where it is. Where a
+command takes the first item of a
 list out of the list as one block (a heading, Body) and their change is in the rest of the list,
 the item alone is replaced, from its marker, and their change stays out of the replacement
 (`<!--sub m7w2 - a1 one.-->⏎## a1 one.<!--/m7w2-->⏎- b1 <!--ins k3x9-->Z<!--/k3x9--> two.`), where
@@ -5146,9 +5147,9 @@ its old text, whose card says so and whose Accept asks first, #2398, or the refu
 question it gave), where:
 - the reading is past its bounds: more than four marks in the blocks it reads, more than a hundred
   states, or more than 8 KB of those blocks;
-- their opener starts the paragraph's text and the command puts a list's marker or a quote's in
-  front of it: rejecting the author's change of kind would leave their opener at the start of the
-  line (§3.2), and decide refuses it (#2563);
+- their change starts the paragraph, its opener alone on its line before it (§3.3): the change of
+  kind isn't written over that line, for any command; rejecting one there stands (#2563), and the
+  writer is to follow it (a quote has no form yet, #2597);
 - another person's pending deletion or substitution above holds a line that opens raw HTML that
   runs past a blank line (`<pre>`, `<script>`, `<style>`, `<textarea>`): rejecting it could reopen
   the block over the change of kind;

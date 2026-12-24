@@ -490,9 +490,9 @@ its case; each is a bug. The list is what has been found, not a count of what is
 
 - A block command whose change of kind would keep another person's change live (#2252) is read in
   the blocks it changes and one block on each side, not the whole file: a mark further away that a
-  decision there could reach is not read. Rejecting the change of kind is refused where their
-  opener would then start a line, so a list's or a quote's marker in front of their mark at a
-  paragraph's start falls back to the replacement that takes their mark in (#2563). The check that
+  decision there could reach is not read. Their change at a paragraph's start, its opener alone on
+  its line, falls back to the replacement that takes their mark in, for every command (#2563,
+  #2597). The check that
   a decision refused in some order counts as reading otherwise (`refusedIsOtherwise` of
   `ordersReadNear`) is kept, but no row found so far tells it from the others: 2,230 rows of the
   review's families and a search of mixed marks run the same with it off.

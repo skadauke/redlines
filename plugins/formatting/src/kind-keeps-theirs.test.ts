@@ -6,7 +6,7 @@
 // and Undo gives the file back.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, undo } from '@redlines/editor';
-import { parse } from '@redlines/format';
+import { applyChanges, parse, trackedEdit } from '@redlines/format';
 import { createFormatting } from './index.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -32,11 +32,11 @@ const LEDGER = [
   '',
 ].join('\n');
 
-function mount(body: string) {
+function mount(body: string, written?: string) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const asked: string[] = [];
-  const doc = `${body}\n\n${LEDGER}`;
+  const doc = written ?? `${body}\n\n${LEDGER}`;
   const editor = createEditor(parent, {
     doc,
     author,
@@ -85,9 +85,21 @@ describe('a block command over Bo’s change in the editor (#2252)', () => {
   }
 
   it('where the write takes Bo’s change in (his opener at the paragraph’s start, Bullets, #2563), Accept asks first', async () => {
-    const { editor, asked, doc } = mount(
-      'Above.\n\n<!--ins k3x9-->Z<!--/k3x9-->a1 one three.\n\nBelow.',
+    // Bo's insertion as Bo writes it: his opener alone on its line before the paragraph (§3.3).
+    const plain = `Above.\n\na1 one three.\n\nBelow.\n\n${LEDGER.replace(/marks:\n.*\n/, '')}`;
+    const at = plain.indexOf('a1');
+    const bos = applyChanges(
+      plain,
+      trackedEdit(
+        plain,
+        { from: at, to: at, insert: 'Z' },
+        {
+          author: { handle: 'bo', name: 'Bo Chen' },
+          time: '2026-12-21T09:00Z',
+        },
+      ),
     );
+    const { editor, asked, doc } = mount('', bos);
     editor.view.dispatch({ selection: { anchor: doc.indexOf('a1') + 1 } });
     expect(editor.commands.run('block.ul')).toBe(true);
     await settle();

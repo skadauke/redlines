@@ -12,7 +12,8 @@ import { trackedFormat, untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './format-ops.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, file } from './test-helpers.ts';
+import { ada, file, problemsOf } from './test-helpers.ts';
+import { trackedEdit } from './track.ts';
 import type { EditContext } from './types.ts';
 import { newestView, originalView } from './views.ts';
 
@@ -54,11 +55,38 @@ function build(body: string, marks: Record<string, string>, eol: string) {
   };
 }
 
+/** The paragraph `a1 one three.` between `Above.` and `Below.` with another person's edit at its
+ * start, written by `trackedEdit` as they would write it (their opener alone on its line, §3.3),
+ * in LF or CRLF, and the caret after `a`. */
+function startedBy(kind: keyof typeof MARKS, eol: string, who = 'bo') {
+  const base = { insertion: 'a1', deletion: 'Qa1', substitution: 'olda1' }[kind];
+  const plain = file(`Above.\n\n${base} one three.\n\nBelow.`).replaceAll('\n', eol);
+  const at = plain.indexOf(base);
+  const edit = {
+    insertion: { from: at, to: at, insert: 'Z' },
+    deletion: { from: at, to: at + 1, insert: '' },
+    substitution: { from: at, to: at + 3, insert: 'Y' },
+  }[kind];
+  const author = { handle: who, name: who === 'bo' ? 'Bo Chen' : 'Cy' };
+  const text = applyChanges(plain, trackedEdit(plain, edit, { author, time: '2026-10-13T22:30Z' }));
+  const caret = text.indexOf('a1 one') + 1;
+  return { text, range: { from: caret, to: caret }, id: parse(text).marks[0]!.id };
+}
+
+/** Fails where the write drops a ledger entry that the file had (#2598: the oracle doesn't see it). */
+function keepsEntries(before: string, after: string) {
+  const was = new Set(problemsOf(parse(before)));
+  expect(
+    problemsOf(parse(after)).filter((p) => p.startsWith('missing-entry') && !was.has(p)),
+  ).toEqual([]);
+}
+
 /** The write of `op`, with the checks every row makes, and whether Bo's mark stayed live. */
 function written(text: string, range: { from: number; to: number }, op: FormatOp, id: string) {
   const changes = trackedFormat(text, range, op, ctx).changes;
   const after = applyChanges(text, changes);
   expectSound('every order', after);
+  keepsEntries(text, after);
   const live = parse(after).marks.some((mark) => mark.id === id && mark.entry.by === 'bo');
   return { after, live };
 }
@@ -106,9 +134,10 @@ const SEPARATE: [string, string, readonly string[]][] = [
     'Above.\n\na‸1 one M three.\n\nb1 four.‸\n\nBelow.',
     Object.keys(OPS),
   ],
-  // A1: under a heading's `#`s their opener starts no line.
+  // A1: their opener inline at the paragraph's start, an older form that Redlines doesn't write
+  // (§3.3); under a heading's `#`s it starts no line.
   [
-    'at the start of the paragraph, to a heading',
+    'at the start of the paragraph, the opener inline (an older form), to a heading',
     'Above.\n\nMa‸1 one three.\n\nBelow.',
     ['Heading 2', 'Heading 1'],
   ],
@@ -150,6 +179,29 @@ describe("a block command over another person's pending change keeps it a change
   }
 });
 
+describe("another person's marks far from the command keep their entries (#2598)", () => {
+  for (const [name, op] of Object.entries(OPS)) {
+    for (const eol of ['\n', '\r\n']) {
+      it(`${name}${eol === '\n' ? '' : ', CRLF'}`, () => {
+        const { text, range } = build(
+          'First <!--ins k3x7-->far<!--/k3x7--> one.\n\nAbove.\n\na‸1 one <!--ins k3x9-->Z<!--/k3x9--> three.\n\nBelow.\n\nLast <!--del k3x8 far--> two.',
+          { k3x7: 'bo', k3x8: 'cy', k3x9: 'bo' },
+          eol,
+        );
+        const { after, live } = written(text, range, op, 'k3x9');
+        expect(live).toBe(true);
+        const read = parse(after);
+        for (const [id, by] of [
+          ['k3x7', 'bo'],
+          ['k3x8', 'cy'],
+        ]) {
+          expect(read.marks.find((mark) => mark.id === id)?.entry.by).toBe(by);
+        }
+      });
+    }
+  }
+});
+
 describe('where the change of kind is not kept: the write as before (#2252)', () => {
   const folds = (
     body: string,
@@ -161,17 +213,26 @@ describe('where the change of kind is not kept: the write as before (#2252)', ()
       const { text, range } = build(body, marks, eol);
       const after = applyChanges(text, trackedFormat(text, range, op, ctx).changes);
       if (sound) expectSound('every order', after);
+      keepsEntries(text, after);
       expect(parse(after).marks.some((mark) => mark.id === 'k3x9')).toBe(false);
     }
   };
-  // A2 (#2563): Bo's opener at the start of the paragraph, under a list's marker or a quote's: the
-  // change of kind reads alike in every order but one, rejecting Ada's, which is refused, since his
-  // opener would then start the paragraph's line (§3.2), in every form tried (the next line, the
-  // same line, the carrier of §3.3, outside, the older form).
-  for (const name of ['Bullets', 'Numbers', 'Checkboxes', 'Quote']) {
-    for (const [kind, mark] of Object.entries(MARKS)) {
+  // Bo's edit at the paragraph's first character, as Bo writes it: his opener alone on its line
+  // before the paragraph (§3.3). The change of kind is not written over that line: the write as
+  // before, for every command, which takes his insertion or deletion into a replacement (#2563: the
+  // reject of the change of kind stands there, and the writer is to follow; the Quote is #2597).
+  for (const name of Object.keys(OPS)) {
+    for (const kind of Object.keys(MARKS) as (keyof typeof MARKS)[]) {
       it(`${name}, Bo's ${kind} at the start of the paragraph (#2563)`, () => {
-        folds(`Above.\n\n${mark}a‸1 one three.\n\nBelow.`, OPS[name]!);
+        for (const eol of ['\n', '\r\n']) {
+          const { text, range, id } = startedBy(kind, eol);
+          expect(parse(text).warnings).toEqual([]);
+          const after = applyChanges(text, trackedFormat(text, range, OPS[name]!, ctx).changes);
+          expectSound('every order', after);
+          keepsEntries(text, after);
+          // A substitution keeps his mark: Ada's replaces his new text, inside his (as before).
+          expect(parse(after).marks.some((mark) => mark.id === id)).toBe(kind === 'substitution');
+        }
       });
     }
   }
@@ -199,12 +260,32 @@ describe('where the change of kind is not kept: the write as before (#2252)', ()
   // Another person's pending deletion of a line that opens raw HTML above (#2252's third point):
   // rejecting it could reopen the HTML block over the change of kind.
   it("another person's pending deletion of a <pre> line above", () => {
-    folds(
-      'Above.\n\n<!--del k3x8 <pre>\\n-->x\n\na‸1 one <!--ins k3x9-->Z<!--/k3x9--> three.\n\nBelow.',
-      OPS['Heading 2']!,
-      { k3x8: 'cy', k3x9: 'bo' },
-      // (The file reads otherwise already, where Cy's deletion is rejected: the write as before.)
-      false,
-    );
+    for (const eol of ['\n', '\r\n']) {
+      // Bo's insertion and Cy's deletion of the line `<pre>`, each as its author writes it.
+      let text = file('Above.\n\n<pre>\nx\n\na1 one three.\n\nBelow.').replaceAll('\n', eol);
+      const z = text.indexOf(' three');
+      const by = (handle: string, name: string) => ({
+        author: { handle, name },
+        time: '2026-10-13T22:30Z',
+      });
+      text = applyChanges(
+        text,
+        trackedEdit(text, { from: z, to: z, insert: ' Z' }, by('bo', 'Bo Chen')),
+      );
+      const pre = text.indexOf('<pre>');
+      text = applyChanges(
+        text,
+        trackedEdit(text, { from: pre, to: pre + 5 + eol.length, insert: '' }, by('cy', 'Cy')),
+      );
+      const caret = text.indexOf('a1 one') + 1;
+      const after = applyChanges(
+        text,
+        trackedFormat(text, { from: caret, to: caret }, OPS['Heading 2']!, ctx).changes,
+      );
+      // (The file reads otherwise already, where Cy's deletion is rejected: the write as before,
+      // which takes Bo's insertion in.)
+      const bos = parse(text).marks.find((mark) => mark.entry.by === 'bo')!.id;
+      expect(parse(after).marks.some((mark) => mark.id === bos)).toBe(false);
+    }
   });
 });
