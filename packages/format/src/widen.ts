@@ -2377,10 +2377,18 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
       /<!--(?:split|del) [^>]*-->\s*$/.test(before) || /^\s*<!--(?:split|del) /.test(after);
     if (!beside) return false;
     const around = `${before.replace(/<!--[^]*?-->/g, '').slice(-1)}${after.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
+    // A list's bullet `*` that the edit writes at a line's start, before its space, is no delimiter
+    // either (a sublist's marker typed in a new item, #2378's review).
+    const head = before.replace(/<!--[^]*?-->/g, '');
+    const atLineStart = /(?:^|\n)[ \t>]*$/.test(head);
+    const inserted = (atLineStart ? edit.insert.replace(/^\*(?=[ \t])/, '') : edit.insert).replace(
+      /(\n[ \t>]*)\*(?=[ \t])/g,
+      '$1',
+    );
     // A list's bullet `*` that the edit deletes is no delimiter (#1961); one beside it is (see
     // `atDelimiter`).
     return (
-      DELIMITER.test(edit.insert) ||
+      DELIMITER.test(inserted) ||
       DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );
@@ -2741,7 +2749,10 @@ export function readsOtherMicromark(
   const here = whole ? undefined : stretchOf(body, parsed, changes);
   const afterRead = here ?? body;
   const afterNewest = here !== undefined ? newestView(here).text : newestView(file).text;
-  if (read(afterRead) === read(afterNewest)) return false;
+  // Each string is read once, and its reading kept for the comparison below (#2214).
+  const afterReadHtml = read(afterRead);
+  const afterNewestHtml = read(afterNewest);
+  if (afterReadHtml === afterNewestHtml) return false;
   // A paragraph that begins with a marker is raw HTML to micromark, and reads otherwise than its
   // newest view before the change as well (#1092). That is the file's, not the change's: the change
   // reads otherwise only if it is read in the file differently than it is in the newest view.
@@ -2769,7 +2780,9 @@ export function readsOtherMicromark(
   if (here !== undefined && oldHere === undefined) return true;
   const oldRead = oldHere ?? oldBody;
   const oldNewest = oldHere !== undefined ? newestView(oldHere).text : newestView(text).text;
-  if (read(oldRead) === read(oldNewest)) return true;
+  const oldReadHtml = read(oldRead);
+  const oldNewestHtml = read(oldNewest);
+  if (oldReadHtml === oldNewestHtml) return true;
   const alike = (a: string, b: string): [string, string] => {
     let start = 0;
     while (start < a.length && start < b.length && a[start] === b[start]) start++;
@@ -2783,8 +2796,8 @@ export function readsOtherMicromark(
     }
     return [a.slice(start, a.length - end), b.slice(start, b.length - end)];
   };
-  const [markedA, markedB] = alike(read(oldRead), read(afterRead));
-  const [viewA, viewB] = alike(read(oldNewest), read(afterNewest));
+  const [markedA, markedB] = alike(oldReadHtml, afterReadHtml);
+  const [viewA, viewB] = alike(oldNewestHtml, afterNewestHtml);
   return markedA !== viewA || markedB !== viewB;
 }
 
