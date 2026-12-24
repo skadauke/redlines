@@ -90,4 +90,31 @@ describe('an inline format on whole cells beside another person’s change (#252
       expect((error as Error).message).toBe(THEIRS_FIRST);
     }
   });
+
+  // Two ranges in one cell, in a run of theirs that both reach: no fine write beside theirs plans
+  // the run once for both, and the person is asked (#1093).
+  it('two ranges in one cell, in a bold run of their substitution: asked', () => {
+    const text = file(
+      '| a | b |\n| - | - |\n| <!--sub cq29-->**one two three**<!--/cq29--> | c |',
+      {
+        cq29: 'bo',
+      },
+    );
+    const ranges = ['one', 'three'].map((word) => ({
+      from: text.indexOf(word),
+      to: text.indexOf(word) + word.length,
+    }));
+    let error: unknown;
+    try {
+      trackedFormatRanges(
+        text,
+        ranges,
+        { kind: 'inline', format: 'bold', on: false },
+        context(ada, IDS),
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(EditError);
+  });
 });

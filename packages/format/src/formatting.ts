@@ -2639,6 +2639,10 @@ function besideTheirsIn(
   ctx: EditContext,
 ): TrackedEdits | undefined {
   if (!inlineFormat(op)) return undefined;
+  // Ranges apart, as the cells of a rectangle are: two in one paragraph or one cell each plan the
+  // paragraph's runs, and a run that both reach (Bold off in a part of it turns it off in all of it)
+  // would be written twice (#1093). The ranges as one selection are the person's to make.
+  if (!rangesApart(text, ranges)) return undefined;
   const heard = widenedSoFar();
   const was = theirsLetBe;
   theirsLetBe = true;
@@ -2646,9 +2650,7 @@ function besideTheirsIn(
   try {
     done = formatTracked(text, ranges, op, replay(), LEAVING_MARKS_APART);
   } catch (error) {
-    // (Ranges in one mark of theirs, let be, plan the same delimiters twice, which no write can
-    // make, #1093: then there is no fine write beside theirs, and the person is asked.)
-    if (error instanceof EditError || error instanceof Untrackable || error instanceof RangeError) {
+    if (error instanceof EditError || error instanceof Untrackable) {
       forgetWidenings(heard);
       return undefined;
     }
@@ -2659,6 +2661,27 @@ function besideTheirsIn(
   if (holdsBesideTheirs(text, done.changes, ctx.author.handle)) return done;
   forgetWidenings(heard);
   return undefined;
+}
+
+/** Whether no two of `ranges` are in one paragraph or one cell: each in a cell of its own, or a
+ * blank line between it and the next. */
+function rangesApart(text: string, ranges: readonly Range[]): boolean {
+  const parsed = parse(text);
+  const sorted = ranges.toSorted((a, b) => a.from - b.from);
+  for (let i = 1; i < sorted.length; i++) {
+    const [a, b] = [sorted[i - 1]!, sorted[i]!];
+    const [one, two] = [cellAt(text, parsed, a.from, a.to), cellAt(text, parsed, b.from, b.to)];
+    if (
+      one &&
+      two &&
+      one.table.from === two.table.from &&
+      (one.row !== two.row || one.col !== two.col)
+    )
+      continue;
+    if (!one && !two && /\n[ \t>]*\r?\n/.test(text.slice(a.to, b.from))) continue;
+    return false;
+  }
+  return true;
 }
 
 /** Whether `changes`, a fine format write, leave every other person's mark of `text` outside and
