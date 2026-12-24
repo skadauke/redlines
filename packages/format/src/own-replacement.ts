@@ -25,19 +25,52 @@ export function ownReplacement(
   to: number,
   now: string,
   ctx: EditContext,
+  taken?: ReadonlySet<string>,
 ): TrackedEdits | undefined {
   const parsed = parse(text);
   const body = parsed.ledgerRange?.from ?? text.length;
   if (to > body || from > to) return undefined;
+  const across = (start: number, end: number) =>
+    parsed.marks.some((mark) =>
+      mark.segments.some(
+        (segment) => segment.open.from < end && (segment.close?.to ?? segment.open.to) > start,
+      ),
+    );
   // (no mark of anyone in the old text, so that rejecting gives the bytes back)
-  const crossed = parsed.marks.some((mark) =>
-    mark.segments.some(
-      (segment) => segment.open.from < to && (segment.close?.to ?? segment.open.to) > from,
-    ),
-  );
-  if (crossed) return undefined;
+  if (across(from, to)) return undefined;
+  // Written and checked in its blocks and the ledger alone, and put back in the file, so that
+  // the size costs as much in a long file as in a short one.
+  if (taken === undefined) {
+    const near = ownBlocks(text.slice(0, body), from, to);
+    if (near && !across(near.from, near.from) && !across(near.to, near.to)) {
+      // (the window's trailing breaks give way to those the file has before its ledger, and come
+      // back after)
+      const window = text.slice(near.from, near.to);
+      const trail = /(?:\r?\n)*$/.exec(window)?.[0] ?? '';
+      const tail = /(?:\r?\n)*$/.exec(text.slice(0, body))?.[0] ?? '';
+      const local = window.slice(0, window.length - trail.length) + tail + text.slice(body);
+      const written = ownReplacement(
+        local,
+        from - near.from,
+        to - near.from,
+        now,
+        ctx,
+        idsIn(text),
+      );
+      if (!written) return undefined;
+      const done = applyChanges(local, written.changes);
+      const ledgerAt = parse(done).ledgerRange?.from ?? done.length;
+      const whole =
+        text.slice(0, near.from) +
+        done.slice(0, ledgerAt).replace(/(?:\r?\n)*$/, '') +
+        trail +
+        text.slice(near.to, body) +
+        done.slice(ledgerAt);
+      return { ...written, changes: changesBetween(text, whole) };
+    }
+  }
   const eol = eolOf(text, parsed.ledgerRange);
-  const id = newId(idsIn(text), ctx.random);
+  const id = newId(taken ?? idsIn(text), ctx.random);
   const ledger = workingLedger(parsed.ledger);
   addPerson(ledger, ctx.author);
   const entry: MarkEntry = { by: ctx.author.handle, at: ctx.time };
@@ -65,4 +98,48 @@ export function ownReplacement(
     return undefined;
   }
   return { changes, markIds: [id], extendedIds: [] };
+}
+
+/**
+ * The top-level blocks from the one holding `from` to the one holding `to`, with the blank lines
+ * after them: from a blank line (or the file's start) to the next blank line followed by a line
+ * at the left edge. Undefined where a neighbour could join them (a list, a quote or indented text
+ * on either side) and so be read otherwise apart, or where they are the whole body.
+ */
+function ownBlocks(
+  body: string,
+  from: number,
+  to: number,
+): { from: number; to: number } | undefined {
+  const edge = /^[^\s>*+\-\d]/;
+  const blank = /\n[ \t]*\r?\n/g;
+  let start = 0;
+  let before = '';
+  for (let m = blank.exec(body); m && m.index + m[0].length <= from; m = blank.exec(body)) {
+    before = body.slice(start, m.index);
+    start = m.index + m[0].length;
+  }
+  while (/^[ \t]*\r?\n/.test(body.slice(start))) start = body.indexOf('\n', start) + 1;
+  if (start > 0) {
+    const last =
+      before
+        .split(/\r?\n/)
+        .filter((line) => /\S/.test(line))
+        .at(-1) ?? '';
+    if (!edge.test(last)) return undefined;
+  }
+  blank.lastIndex = to;
+  let end = body.length;
+  for (let m = blank.exec(body); m; m = blank.exec(body)) {
+    let next = m.index + m[0].length;
+    while (/^[ \t]*\r?\n/.test(body.slice(next, next + 200))) next = body.indexOf('\n', next) + 1;
+    if (next >= body.length) break;
+    if (/^\S/.test(body.slice(next))) {
+      if (!edge.test(body.slice(next))) return undefined;
+      end = next;
+      break;
+    }
+  }
+  if (start === 0 && end === body.length) return undefined;
+  return { from: start, to: end };
 }
