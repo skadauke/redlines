@@ -32,6 +32,11 @@ const DEEP: [string, string][] = [
     'a loose item in a loose list',
     `- Top.\n\n  - Intro.\n\n${callout('    ')}\n\n  - Next.\n\n- Last.\n`,
   ],
+  // Three items deep, held to every order as two deep is (#2386's review).
+  [
+    'a loose item three deep',
+    `- Top.\n\n  - Mid.\n\n    - Intro.\n\n${callout('      ')}\n\n    - Next.\n\n  - After.\n\n- Last.\n`,
+  ],
 ];
 const SHALLOW: [string, string][] = [
   ['the top level', `Intro.\n\n${callout('')}\n\nAfter.\n`],
@@ -112,11 +117,12 @@ describe('a bare line break beside another person’s insertion in a callout (#2
     }
   });
 
-  it('two items deep, the new line takes the item’s continuation prefix', () => {
-    for (const [, body] of DEEP) {
+  it('two and three items deep, the new line takes the item’s continuation prefix', () => {
+    for (const [shape, body] of DEEP) {
       const doc = file(body, { b2cd: 'bo' });
       const at = doc.indexOf(' there.') + ' there'.length;
-      expect(write(doc, at)).toContain(' there<!--split k3x9-->\n    .');
+      const prefix = shape.includes('three') ? '      ' : '    ';
+      expect(write(doc, at)).toContain(` there<!--split k3x9-->\n${prefix}.`);
     }
   });
 });
