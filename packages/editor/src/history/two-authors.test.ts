@@ -3,6 +3,7 @@
 // types a letter, the other types a letter beside it, then each one's Undo and Redo (#2461, from the
 // review of #2442). After every step: both windows the same, the other's letter there once and where
 // it was typed, every mark read back as a mark with its entry, and Undo undoing only one's own.
+import { isolateHistory } from '@codemirror/commands';
 import { Transaction, type ChangeSet } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { newestView, parse } from '@redlines/format';
@@ -468,4 +469,50 @@ describe('a step of yours below the Return, Undo after the other author typed (#
       }
     }
   });
+});
+
+describe('a step of yours the other author took out with yours below it (#2490, round 3)', () => {
+  // Ada types `x` at the start, then `z` after `pears`; Bo, Track Changes off, takes out `pears`
+  // with Ada's `z` (or types `K` over them). Her `z` step is nothing now: Undo goes on to her `x`,
+  // which stands where the `z` step's way back would leave the text, and is mapped to the text as
+  // it stands. At round 2 that Undo threw.
+  for (const [how, put] of [
+    ['types K over', 'K'],
+    ['deletes', ''],
+  ] as const) {
+    it(`Bo ${how} pears and Ada's z: her Undo takes back her x`, () => {
+      const sentA: ChangeSet[] = [];
+      const sentB: ChangeSet[] = [];
+      const A = window('apples pears\n', 'ada', true, sentA);
+      const B = window('apples pears\n', 'bo', false, sentB);
+      typeIn(A, 0, 'x');
+      forward(sentA, B, 'ada');
+      A.view.dispatch({ selection: { anchor: 3 } });
+      // A step of its own, however soon after the `x` (two steps, as a caret moved by hand makes).
+      const end = A.view.state.doc.toString().indexOf('pears') + 5;
+      A.view.dispatch({
+        changes: { from: end, insert: 'z' },
+        selection: { anchor: end + 1 },
+        userEvent: 'input.type',
+        annotations: isolateHistory.of('before'),
+      });
+      parsed(A);
+      expect(undoDepth(A.view.state)).toBe(2);
+      forward(sentA, B, 'ada');
+      const text = B.view.state.doc.toString();
+      const from = text.indexOf('pears');
+      // To the end of Ada's insertion of `z` (an id can hold a `z` too).
+      const to = text.indexOf('-->', text.indexOf('-->z<!--/', from) + 4) + 3;
+      B.view.dispatch({
+        changes: { from, to, insert: put },
+        selection: { anchor: from + put.length },
+        userEvent: put ? 'input.type' : 'delete.backward',
+      });
+      parsed(B);
+      forward(sentB, A, 'bo');
+      expect(() => undoSayingWhy(A.view)).not.toThrow();
+      parsed(A);
+      expect(A.view.state.doc.toString()).toBe(`apples ${put}\n`);
+    });
+  }
 });
