@@ -17,6 +17,7 @@ import {
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { revealsSource } from './reveal.ts';
+import { drawnRanges } from './drawn-ranges.ts';
 
 /** `~sub~` (not `~~`), and `^sup^` (not `^[`): no space, no mark and no backslash between. */
 const SCRIPT = /(?<![~\\])~([^\s~\\]+)~(?!~)|(?<![\^\\])\^([^\s^\\[][^\s^\\]*)\^/g;
@@ -79,7 +80,7 @@ function draw(view: EditorView): DecorationSet {
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const ranges: Range<Decoration>[] = [];
   let done = -1;
-  for (const { from, to } of view.visibleRanges) {
+  for (const { from, to } of drawnRanges(view)) {
     let at = Math.max(from, done + 1);
     while (at <= to) {
       const line = state.doc.lineAt(at);
