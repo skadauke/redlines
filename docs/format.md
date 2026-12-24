@@ -2101,6 +2101,43 @@ that never ends. It goes with the insertion that holds it, and an editor does no
 it. Rejecting a split behind the closer while the mark is pending is refused, because the closer would
 start a line of text.
 
+**A line's prefix, substituted alone.** A block change writes something new at the start of a
+block's first line: the `> ` when a quote is put on, or a heading's `#`s. Where another person's
+mark stands later on that line, the change doesn't replace the whole block, which would put their
+mark in its old text. Instead, the start of the line up to their first mark becomes one
+substitution. Its opener stands alone on a line of its own, as the opener of a mark that starts a
+block does: after the container's prefix the line already has (`> ` in a quote) and nothing else.
+A blank line of the container comes next, then the line again: the new text, the old text and the
+closer. Their mark follows the closer, live:
+
+```markdown
+<!--sub k3x9 1. beta -->
+
+> 1. beta <!--/k3x9--><!--hl qnxz-->café gamma
+```
+
+- The old text runs from where the change begins: at most the whole line up to their first
+  marker, with no marker and no line break in it, and never empty. The new text in front of it is
+  all the change writes. The opener's line break and the blank line belong to the opener (above).
+- Accepted, the line reads with its new start (`> 1. beta café gamma`, an item in a quote).
+  Rejected, the file is given back byte for byte. Their mark is decided as it was, before or after.
+  A comment of theirs on the line stays where it is. Each mark there, decided alone and in either
+  order, neither throws nor leaves a line that is not its old or its new line.
+- With Track Changes off, the same change writes the plain prefix (`> 1. beta ` and the rest of the
+  line as it was) and leaves their mark untouched.
+- The block's later lines are left as they are where they read in the new block anyway: a
+  paragraph's lazy continuation lines, or an item's indented lines under a quote put on the item.
+  Where a later line wouldn't read in the new block (a second item, a line that begins another
+  block), the form isn't used, and the change is written another way or asked about (§2.6).
+- The form isn't used where the line's start is anything but a container's prefix (a substitution
+  there would start mid-line), or where it would leave a marker at a line's start (`- ` alone in
+  front of a word makes the item read otherwise). It is kept only where the file reads as its newest
+  view, accepting gives the block the change asks for, rejecting gives the file back, and every
+  order of decisions reads alike.
+- Two kinds of change write it, both through one writer (`linePrefixWrite`): a quote put on or
+  taken off (§2.6, "Quote levels"), and the block commands (#2252). A card names the change as the
+  block change it is ("Quote"), not as replaced characters.
+
 ### 3.4 Block breaks, splits and joins
 
 A block break (the blank line and prefix between two blocks) is text, and a deletion may contain

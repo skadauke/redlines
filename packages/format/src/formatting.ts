@@ -41,6 +41,7 @@ import {
 } from './blocks.ts';
 import { blankAfter, blankBefore } from './blank-lines.ts';
 import { leadKept } from './lead-kept.ts';
+import { linePrefixWrite } from './line-prefix.ts';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
 import { readHtml } from './micromark-read.ts';
@@ -2897,6 +2898,13 @@ function quoteTracked(
         forgetWidenings(heardBefore);
         return around;
       }
+      // Else the block's first line up to their first mark, in a line prefix's form (§3.3), its
+      // later lines lazy where they go on its paragraph (#2289).
+      const prefix = prefixQuote(text, parsed, view, edits, recorded.replay());
+      if (prefix && othersDecidable(text, prefix.changes, ctx)) {
+        forgetWidenings(heardBefore);
+        return prefix;
+      }
     }
     if (unsound(done.changes)) throw new Untrackable('no-unit', '');
     // Asked about, where another person's mark would go into the old text: the editor names whose.
@@ -3016,7 +3024,69 @@ function aroundMarksAt(
   const written = withoutOwnSplits(text, done, parsed);
   if (!written) return null;
   done = written;
-  const after = applyChanges(text, done.changes);
+  const ids = keptApart(text, parsed, view, edits, done.changes, first.from, last.to);
+  return ids && { changes: done.changes, markIds: ids, extendedIds: [] };
+}
+
+/**
+ * A quote put on one block whose first line holds another person's mark, where no write parted
+ * around it reads right (#2289): the line from the block's start up to the first mark on it is
+ * one substitution in a line prefix's form (`linePrefixWrite`, §3.3), the quote's `> ` in front
+ * of its new text, and the block's later lines get no `> `: lazy lines of the quote's paragraph,
+ * which read alike. Kept only where `keptApart` holds (so only where those lines are lazy
+ * continuations that micromark reads in the quote); else null.
+ */
+function prefixQuote(
+  text: string,
+  parsed: Parsed,
+  view: ReturnType<typeof newestView>,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits | null {
+  const end = parsed.ledgerRange?.from ?? text.length;
+  const spans = parsed.marks
+    .flatMap((mark) =>
+      mark.segments.map((s) => ({ from: s.open.from, to: (s.close ?? s.open).to })),
+    )
+    .filter((span) => span.to <= end);
+  const placed = edits
+    .map((edit) => ({ from: view.map.toSource(edit.from, -1), edit }))
+    .toSorted((a, b) => a.from - b.from);
+  const first = placed[0];
+  const last = placed.at(-1);
+  if (!first || !last || first.edit.from !== first.edit.to) return null;
+  const at = first.from;
+  if (spans.some((span) => span.from < at && at < span.to)) return null;
+  const eol = text.indexOf('\n', at);
+  const lineEnd = eol < 0 ? end : text[eol - 1] === '\r' ? eol - 1 : eol;
+  const cut = spans
+    .filter((span) => span.from >= at && span.from < lineEnd)
+    .reduce((min, span) => Math.min(min, span.from), lineEnd);
+  const written = linePrefixWrite(text, parsed, at, cut, first.edit.insert, ctx);
+  if (!written) return null;
+  const stretch = Math.max(cut, last.from);
+  const ids = keptApart(text, parsed, view, edits, written.changes, at, stretch, true);
+  return ids && { changes: written.changes, markIds: ids, extendedIds: [] };
+}
+
+/**
+ * The new marks of `changes`, a change of quote level written apart from the marks of `parsed`
+ * (#2423, #2289), where it holds: every mark of the file stands as it did, outside every payload,
+ * micromark reads the file as its newest view, accepting the new marks gives the newest view the
+ * level asks for (`edits` on `view`; with `lazy`, one micromark reads alike), rejecting them gives
+ * the file back, and every order of deciding the marks near the stretch reads alike. Else null.
+ */
+function keptApart(
+  text: string,
+  parsed: Parsed,
+  view: ReturnType<typeof newestView>,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  stretchFrom: number,
+  stretchTo: number,
+  lazy = false,
+): string[] | null {
+  const after = applyChanges(text, changes);
   const read = parse(after);
   // Every mark of the file stands as it did, outside every payload.
   const standing = new Set(read.marks.map((mark) => mark.id));
@@ -3026,7 +3096,7 @@ function aroundMarksAt(
   const known = new Set(parsed.marks.map((mark) => mark.id));
   const ids = read.marks.filter((mark) => !known.has(mark.id)).map((mark) => mark.id);
   if (ids.length === 0) return null;
-  if (readsOtherMicromark(text, done.changes)) return null;
+  if (readsOtherMicromark(text, changes)) return null;
   try {
     // A split is decided with the replacement it parts.
     const decided = read.marks.filter((mark) => !known.has(mark.id) && mark.kind !== 'split');
@@ -3037,7 +3107,13 @@ function aroundMarksAt(
     // A replacement that ends after a fence closes on a line of its own (§3.3), which accepted is a
     // bare line of the quote at its end: the same quote, read alike.
     const endless = (quoted: string) => quoted.replace(/^(?:> ?)+[ \t]*\r?\n(?=\r?\n|$)/gm, '');
-    if (got !== wanted && (endless(got) !== wanted || readHtml(got) !== readHtml(wanted))) {
+    // (Lines left lazy, `lazy`, are read: the quote's paragraph goes on over them.)
+    const alike = lazy ? got === wanted || readHtml(got) === readHtml(wanted) : false;
+    if (
+      !alike &&
+      got !== wanted &&
+      (endless(got) !== wanted || readHtml(got) !== readHtml(wanted))
+    ) {
       return null;
     }
     const rejected = applyChanges(after, rejectMarks(after, deciding));
@@ -3047,18 +3123,18 @@ function aroundMarksAt(
     throw error;
   }
   // From the blank line before the stretch to the one after it, in the file after the change.
-  let moved = last.to;
-  for (const change of done.changes) {
-    if (change.to <= last.to) moved += change.insert.length - (change.to - change.from);
+  let moved = stretchTo;
+  for (const change of changes) {
+    if (change.to <= stretchTo) moved += change.insert.length - (change.to - change.from);
   }
   const stop = read.ledgerRange?.from ?? after.length;
   // (Blank lines as the format reads them, CRLF's too; a quote's blank `>` line is none.)
   const next = blankAfter(after, moved)?.from;
-  const from = blankBefore(after, Math.max(0, first.from - 2))?.from ?? 0;
+  const from = blankBefore(after, Math.max(0, stretchFrom - 2))?.from ?? 0;
   if (ordersReadNear(after, from, next === undefined ? stop : Math.min(next, stop)) !== 'alike') {
     return null;
   }
-  return { changes: done.changes, markIds: ids, extendedIds: [] };
+  return ids;
 }
 
 /** Whether every other person's mark in the file after `changes` can still be accepted and

@@ -615,6 +615,25 @@ const PLAIN_FIRST_LINE = /^ {0,3}(?![>#|`~<]|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t
  * level, and there are two or more. `doc` is the text the changes `untracked` are made in: `source`
  * itself, or its newest view where it holds marks.
  */
+/** Whether the one mark `written` adds is a line's prefix substituted alone (§3.3): a
+ * substitution whose old text is on one line and whose opener stands alone on its line. */
+function prefixedAlone(source: string, written: string): boolean {
+  const before = new Set(parse(source).marks.map((mark) => mark.id));
+  const added = parse(written).marks.filter((mark) => !before.has(mark.id));
+  const [mark, ...more] = added;
+  if (!mark || more.length > 0 || mark.kind !== 'sub') return false;
+  const segment = mark.segments[0];
+  return (
+    mark.segments.length === 1 &&
+    segment?.payload !== undefined &&
+    !/[\r\n]/.test(segment.payload) &&
+    /^[> \t]*$/.test(
+      written.slice(written.lastIndexOf('\n', segment.open.from - 1) + 1, segment.open.from),
+    ) &&
+    /^\r?\n/.test(written.slice(segment.open.to))
+  );
+}
+
 function quotesApart(
   source: string,
   doc: string,
@@ -754,6 +773,83 @@ describe('a quote level over random documents', () => {
     );
   });
 
+  // Another person's mark on the first line of the block a quote goes on, where no write parted
+  // around it reads right (#2289's families F1 to F4 and F7, from the random documents below): the
+  // line up to their first mark is one substitution in a line prefix's form (§3.3), its later
+  // lines lazy, their marks live after it.
+  const PREFIXED: [string, string, Record<string, string>, string[], number, string][] = [
+    [
+      'an item, his marks on its first line',
+      '1. beta <!--hl qnxz-->café gamma <!--ins h86d-->delta beta<!--/qnxz--> 42 delta<!--/h86d--> x 42.',
+      { qnxz: 'bo', h86d: 'bo' },
+      [],
+      3,
+      '<!--sub p5q6 1. beta -->\n\n> 1. beta <!--/p5q6--><!--hl qnxz-->café gamma <!--ins h86d-->delta beta<!--/qnxz--> 42 delta<!--/h86d--> x 42.',
+    ],
+    [
+      'an item with his comment and his insertion',
+      '- alpha delta <!--cmt qt8m-->alpha<!--/qt8m--> <!--ins hq42-->café delta<!--/hq42--> beta',
+      { hq42: 'bo' },
+      thread('qt8m', 'bo'),
+      2,
+      '<!--sub p5q6 - alpha delta -->\n\n> - alpha delta <!--/p5q6--><!--cmt qt8m-->alpha<!--/qt8m--> <!--ins hq42-->café delta<!--/hq42--> beta',
+    ],
+    [
+      'a heading, his replacement after its #',
+      '## gamma <!--sub pnkh beta-->éclair alpha<!--/pnkh-->',
+      { pnkh: 'bo' },
+      [],
+      3,
+      '<!--sub p5q6 ## gamma -->\n\n> ## gamma <!--/p5q6--><!--sub pnkh beta-->éclair alpha<!--/pnkh-->',
+    ],
+    [
+      'an item whose later line is in his insertion, lazy',
+      '- x <!--ins mhgr-->delta\n  éclair<!--/mhgr-->',
+      { mhgr: 'bo' },
+      [],
+      2,
+      '<!--sub m2b4 - x -->\n\n> - x <!--/m2b4--><!--ins mhgr-->delta\n  éclair<!--/mhgr-->',
+    ],
+    [
+      'an alert put one level deeper, its later lines lazy',
+      '> [!note]\n> 42 café\n> café <!--ins zbw5-->a-b<!--/zbw5--> x',
+      { zbw5: 'bo' },
+      [],
+      22,
+      '<!--sub m2b4 > [!note]-->\n\n> > [!note]<!--/m2b4-->\n> 42 café\n> café <!--ins zbw5-->a-b<!--/zbw5--> x',
+    ],
+  ];
+  it.each(PREFIXED)(
+    '%s: the line up to his mark, in a prefix form',
+    (name, body, marks, threads, at, wanted) => {
+      for (const eol of ['\n', '\r\n']) {
+        const doc = file(body, marks, threads).replace(/\r?\n/g, eol);
+        const range = {
+          from: at + (eol === '\r\n' ? body.slice(0, at).split('\n').length - 1 : 0),
+          to: 0,
+        };
+        range.to = range.from;
+        const changes = trackedFormat(doc, range, ON, context(ada, IDS)).changes;
+        const written = applyChanges(doc, changes);
+        if (eol === '\n') expect(bodyOf(written), name).toBe(wanted);
+        const theirs = Object.keys(marks);
+        expect(
+          payloadMarksOf(parse(written))
+            .map((f) => f.mark.id)
+            .filter((id) => theirs.includes(id)),
+          name,
+        ).toEqual([]);
+        expectHolds(`${name} ${JSON.stringify(eol)}`, doc, changes);
+        // Every decision of every mark, alone, is made: none throws.
+        for (const mark of parse(written).marks) {
+          if (mark.kind === 'cmt') continue;
+          applyChanges(written, accept(written, mark.id));
+          applyChanges(written, reject(written, mark.id));
+        }
+      }
+    },
+  );
+
   // Seed 843 at 1,000 draws (#2175): Quote at a caret deep in a list right under indented code with
   // a blank line in it writes the replacement's opener between the code's two parts, so the file
   // reads the code as two blocks where its newest view has one. It fails until #2175 is fixed.
@@ -794,7 +890,7 @@ describe('a quote level over random documents', () => {
           // Off where a quote holds the place, as the command asks it; else on.
           const lifts =
             quoteLevelEdits(view.text, parse(view.text), seen, false).length > 0 && below(4) > 0;
-          const op = lifts ? OFF : ON;
+          const op: FormatOp = lifts ? OFF : ON;
           const label = `seed ${seed} step ${step} ${JSON.stringify(range)} ${op === ON ? 'on' : 'off'}`;
           const edits = quoteLevelEdits(view.text, parse(view.text), seen, op === ON);
           const wanted = applyChanges(view.text, edits);
@@ -835,10 +931,22 @@ describe('a quote level over random documents', () => {
           written++;
           const after = applyChanges(doc, changes);
           const apart = op === ON ? quotesApart(doc, view.text, edits, after) : undefined;
-          expect(shown(newestView(after).text), label).toBe(shown(apart ?? wanted));
+          const newest = newestView(after).text;
+          // A line's prefix substituted alone (§3.3) leaves the block's later lines lazy: the same
+          // quote, read alike, with fewer `>`s.
+          if (op === ON && prefixedAlone(doc, after) && shown(newest) !== shown(wanted)) {
+            expect(readHtml(newest), label).toBe(readHtml(wanted));
+          } else {
+            expect(shown(newest), label).toBe(shown(apart ?? wanted));
+          }
           expectHolds(label, doc, changes);
         }
       }
+      // Another person's mark in the old text of a quote's replacement is asked about where no
+      // narrower write holds (#2289). Of the rows written at the Epic, two families are asked at
+      // 300 draws: a paragraph with six marks near it, past `ordersReadNear`'s bound
+      // (`MOST_NEAR_MARKS`; the line prefix is sound there, #2194), and a list whose second item
+      // has no blank line before it, where no opener can stand alone. The rest are written apart.
       expect(written, 'tracked changes written').toBeGreaterThan(runs / 2);
       expect(asked, 'asked instead').toBeLessThan(written / 2 + 1);
     },
