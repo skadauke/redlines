@@ -6,6 +6,8 @@
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { accept, applyChanges, newestView, originalView, parse, reject } from '@redlines/format';
+import { expectSound } from '../../../format/src/oracle.ts';
+import { problemsOf } from '../../../format/src/test-helpers.ts';
 import { checkInvariants, runScript, type Step } from './script.ts';
 
 const read = (text: string) => micromark(text.replace(/\r\n/g, '\n'));
@@ -247,41 +249,39 @@ describe('Shift-Return beside a hard break inside their insertion or substitutio
   }
 });
 
-// m1′ of #2510's third review: in a setext heading, or before a table's delimiter row, the narrow
-// write is not taken, and the edit is written as at the Epic, byte for byte. That write folds Bo's
-// insertion into the author's substitution: #2583, pinned here so that its fix is seen.
-describe('Return in a setext heading, or Shift-Return before a table row: as at the Epic (#2583)', () => {
-  const rows: readonly (readonly [string, readonly Step[], string])[] = [
+// #2583 (m1′ of #2510's third review): in a setext heading, or in a paragraph whose next line is a
+// table's header row, the line break's replacement would take Bo's insertion on the next line into
+// its old text, and no narrower write reads alike there: the key asks first, as beside a hard break
+// in a paragraph (#2432), and the file stays as it was. A letter typed after it goes in as typed.
+describe('Return in a setext heading, or Shift-Return before a table row, beside theirs: asked (#2583)', () => {
+  const rows: readonly (readonly [string, readonly Step[]])[] = [
+    ['Prev.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎Next.⏎', ['Enter']],
+    ['Prev.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎--⏎⏎Next.⏎', ['Enter']],
+    ['Prev.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎Next.⏎', ['Enter', { type: 'x' }]],
+    ['Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎', ['Shift-Enter']],
+    ['Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎| - | - |⏎⏎Next.⏎', ['Shift-Enter']],
+    ['Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎', ['Shift-Enter', { type: 'x' }]],
+    // Bo's marks far from the key too, a block before and a block after (#2598).
+    ['P<ins>re</ins>v.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎N<ins>ex</ins>t.⏎', ['Enter', { type: 'x' }]],
     [
-      'Prev.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎Next.⏎',
-      ['Enter'],
-      'Prev.⏎⏎<!--sub zcb9 One\\\\\\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o.\\n==\\n-->⏎⏎One\\⏎==⏎⏎⏎two.⏎==⏎<!--/zcb9-->⏎Next.⏎⏎',
-    ],
-    [
-      'Prev.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎Next.⏎',
-      ['Enter', { type: 'x' }],
-      'Prev.⏎⏎<!--sub zcb9 One\\\\\\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o.\\n==\\n-->⏎⏎One\\⏎==⏎⏎x⏎two.⏎==⏎<!--/zcb9-->⏎Next.⏎⏎',
-    ],
-    [
-      'Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎',
-      ['Shift-Enter'],
-      'Prev.⏎⏎<!--sub zcb9 One  \\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o \\| b-->⏎⏎One\\⏎  ⏎two | b<!--/zcb9-->⏎- | -⏎⏎Next.⏎⏎',
-    ],
-    [
-      'Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎',
+      'P<ins>re</ins>v.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎N<ins>ex</ins>t.⏎',
       ['Shift-Enter', { type: 'x' }],
-      'Prev.⏎⏎<!--sub zcb9 One  \\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o \\| b-->⏎⏎One\\⏎x  ⏎two | b<!--/zcb9-->⏎- | -⏎⏎Next.⏎⏎',
-    ],
-    [
-      'Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎',
-      ['Shift-Enter', 'Shift-Enter', { type: 'x' }],
-      'Prev.⏎⏎<!--sub zcb9 One  \\nt<!-\\-ins zbb9-\\->w<!-\\-/zbb9-\\->o \\| b-->⏎⏎One\\⏎  ⏎  x⏎two | b<!--/zcb9-->⏎- | -⏎⏎Next.⏎⏎',
     ],
   ];
-  for (const [doc, keys, body] of rows) {
+  for (const [doc, keys] of rows) {
     for (const crlf of [false, true]) {
       it(`${doc}, ${JSON.stringify(keys)}${crlf ? ' (CRLF)' : ''}`, () => {
         const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const first = runScript({
+          name: start,
+          doc: start,
+          keys: [keys[0]!],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
+        expect(first.refusals.length).toBe(1);
+        expect(first.file).toBe(first.start);
         const on = runScript({
           name: start,
           doc: start,
@@ -290,10 +290,13 @@ describe('Return in a setext heading, or Shift-Return before a table row: as at 
           others: 'bo',
           expect: {},
         });
-        expect(on.refusals.length).toBe(0);
-        const written = on.file.slice(0, on.file.indexOf('<!-- redlines'));
-        expect(written.includes('\r\n')).toBe(crlf);
-        expect(written.replaceAll('\r\n', '\n')).toBe(body.replaceAll('⏎', '\n'));
+        // Bo's insertion is live, and his; nothing is folded into a payload.
+        expect(parse(on.file).marks.filter(isBo).length).toBe(doc.split('<ins>').length - 1);
+        // No ledger entry of his is dropped (#2598): no new problem in the file.
+        const before = new Set(problemsOf(parse(on.start)));
+        expect(problemsOf(parse(on.file)).filter((p) => !before.has(p))).toEqual([]);
+        expect(on.file).not.toMatch(/<!-\\-/);
+        expectSound(start, on.file);
       });
     }
   }

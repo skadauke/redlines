@@ -2560,15 +2560,31 @@ function breakTakesTheirs(state: EditorState, from: number, to: number): string 
 function besideTheirs(state: EditorState, edit: KeyEdit | null): KeyEdit | null {
   if (!edit || edit.refusal !== undefined || edit.changes.length === 0) return edit;
   if (!state.field(trackingField, false)) return edit;
-  const block = blockAt(state, state.selection.main.head);
-  if (!block || block.kind !== 'paragraph') return edit;
+  const at = blockAt(state, state.selection.main.head);
+  if (!at) return edit;
+  // A setext heading's text, or a paragraph a table's header row ends (#2583): the replacement
+  // reaches their mark on the next line too. No narrower write is tried there (one across the
+  // underline or the delimiter row reads otherwise, #2510's third review): asked.
+  const setext =
+    at.kind === 'heading' &&
+    state.doc.lineAt(at.lines.to).number > state.doc.lineAt(at.lines.from).number;
+  if (at.kind !== 'paragraph' && !setext) return edit;
+  const next = at.lines.to < state.doc.length ? state.doc.lineAt(at.lines.to + 1) : null;
+  const row = next && next.to < state.doc.length ? state.doc.lineAt(next.to + 1).text : '';
+  const header =
+    at.kind === 'paragraph' &&
+    next !== null &&
+    row.includes('|') &&
+    /^[ \t>]*\|?(?:[ \t]*:?-+:?[ \t]*\|?)+$/.test(row);
+  // (The table's header row is the paragraph's too, for the question's words.)
+  const block = header ? { ...at, lines: { from: at.lines.from, to: next.to } } : at;
   const lines = state.sliceDoc(block.lines.from, block.lines.to);
   if (!/(?<!\\)(?:\\\\)*(?:\\| {2,})\r?\n/.test(lines)) return edit;
   if (!othersIn(state, block.lines.from, block.lines.to) || !foldsTheirs(state, edit)) return edit;
   // The same edit carried on over the next line's first letter, written again: its replacement
   // ends after that letter, before their mark, which stays outside (#2432's review). The caret
   // goes where the edit put it, before the letter.
-  const on = toNextLetter(state, edit);
+  const on = setext || header ? null : toNextLetter(state, edit);
   if (on && !foldsTheirs(state, on)) return on;
   return { ...nothing(state), refusal: breakTakesTheirs(state, block.lines.from, block.lines.to) };
 }

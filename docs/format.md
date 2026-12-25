@@ -2485,7 +2485,9 @@ starts an HTML block (§3.3). With Track Changes on it is written as a replaceme
 break and the line after it (`One<!--ins k3x9--><!--split m2bd-->\⏎  \⏎  x<!--/k3x9-->`). Where the
 paragraph, or the item next to it, holds another person's pending change, which the replacement
 would take into its old text, the editor asks first whether to accept that change and make the
-break; beside another person's comment, whether to make the break with Track Changes off. Where
+break; so too in a setext heading's text, and in a paragraph whose next line is a table's header
+row, where no narrower write is tried (one across the underline or the delimiter row reads
+otherwise, #2583); beside another person's comment, whether to make the break with Track Changes off. Where
 the next line starts with a letter that is in no mark of theirs, and their mark stands after it,
 the editor asks nothing: the old break, or the run of breaks a third press is beside, and that
 letter are replaced, with the new break in the replacement's new text, and their mark stays
