@@ -32,7 +32,7 @@ import { accept, isDecidable, reject, rejectMarks } from './decide.ts';
 import { addPerson, changesBetween, paragraphBreaks, workingLedger } from './edit-support.ts';
 import { EditError } from './errors.ts';
 import { idsIn, newId } from './ids.ts';
-import { indentedCodeBlocks } from './indented-code.ts';
+import { codeIndented, indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
@@ -2200,7 +2200,24 @@ function riskyByPrefix(text: string, prefix: string, after: string): boolean {
   // A Quarto include line, alone on its line, takes no marker after it either (#1087).
   if (isPandoc() && INCLUDE_LINE.test(line)) return true;
   // A definition's address or title on a line of its own, as well as its first line (#1997).
-  return RISKY_LINES.some((risky) => risky.test(line)) || endsInDefinition(`${prefix}${text}`);
+  return (
+    RISKY_LINES.some((risky) => risky.test(line)) ||
+    tabToCode(text, prefix) ||
+    endsInDefinition(`${prefix}${text}`)
+  );
+}
+
+/** Whether the last line of `text`, read with the container prefix `prefix`, starts with one to
+ * three spaces and a tab that take it four columns past where its container's text starts: indented
+ * code, as four spaces or a tab alone make it (`RISKY_LINES`), the tab counting to the next stop of
+ * four from the line's start (#2543). */
+function tabToCode(text: string, prefix: string): boolean {
+  const lines = text.replaceAll('\r\n', '\n').split('\n');
+  const last = lines.at(-1) ?? '';
+  const container = lines.length > 1 ? continuationPrefix(prefix) : prefix;
+  if (lines.length > 1 && !last.startsWith(container)) return false;
+  const rest = lines.length > 1 ? last.slice(container.length) : last;
+  return / {1,3}\t/y.test(rest) && rest.trim() !== '' && codeIndented(container, rest);
 }
 
 function giveUp(why: string): undefined {
