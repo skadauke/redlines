@@ -6,6 +6,7 @@
 // `tableEdit` tries it when a table operation can't be written finely, and `trackedFormat` when a
 // format change in a table's cell can't (`widenedCellFormat`).
 
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { applyChanges } from './changes.ts';
 import { changesBetween } from './edit-support.ts';
 import { EditError } from './errors.ts';
@@ -225,16 +226,17 @@ function readsApart(text: string, changes: readonly TextChange[]): boolean {
   let delta = 0;
   for (const change of body) delta += change.insert.length - (change.to - change.from);
   const stop = last.to + delta;
-  // The paragraph before the change and the one after it. (`ordersReadNear` parts paragraphs at
-  // `\n\n`: with CRLF it reads the whole body, and so are the marks looked for.)
-  const before = after.lastIndexOf('\n\n', Math.max(0, first.from - 1));
-  const next = after.indexOf('\n\n', stop);
+  // The paragraph before the change and the one after it, between blank lines in LF and CRLF
+  // alike (`blankBefore`, `blankAfter`, as `ordersReadNear` parts them, #2553).
+  const before = blankBefore(after, Math.max(0, first.from - 1))?.from ?? -1;
+  const next = blankAfter(after, stop);
   const from = before > 0 ? before - 1 : 0;
-  const to = next < 0 ? stop : next + 2;
-  const crlf = after.includes('\r\n');
-  const start = crlf || before <= 0 ? 0 : after.lastIndexOf('\n\n', before - 1) + 1;
-  const ending = next < 0 ? -1 : after.indexOf('\n\n', next + 2);
-  const finish = crlf || ending < 0 ? after.length : ending;
+  const to = next ? next.to : stop;
+  const above = before <= 0 ? undefined : blankBefore(after, before - 1);
+  // (past the line break in front of the blank line, `\r\n` or `\n`)
+  const start = before <= 0 ? 0 : above ? above.from + (after[above.from] === '\r' ? 2 : 1) : 0;
+  const ending = next ? (blankAfter(after, next.to)?.from ?? -1) : -1;
+  const finish = ending < 0 ? after.length : ending;
   // Only a change with old text there, which a decision brings back or takes away (a deletion, a
   // replacement, a move's): the replacement's own decisions read as Track Changes off's write.
   const own = new Set(parse(text).marks.map((mark) => mark.id));

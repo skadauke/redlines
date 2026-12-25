@@ -163,19 +163,22 @@ describe('the orders near a write, in an indented stretch', () => {
 
 describe('a key in an indented stretch: the narrowed reading is the file’s', () => {
   // Every key (a letter, `*`, Backspace, Return) at every column of the indented line, with Bo's
-  // insertion in it and without: `readsOtherMicromark` on the paragraphs reads as on the file.
-  for (const [name, snippet] of [
-    [
-      'nine spaces under nested numbered items',
-      '1. gamma\n   1. beta\n      1. alpha\n\n         text <!--ins k3x9-->review<!--/k3x9--> plan\n\n2. delta',
-    ],
-    ['a tab under an item', '- gamma\n\n\ttext <!--ins k3x9-->review<!--/k3x9--> plan\n\n- delta'],
-    ['a 2-space paragraph of an item', '- item one\n\n  Plain para with some words here.'],
-  ] as const) {
-    it(
-      name,
-      () => {
-        const text = padded(snippet);
+  // insertion in it and without: `readsOtherMicromark` on the paragraphs reads as on the file. In a
+  // CRLF file too, which is read narrowed as an LF one is (its blank lines found as `\r\n\r\n`).
+  for (const eol of ['\n', '\r\n'] as const)
+    for (const [name, snippet] of [
+      [
+        'nine spaces under nested numbered items',
+        '1. gamma\n   1. beta\n      1. alpha\n\n         text <!--ins k3x9-->review<!--/k3x9--> plan\n\n2. delta',
+      ],
+      [
+        'a tab under an item',
+        '- gamma\n\n\ttext <!--ins k3x9-->review<!--/k3x9--> plan\n\n- delta',
+      ],
+      ['a 2-space paragraph of an item', '- item one\n\n  Plain para with some words here.'],
+    ] as const) {
+      it(`${name}${eol === '\n' ? '' : ' (CRLF)'}`, () => {
+        const text = padded(snippet).replace(/\n/g, eol);
         const line = text.indexOf(
           snippet.includes('\t')
             ? '\ttext'
@@ -189,7 +192,7 @@ describe('a key in an indented stretch: the narrowed reading is the file’s', (
           for (const [insert, back] of [
             ['x', 0],
             ['*', 0],
-            ['\n\n', 0],
+            [`${eol}${eol}`, 0],
             ['', 1],
           ] as const) {
             if (at - back < line) continue;
@@ -211,8 +214,6 @@ describe('a key in an indented stretch: the narrowed reading is the file’s', (
           }
         }
         expect(read).toBeGreaterThan(40);
-      },
-      60_000,
-    );
-  }
+      }, 60_000);
+    }
 });

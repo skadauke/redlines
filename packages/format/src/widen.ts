@@ -1032,9 +1032,9 @@ function nearOrdersReadOtherwise(text: string, done: Widened): boolean {
   const after = done.text.slice(cut);
   from -= cut;
   to -= cut;
-  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
-  const next = after.indexOf('\n\n', to);
-  const last = next < 0 ? to : next + 2;
+  // Blank lines in LF and CRLF alike (`blankBefore`, `blankAfter`, #2553).
+  const first = blankBefore(after, Math.max(0, from - 1))?.from ?? 0;
+  const last = blankAfter(after, to)?.to ?? to;
   return ordersReadOtherwiseNear(after, first, last) || ordersDifferNear(after, first, last);
 }
 
@@ -2759,14 +2759,18 @@ function unstarredSlice(text: string, from: number, to: number): string {
 export function atDelimiter(text: string, edits: readonly TextChange[]): boolean {
   const DELIMITER = /[*_~]/;
   return edits.some((edit) => {
-    let from = text.lastIndexOf('\n\n', Math.max(0, edit.from - 1));
-    from = from < 0 ? 0 : from;
-    let to = text.indexOf('\n\n', edit.to);
-    to = to < 0 ? text.length : to;
+    // The paragraph, between blank lines in LF and CRLF alike (#2553).
+    const from = blankBefore(text, Math.max(0, edit.from - 1))?.from ?? 0;
+    const to = blankAfter(text, edit.to)?.from ?? text.length;
     const paragraph = text.slice(from, to);
     // A marker in the paragraph, or just over its edge (a split's break, a deletion of one).
     const near = text.slice(Math.max(0, edit.from - 100), edit.to + 100);
-    if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near)) return false;
+    // (and a marker that ends the paragraph above, against the blank line: a write at the line's
+    // start goes from the end of that paragraph, as it does in CRLF, #2596)
+    const above = text.slice(Math.max(0, from - 100), from);
+    if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near) && !/-->$/.test(above)) {
+      return false;
+    }
     // A list's bullet `*` that the edit deletes is no delimiter (#1961). A `*` that it types is one,
     // whatever it may be once typed, and so is a `*` beside it: a marker written there, or a letter
     // typed in front of it, can let it open or close emphasis (the review of #2066).
@@ -2865,7 +2869,8 @@ function opensBlock(above: string): boolean {
 /**
  * The paragraphs the changes are in, between blank lines, of `body` (the file without its ledger),
  * where reading them alone reads them as the file does: no fence or raw HTML open above or in them,
- * no mark across their edges, no CRLF; undefined where it is not so.
+ * no mark across their edges; undefined where it is not so. A CRLF file's blank lines are found
+ * as an LF file's are (`blankBefore`, `blankAfter`).
  */
 /** A list item's first line: a bullet or a number, then a space, a tab or the line's end. */
 const ITEM_START = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;
@@ -2940,15 +2945,19 @@ function stretchOf(
 ): string | undefined {
   // (`atEnd`: a change at the end of the body is one of its last paragraph, not of the ledger.)
   const stretch = changedStretch(changes, body.length + (atEnd ? 1 : 0));
-  if (!stretch || stretch.to > body.length || body.length <= 2000 || body.includes('\r')) {
-    return undefined;
+  if (!stretch || stretch.to > body.length || body.length <= 2000) return undefined;
+  // Blank lines found in a CRLF file as in an LF one (`blankBefore`, `blankAfter`): a CRLF file has
+  // no `\n\n`, and its every widened write read the whole body twice.
+  let lastBreak = blankBefore(body, Math.max(0, stretch.from - 1));
+  // (a change on a line of spaces: the blank line before it, so that the stretch holds the change)
+  while (lastBreak && lastBreak.to > stretch.from) {
+    lastBreak = lastBreak.from > 0 ? blankBefore(body, lastBreak.from - 1) : undefined;
   }
-  const lastBreak = body.lastIndexOf('\n\n', Math.max(0, stretch.from - 1));
-  const nextBreak = body.indexOf('\n\n', stretch.to);
+  const nextBreak = blankAfter(body, stretch.to);
   // (an indented stretch is read from its container's own line)
-  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2);
+  const from = containerStart(body, lastBreak?.to ?? 0);
   // (and to the end of its container, past the indented paragraphs under it)
-  const to = containerEnd(body, from, nextBreak < 0 ? body.length : nextBreak);
+  const to = containerEnd(body, from, nextBreak?.from ?? body.length);
   const here = body.slice(from, to);
   if (opensBlock(body.slice(0, from)) || opensBlock(here)) return undefined;
   // A mark that runs across a blank line is cut in two by the stretch.
