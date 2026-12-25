@@ -6112,6 +6112,25 @@ function carriedBehindText(text: string, parsed: Parsed): number {
   return count;
 }
 
+/** The ids of the openers that stand, with no carrier and no text after the markers, as all of an
+ * item's text on its line (`- <!--del cq29 pw-->`), which the parse reads as an HTML block: not
+ * after a task's box, where the text is a paragraph's. */
+function markersOnlyItemOpeners(text: string, parsed: Parsed): string[] {
+  const ids: string[] = [];
+  for (const mark of parsed.marks) {
+    const segment = mark.segments[0];
+    if (!segment || segment.carrier) continue;
+    const start = text.lastIndexOf('\n', segment.open.from - 1) + 1;
+    const end = text.indexOf('\n', segment.open.to);
+    const line = text.slice(start, end < 0 ? text.length : end).replace(/\r$/, '');
+    const before = text.slice(start, segment.open.from);
+    if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+$/.test(before)) continue;
+    if (/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+$/.test(line.replace(/<!--[^]*?-->/g, '')))
+      ids.push(mark.id);
+  }
+  return ids;
+}
+
 /** Throws when a marker this call wrote would not be read: it is in code or in an HTML comment.
  * That is the case for a mark it made, and for the marks of other people that it closed and
  * opened again around the new text. */
@@ -6173,6 +6192,13 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
   const startedLine = new Set(
     plan.parsed.warnings.flatMap((w) => (w.code === 'line-start-marker' && w.id ? [w.id] : [])),
   );
+  // (Nor one that, with no text after it, is all of an item's text on its line, `- <!--del cq29
+  // pw-->`, which the parse reads as an HTML block: it stays alone on the bullet's line and text
+  // typed after it goes under it at the content column, §3.3's form, #2546.)
+  // (Only for text typed on the line: no line break, which would give the item's lines another
+  // shape than the form, and no split.)
+  const onLine = plan.breaks.size === 0 && !plan.changes.some((c) => /[\r\n]/.test(c.insert));
+  if (onLine) for (const id of markersOnlyItemOpeners(plan.text, plan.parsed)) startedLine.add(id);
   for (const [id, count] of carriers(parsed.marks, after)) {
     if (grown(id)) continue;
     if (startedLine.has(id) && segments.get(id) === had.get(id)) continue;

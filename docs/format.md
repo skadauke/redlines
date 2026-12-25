@@ -2050,6 +2050,17 @@ The importer ships in April.
   view, not its bytes: the opener stays on its line. The older form is not one Redlines writes, and
   it is the form that read otherwise; the two forms have the same views and decisions, and giving
   the bytes back would give back a file that reads otherwise.
+- An opener can be all of an item's text on the bullet's line, with no text after it: another
+  person's deletion of the whole text (`- <!--del k3x9 pw-->`), or their empty insertion, which the
+  parse reads as an HTML block too. Text typed after it with Track Changes on leaves the opener alone
+  on the bullet's line, byte for byte, and the new text's opener and text go under it at the content
+  column, the form above: `- <!--del k3x9 pw-->⏎  <!--ins m7w2-->⏎  x<!--/m7w2-->`. With Track
+  Changes off the plain text goes there, under the opener, and their mark is untouched
+  (`- <!--del k3x9 pw-->⏎  x`); after their empty insertion the edit is not yet made so (#2570).
+  The opener keeps its id, author and payload, and its change is decided alone as before. Rejecting
+  the new text gives back the file's bytes, which read as they did (#2546). A markers-only item that
+  is the first of a list right under its parent item's text reads otherwise already, and is not
+  repaired by this edit (#2569).
 - The same older form starts a paragraph at the top level or in a quote:
   `<!--ins k3x9-->My paragraph.<!--/k3x9-->` is an HTML block, which shows its text raw. An inline
   format with Track Changes on that writes its syntax as typed text into the author's own insertion
