@@ -1122,7 +1122,8 @@ function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
   }
   const notes: Record<string, LedgerNote> = {};
   ({ changes, after } = joinParted(before, after, changes, notes));
-  const sync = ledgerSync(after, notes);
+  // (the ledger only where an entry changes: a ledger from another writer stays as it is)
+  const sync = Object.keys(notes).length ? ledgerSync(after, notes) : [];
   changes = changes.compose(ChangeSet.of(sync, after.length));
   after = applyChanges(after, sync);
   try {
@@ -1147,7 +1148,7 @@ function joinParted(
   after: string,
   changes: ChangeSet,
   notes: Record<string, LedgerNote>,
-  /** Only the marks of this person, and the marks whose ids are given, where given. */
+  /** Only the marks whose ids are given (the parts the step's way back takes), where given. */
   only?: { person: string | null; ids: ReadonlySet<string> },
 ): { changes: ChangeSet; after: string } {
   // A part of a mark that now follows the part before it, with nothing between, joins it.
@@ -1157,7 +1158,7 @@ function joinParted(
     for (const mark of parsed.marks) {
       const [seg] = mark.segments;
       if (mark.segments.length !== 1 || !seg?.close || mark.kind !== 'ins') continue;
-      if (only && mark.entry.by !== only.person && !only.ids.has(mark.id)) continue;
+      if (only && !only.ids.has(mark.id)) continue;
       const prev = parsed.marks.find(
         (other) =>
           other !== mark &&
@@ -1516,6 +1517,14 @@ function joinedDeleted(
 
 const joinableUserEvent = /^(input\.type|delete)($|\.)/;
 
+/** Whether a mark the step wrote still stands in the text. */
+function marksStand(event: HistEvent, state: EditorState): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const ids = new Set(parsed.marks.map((mark) => mark.id));
+  return event.meta.marks.some((id) => ids.has(id));
+}
+
 class HistoryState {
   static empty: HistoryState;
   readonly done: Branch;
@@ -1798,9 +1807,12 @@ class HistoryState {
       const taken = touched ? takenBack(event, state) : null;
       // What is left of a step another person's replacement took in, written back, may leave the
       // file with a warning it hasn't (a split again, inside their replacement's new text): then
-      // nothing of it is left to take back (the review's keys, round 3).
+      // nothing of it is left to take back (the review's keys, round 3), where none of its marks
+      // stands (else it is written as it is: the review of #2541, round 3).
       const personal =
-        taken && taken !== 'nothing' && addsWarning(state, taken) ? 'nothing' : taken;
+        taken && taken !== 'nothing' && addsWarning(state, taken) && !marksStand(event, state)
+          ? 'nothing'
+          : taken;
       // Taken back by its text alone, the step writes nothing: what it left now serves the marks
       // that stand (its line break, an opener's carrier). Nothing of it is left (the review of
       // #2541: else its Redo writes the break a second time).
