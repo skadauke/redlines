@@ -617,6 +617,11 @@ const openBlockField = StateField.define<OpenBlock | null>({
     if (tr.state.field(viewModeField, false) === 'raw') return null;
     const request = tr.annotation(openAnnotation);
     if (request && tr.docChanged) return requested(tr, request);
+    // Undo and Redo bring back a text this session had: what was open in it then is open again, or
+    // nothing, as it was (#2572: Redo made the item a Return wrote into the file an open one, or
+    // wrote the paragraph ⌘↩ had open into it).
+    const known = openAsItWas(tr);
+    if (known !== undefined) return known;
     if (!tr.docChanged) {
       // A selection that moves onto an empty paragraph of the record's (⌘Z after a take-back puts
       // it there with a change) is found below; a caret that only moves keeps what is open.
@@ -669,6 +674,10 @@ export const recordField = StateField.define<readonly Taken[]>({
         },
       ];
     }
+    // Undo and Redo bring back the Returns of the text they bring back, with what was open in it
+    // (`openAsItWas`, #2572): the file the open block leaves out is what it was.
+    const seen = seenAgain(tr);
+    if (seen && tr.state.field(openBlockField, false) === seen.open) return seen.record;
     // Any other edit ends it: typing, a command, a decision, an agent's edit.
     return tr.docChanged ? [] : record;
   },
@@ -700,6 +709,46 @@ const openedDocs = StateField.define<readonly Opened[]>({
       : [...list.slice(-19), entry];
   },
 });
+
+/** A text of this session's, and what was open in it, the last few (`openAsItWas`). */
+interface Seen {
+  doc: Text;
+  open: OpenBlock | null;
+  /** The Returns of `recordField` then: while a block is open, they say what the file holds. */
+  record: readonly Taken[];
+}
+
+const seenDocs = StateField.define<readonly Seen[]>({
+  create: () => [],
+  update(list, tr) {
+    if (startsOver(tr)) return [];
+    const open = tr.state.field(openBlockField, false) ?? null;
+    const record = tr.state.field(recordField, false) ?? [];
+    const last = list.at(-1);
+    if (last && last.doc === tr.newDoc && last.open === open && last.record === record) return list;
+    const entry = { doc: tr.newDoc, open, record };
+    return last?.doc === tr.newDoc ? [...list.slice(0, -1), entry] : [...list.slice(-39), entry];
+  },
+});
+
+/**
+ * What was open in the text the person's own Undo or Redo brings back, when this session had that
+ * text: its open block, where the selection is in it, or null. Undefined where it can't tell (a
+ * text it hadn't, a selection out of the block, an agent's step, which `openedAgain` answers).
+ */
+function openAsItWas(tr: Transaction): OpenBlock | null | undefined {
+  const entry = seenAgain(tr);
+  if (!entry) return undefined;
+  if (entry.open === null) return null;
+  return inOpen(entry.open, tr.newSelection) ? entry.open : undefined;
+}
+
+/** The text of this session's that the person's own Undo or Redo brings back, if it had it. */
+function seenAgain(tr: Transaction): Seen | undefined {
+  if (!tr.docChanged || (!tr.isUserEvent('undo') && !tr.isUserEvent('redo'))) return undefined;
+  if (agentOf(tr) !== null || tr.startState.field(viewModeField, false) === 'raw') return undefined;
+  return tr.startState.field(seenDocs, false)?.findLast((seen) => seen.doc.eq(tr.newDoc));
+}
 
 /** The record of the open document that Undo or Redo of an agent's step has brought back, if it has. */
 function reopened(start: EditorState, tr: Transaction): Opened | null {
@@ -1295,6 +1344,7 @@ export function openBlocks(): Extension {
     openBlockField,
     madeItems,
     openedDocs,
+    seenDocs,
     recordField,
     pointerField,
     reopeningCaret,

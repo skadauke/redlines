@@ -1149,6 +1149,12 @@ away.
   a paragraph they inserted or deleted in front of it, can bring it to the new item's column in one
   decision while the text as it stands keeps it apart. A line right under a paragraph's text goes on
   with it in every decision, as a lazy line does, and is no block after it.
+- An edit on a lazy line that looks like the start of a block (`1.`, `-`, `#`, `>` four columns
+  into an item, `2.` under a paragraph) is written as the narrowest replacement that reads alike:
+  the line alone where that does, else its paragraph, else the replacement it had before. A
+  replacement never takes another person's pending mark in there: where each would hold one in its
+  old text, their change is in the edit's way, and the editor asks whether to accept it and make
+  the edit (#2445).
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
   except where a numbered item after it and the lines under it would then be read into it. Where
   its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
@@ -2033,7 +2039,8 @@ The importer ships in April.
   tight list the text is raw (`- <!--ins k3x9-->**bob**` keeps its asterisks, and plain text a line
   break, `<li>bob\n</li>`), and in a loose one it is no paragraph (`<li>bob</li>` where the newest
   view has `<li><p>bob</p></li>`). An edit in a list that holds such an opener (its range touches
-  the list's lines, or it makes the list loose or tight), where the list reads otherwise, its line
+  the list's lines, or it makes the list loose or tight; Return at the end of such an item's text
+  is one, #2504), where the list reads otherwise, its line
   breaks read as §12 reads them, gives each of these openers its line, in this form, with Track
   Changes on or off, where micromark then reads the list as its newest view. Only the list is read,
   and an opener with white space after it, or on a lazy line under a paragraph, stays. The opener
@@ -3154,7 +3161,20 @@ A new paragraph.<!--split v2pc-->
   form that reads otherwise is written without it. Elsewhere, and with no block in front, it is
   widened (§3.12) at the top level, unless it takes all the text of the body, and in a container
   the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
-  #2471).
+  #2471). But where the pieces would leave a prefix that joins two blocks (a range from right after
+  a heading's `#`s that reaches a later block's line, or one that ends at a quote's or an item's
+  line or in its prefix), the blocks are deleted as blocks, as above, the heading with its `#`s and
+  the other person's marks standing on blocks of their own, so that the next block keeps its kind
+  (#2532). That form is kept only where each of the author's new marks can be accepted alone and
+  rejected alone, as written and after any one decision of the other person's marks: their pending
+  substitution or deletion in the heading leaves no such form (accepting the deletion would put a
+  marker at the start of a line of a paragraph). There the deletion is written in pieces, as
+  above, where its newest view reads as Track Changes off makes it, and is otherwise widened
+  (§3.12), or refused where no unit holds it, naming the mark the blocks couldn't be decided
+  around, and the editor asks to make it with Track Changes off (#2555). Pieces that keep the next
+  block's prefix are not written for a range that takes all a heading's text: they would keep its
+  `#`s as well, and the next block's line would be the heading's text, where the heading goes as
+  a block.
 - Text typed over a range that starts a line's text and holds another person's insertion or
   replacement takes the place of the range's first piece, as its replacement, and the other pieces
   are deleted (`<!--sub ab12 The -->⏎⏎X<!--/ab12--><!--ins k3x9--><!--del cd34 new-->…`): typed
@@ -5439,6 +5459,15 @@ its next steps): the soft-wrapped line with their closer at its end, still asked
 inside their text and the author's replacement of the space after it with a line break would do;
 and, still written as before, which takes their change in too, text typed or pasted at that place
 and the same deletion in front of another person's comment or highlight closer.
+
+**A split at the end of a line of quote marks only, inside the insertion that brings its line**
+(#2526): a paragraph typed under an empty item in a quote, on either of two blank lines, is written as
+the author's insertion opened at the end of the blank line above and their split right after its
+opener (`> -`⏎`><!--ins d4nj--><!--split thgm-->`⏎`> x<!--/d4nj-->`⏎`>`⏎`> two`). The two are one
+suggestion, in one group, decided together, as the pair above is: alone, the split would leave the
+insertion's opener alone on its line once accepted, and at the start of the text's line once
+rejected. Deciding either of their ids decides both, in the editor and on the
+command line.
 
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret

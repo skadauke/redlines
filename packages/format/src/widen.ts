@@ -46,7 +46,17 @@ import {
   payloadOfFile,
 } from './payload-marks.ts';
 import { decodePayload, encodePayload } from './payload.ts';
-import { shapeOf, unitsOf } from './widen-units.ts';
+import {
+  asBeforeLazyItemLines,
+  lazyDecidedIn,
+  lazyLineIn,
+  lazyStartIn,
+  looksLikeAStart,
+  shapeOf,
+  unitsOf,
+} from './widen-units.ts';
+import { TAKES_IN, THEIRS_TAKEN_IN } from './takes-in.ts';
+import { maxOf, minOf } from './many.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, Range, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
@@ -141,6 +151,182 @@ export function widen(
    * item may become blocks of another kind (a list parted around a quote). Every such write is kept
    * only where micromark reads its file as the newest view. */
   blocks?: Range,
+): Widened {
+  // On a lazy line of a paragraph that looks like the start of a block (`1.`, `#`, `-` four columns
+  // into an item, `2.` at the top), the replacement must not take another person's pending mark in:
+  // the line is read as the paragraph's, whose replacement would hold their mark in its old text.
+  // The write that the units before #2445 make (the line alone, where an item's lazy line was read
+  // as a block of its own) is tried first, then the paragraph's; where each holds their mark, the
+  // edit is refused for it, and the editor asks to make it without tracking (format §3.12).
+  const lazy = lazyLineEdited(text, edits);
+  if (!lazy) return widenAsRead(text, edits, ctx, beside, blocks);
+  const theirs = new Set(
+    parse(text)
+      .marks.filter((mark) => mark.entry.by !== ctx.author.handle)
+      .map((mark) => mark.id),
+  );
+  // Their comments have nothing to accept: an edit that only those are in the way of is asked to be
+  // made without tracking, which keeps them (`TAKES_IN`).
+  const comments = new Set(
+    parse(text)
+      .marks.filter((mark) => mark.kind === 'cmt')
+      .map((mark) => mark.id),
+  );
+  let changesHeld = false;
+  const folds = (done: Widened) => {
+    const held = done.held.filter((id) => theirs.has(id));
+    if (held.some((id) => !comments.has(id))) changesHeld = true;
+    return held.length > 0;
+  };
+  const original = ctx.random;
+  const drawn: Uint8Array[] = [];
+  const recording: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  // (A write not taken is no unit widened to, for the editor to tell of.)
+  const told = heard.length;
+  if (lazy === 'read') {
+    // Read so before #2445 too: the write the units before it make, without their mark.
+    const done = asBeforeLazyItemLines(() => widenAsRead(text, edits, ctx, beside, blocks));
+    if (folds(done)) theirsTakenIn(changesHeld);
+    return done;
+  }
+  const view = newestView(text);
+  const lo = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
+  const hi = view.map.toSource(maxOf(edits.map((edit) => edit.to)), 1);
+  const replay = (): EditContext => {
+    let next = 0;
+    return original
+      ? {
+          ...ctx,
+          random: (n) => {
+            const bytes = drawn[next++];
+            return bytes?.length === n ? bytes : original(n);
+          },
+        }
+      : ctx;
+  };
+  // In turn: the lines alone as the units before #2445 read them, the units as they read now, and
+  // the ladder of the units before it; the first that takes no mark of theirs in is written.
+  const tries: (() => Widened)[] = [
+    () => {
+      const was = linesOnly;
+      linesOnly = { from: lineStart(text, lo), to: lineEnd(text, hi) };
+      try {
+        return asBeforeLazyItemLines(() => widenAsRead(text, edits, recording, beside, blocks));
+      } finally {
+        linesOnly = was;
+      }
+    },
+    () => widenAsRead(text, edits, replay(), beside, blocks),
+    () => asBeforeLazyItemLines(() => widenAsRead(text, edits, replay(), beside, blocks)),
+  ];
+  for (const attempt of tries.slice(0, 2)) {
+    try {
+      const done = attempt();
+      if (!folds(done)) return done;
+    } catch (error) {
+      if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
+    }
+    heard.length = told;
+  }
+  // Else what the units before #2445 make: their refusal, or their write, which holds the mark. That
+  // write is told of (`theirsTakenInSoFar`): where the file's write is one that folds their mark,
+  // their change is in the edit's way, and the editor asks (`trackedEdits`).
+  const done = tries[2]!();
+  if (folds(done)) theirsTakenIn(changesHeld);
+  return done;
+}
+
+/** How many times `widen` found another person's mark in the way of a lazy line's edit (#2445): a
+ * write that another writer makes after it, which the units before #2445 never reached, is not
+ * taken (`trackedEdits`). */
+let theirsTakenInCount = 0;
+export const theirsTakenInSoFar = (): number => theirsTakenInCount;
+
+let theirsTakenInWhy = THEIRS_TAKEN_IN;
+/** Why the last edit that `theirsTakenInSoFar` counts was refused. */
+export const theirsTakenInMessage = (): string => theirsTakenInWhy;
+
+function theirsTakenIn(changes: boolean): void {
+  theirsTakenInCount++;
+  theirsTakenInWhy = changes ? THEIRS_TAKEN_IN : TAKES_IN;
+}
+
+/** The quote marks at a line's start. */
+const QUOTE_MARKS = /^(?:[ \t]{0,3}>[ \t]?)*/;
+
+/** The lines a write of the units before #2445 must stay in (`widen`): the ladder ends past them. */
+let linesOnly: Range | undefined;
+
+/** Whether `edits` (in the newest view's offsets) touch a lazy line of a paragraph that looks like
+ * the start of a block (`lazyStartIn`), before them or after them: `item` where only the flag of
+ * #2445 reads it so (the units before it read a block there), `read` where they read it so too, or
+ * where the edit makes such a line one (`x+ cd` under a paragraph). */
+function lazyLineEdited(text: string, edits: readonly TextChange[]): 'item' | 'read' | false {
+  if (edits.length === 0 || !/\n[ \t>]*(?:\d{1,9}[.)]|[-*+#>`~<])/.test(text)) return false;
+  const view = newestView(text);
+  const lo = minOf(edits.map((edit) => edit.from));
+  const hi = maxOf(edits.map((edit) => edit.to));
+  unitsOf(text, parse(text));
+  const from = view.map.toSource(lo, -1);
+  const to = view.map.toSource(hi, 1);
+  if (lazyDecidedIn(from, to)) return 'item';
+  if (lazyStartIn(from, to)) return 'read';
+  // Or a line that looks like one, which the edit makes a lazy line: read in its paragraph, from
+  // the blank line above it to the one under it, in the newest view after the edit.
+  const line = view.text.slice(view.text.lastIndexOf('\n', lo - 1) + 1);
+  // (An empty quote line is no start of a block: the edit that makes it a lazy line is written as
+  // before, #2429.)
+  if (!looksLikeAStart(line) || /^[ \t>]*\r?(?:\n|$)/.test(line)) return false;
+  // (A move's edits come in the order it makes them, not the text's.)
+  const after = applyChanges(
+    view.text,
+    edits.toSorted((a, b) => a.from - b.from || a.to - b.to),
+  );
+  // The quote marks the line keeps are its containers', and what follows them is what may look
+  // like a start: text typed after a quote's `>` makes no line lazy (`> beta` to `> xbeta`).
+  const kept = QUOTE_MARKS.exec(after.slice(after.lastIndexOf('\n', lo - 1) + 1))![0];
+  if (!looksLikeAStart(line.startsWith(kept) ? line.slice(kept.length) : line)) return false;
+  const end = hi + after.length - view.text.length;
+  let start = after.lastIndexOf('\n', lo - 1) + 1;
+  for (let lines = 0; start > 0 && lines < 200; lines++) {
+    const top = after.lastIndexOf('\n', start - 2) + 1;
+    if (/^[ \t>]*\r?$/.test(after.slice(top, start - 1))) break;
+    start = top;
+  }
+  let stop = end;
+  for (let lines = 0; stop < after.length && lines < 200; lines++) {
+    const next = after.indexOf('\n', stop);
+    if (next === -1) {
+      stop = after.length;
+      break;
+    }
+    const lineEnd = after.indexOf('\n', next + 1);
+    if (/^[ \t>]*\r?$/.test(after.slice(next + 1, lineEnd === -1 ? after.length : lineEnd))) {
+      stop = next;
+      break;
+    }
+    stop = lineEnd === -1 ? after.length : lineEnd;
+  }
+  const region = after.slice(start, stop);
+  unitsOf(region, parse(region));
+  return lazyLineIn(lo - start, Math.max(lo, end) - start) ? 'read' : false;
+}
+
+function widenAsRead(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  beside: boolean,
+  blocks: Range | undefined,
 ): Widened {
   const done = unlinkTakenMoves(
     text,
@@ -548,6 +734,10 @@ function widenIn(
       continue;
     }
     tried.add(key);
+    // The write of the units before #2445 is the edited lines alone, or none (`widen`).
+    if (linesOnly && (closed.lineFrom < linesOnly.from || closed.to > linesOnly.to)) {
+      throw new Untrackable('no-unit', 'No unit of these lines alone can hold this change.');
+    }
     const blocks = topLevelBlocks(units, closed);
     if (blocks > WIDEN_MOST_BLOCKS) {
       throw new Untrackable(
@@ -2758,11 +2948,17 @@ function stretchOf(
   // A mark that runs across a blank line is cut in two by the stretch.
   const across = (at: number) =>
     parsed.marks.some((mark) =>
-      mark.segments.some(
-        (segment) =>
-          segment.open.from < at &&
-          // (a split is a point, which runs across nothing)
-          (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
+      mark.segments.some((segment) =>
+        // (A deletion's opener alone on its line, with the carrier after it, is cut by a stretch
+        // that starts at it, in its carrier or right after it: the stretch would leave out the
+        // opener, whose HTML block parts the blocks around it, the review of #2612.)
+        mark.kind === 'del' && segment.carrier
+          ? segment.open.from <= at && segment.carrier.to >= at
+          : segment.open.from < at &&
+            // (a split is a point, which runs across nothing, and a deletion has no closer: it
+            // runs to its opener's end, #2604)
+            (segment.close?.to ??
+              (mark.kind === 'split' || mark.kind === 'del' ? segment.open.to : Infinity)) > at,
       ),
     );
   if (across(from) || across(to)) return undefined;

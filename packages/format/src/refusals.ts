@@ -343,6 +343,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'info',
     'shows an error or a refusal that has its own tier',
   ],
+  [
+    'packages/editor/src/tracked/typing.ts',
+    'refusalWords(tr.startState, error)',
+    'info',
+    "shows a refusal that has its own tier, naming whose comments an edit would hide in code (#2465's review)",
+  ],
   ['packages/format/src/agent.ts', 'INSERTION_STUCK', 'widen', 'inventory #190'],
   ['packages/format/src/agent.ts', 'JOIN_REFUSED', 'widen', 'inventory #189'],
   ['packages/format/src/agent.ts', 'NO_MATCH', 'keep', 'inventory #187'],
@@ -748,6 +754,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
   [
+    'packages/format/src/track.ts',
+    'THEIRS_TAKEN_IN',
+    'widen',
+    "#2445: an edit on a lazy line that looks like a block's start (`1.`, `#` four columns into an item, `2.` under a paragraph), whose write would hold another person's pending mark in its old text, where the line alone and its paragraph would too: it folded the mark before; it is theirs to accept, and the editor asks whether to accept it and make the edit (`pendingInTheWay`, #1601); where only their comments would be held, it asks to make the edit without tracking (`TAKES_IN`), which keeps them",
+  ],
+  [
     'packages/format/src/takes-in.ts',
     'TAKES_IN',
     'alert',
@@ -1057,6 +1069,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "a marker between a word and an emoji shortcode: a closer takes the shortcode in, and an edit's opener the word in front (#1601); where a marker, a bracket or an emphasis delimiter is in the way the fine form refuses it, and the writer widens the edit, else asks about it; a format's edge is refused",
   ],
   ['packages/format/src/track.ts', 'BREAK_AT_TEXT_END', 'widen', 'inventory #51'],
+  [
+    'packages/format/src/track.ts',
+    "This deletion can't be tracked without joining t",
+    'widen',
+    "a deletion from a heading's text whose blocks form can't be decided alone and whose pieces join two blocks (#2555): widened to a replacement of its unit (format §3.12), and asked about, naming whose change, where no unit holds it",
+  ],
   [
     'packages/format/src/track.ts',
     '${TAKES_THEIRS} ${whose} ${changes} into yours.',

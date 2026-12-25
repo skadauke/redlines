@@ -15,6 +15,7 @@ import {
   accept,
   applyChanges,
   EditError,
+  parse,
   reject,
   trackedEdits,
   type FormatOp,
@@ -476,6 +477,11 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
       // No fine form: the item or the list is replaced (format §3.12).
       if (!(error instanceof EditError)) throw error;
       ({ changes, intent } = blockFormat(state, range, op, true));
+      // Not Shift-Tab where the replacement takes another person's pending mark into its old text:
+      // on an item with a sibling above it, with their mark in its text, it ended their mark
+      // (#2610). The key asks what the fine form asked, as it does on the list's first item. Tab's
+      // replacement is as it was (#2613).
+      if (outdent && state.field(trackingField) && takesTheirsIn(state, changes)) throw error;
       widened = true;
     }
   } catch (error) {
@@ -506,6 +512,15 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
     intent,
     ...kept,
   };
+}
+
+/** Whether `changes` leave a pending mark of another person's no longer live in the file. */
+function takesTheirsIn(state: EditorState, changes: readonly TextChange[]): boolean {
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = state.field(parsedField).marks.filter((mark) => mark.entry.by !== me);
+  if (theirs.length === 0) return false;
+  const live = new Set(parse(applyChanges(state.doc.toString(), changes)).marks.map((m) => m.id));
+  return theirs.some((mark) => !live.has(mark.id));
 }
 
 /** `changes` as a replacement of the unit that holds them, where that reads no worse; else null. */

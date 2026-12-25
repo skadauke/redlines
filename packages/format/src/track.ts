@@ -135,10 +135,11 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
+import { TAKES_IN, THEIRS_FIRST, THEIRS_TAKEN_IN } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
-import { reject, rejectAll } from './decide.ts';
+import { accept, reject, rejectAll } from './decide.ts';
 import { trackedFormat } from './formatting.ts';
+import { excerptOf } from './excerpt.ts';
 import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
 import { scan } from './scan.ts';
@@ -180,12 +181,14 @@ import {
   readAlike,
   readsOtherAsIs,
   theirItemFront,
+  theirsTakenInMessage,
+  theirsTakenInSoFar,
   widenedSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
-import { readHtmlPlain } from './micromark-read.ts';
+import { readHtmlExactly, readHtmlPlain } from './micromark-read.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
 import { findLedger, readSpan } from './ledger-read.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
@@ -1130,6 +1133,34 @@ const THEIR_BREAK_CHANGED =
  */
 const theirsInTheWay = new WeakSet<EditError>();
 
+/** Whether `changes` take a pending mark of anyone but `ctx`'s author out of the file's marks: into
+ * a replacement's old text, where it is no longer read (#2445). */
+function foldsTheirs(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  ctx: EditContext,
+): boolean {
+  // (A change the edit itself runs into is the edit's to hold, as a replacement of a selection
+  // holds one in its old text; a comment has nothing to decide, and is never the edit's.)
+  const touched = (mark: MarkRange) =>
+    mark.kind !== 'cmt' &&
+    edits.some((edit) =>
+      mark.segments.some(
+        (segment) =>
+          edit.from <= (segment.close ?? segment.open).to && segment.open.from <= edit.to,
+      ),
+    );
+  const theirs = parse(text).marks.filter(
+    (mark) => mark.entry.by !== ctx.author.handle && !touched(mark),
+  );
+  if (theirs.length === 0) return false;
+  const after = parse(applyChanges(text, changes));
+  const kept = new Set(after.marks.map((mark) => mark.id));
+  for (const { mark } of payloadMarksOf(after)) kept.delete(mark.id);
+  return theirs.some((mark) => !kept.has(mark.id));
+}
+
 /**
  * Whether `error` refused an edit on a definition's lines because another person's pending change is
  * in every unit that holds it (#1997). The editor asks to make the edit untracked first; where that
@@ -1149,6 +1180,7 @@ export function theirsInTheWayOf(error: EditError): boolean {
 export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
+    error.message === THEIRS_TAKEN_IN ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
     error.message === GRID_THEIRS ||
@@ -2303,6 +2335,262 @@ function othersTextWithin(plan: Plan, from: number, to: number): boolean {
           !/[\r\n]/.test(plan.text.slice(segment.open.from, (segment.close ?? segment.open).to)),
       ),
   );
+}
+
+/**
+ * Whether a range at the top level that is written in pieces would leave a prefix that joins two
+ * blocks (#2532): the range starts after a heading's `#`s and reaches the line of a block under
+ * it, whose text then follows them, or it ends at or in a container's prefix (`inPrefix`), which
+ * the pieces take, and the block's text joins the one above.
+ */
+function leavesPrefix(plan: Plan, from: number, to: number): boolean {
+  if (inPrefix(plan, to)) return true;
+  const start = prefixEnd(plan, from) ?? from;
+  const head = visibleText(plan.text, plan.markers, visualLineStart(plan, start), start);
+  if (!/^#{1,6}[ \t]+$/.test(head)) return false;
+  const line = visualLineStart(plan, to);
+  return line > start && visibleText(plan.text, plan.markers, line, to).trim() === '';
+}
+
+/**
+ * The deleted blocks (`coverBlocks`) where the pieces would leave a prefix that joins two blocks
+ * (`leavesPrefix`, #2532), noted in `prefixWritten`: the write is kept only where each new mark can
+ * be accepted and rejected alone, before and after any one decision of another person's mark
+ * (`prefixChecked`); else the pieces, as the Epic wrote it (the review of #2555).
+ */
+function prefixCover(plan: Plan, from: number, to: number): Cover | undefined {
+  const cover = coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to);
+  if (cover) prefixWritten.used = true;
+  return cover;
+}
+
+/**
+ * Where the blocks of `prefixCover` can't be decided: the pieces, as the Epic wrote them, where they
+ * read as Track Changes off does; else refused, so that the edit is widened (§3.12), its old text
+ * holding the other person's marks (`prefixChecked`).
+ */
+function prefixPieces(plan: Plan, from: number, to: number): undefined {
+  if (prefixWritten.mode !== 'wide') return undefined;
+  const failed = plan.parsed.marks.find((mark) => mark.id === undecidedBy.id);
+  const theirs =
+    failed ??
+    plan.markers.find(
+      (m) =>
+        m.role === 'open' &&
+        m.from > from &&
+        m.to < to &&
+        m.mark !== undefined &&
+        m.mark.kind !== 'cmt' &&
+        m.mark.kind !== 'hl' &&
+        m.mark.entry.by !== plan.ctx.author.handle,
+    )?.mark;
+  const named = theirs ? nameOf(plan.parsed, theirs, plan.ctx.author) : "another person's change";
+  throw new EditError(
+    `This deletion can't be tracked without joining the blocks after it to the text above, around ${named}.`,
+    'no-legal-placement',
+  );
+}
+
+/** Whether a write took the blocks for `leavesPrefix` (`prefixCover`), and whether it may. */
+const prefixWritten: { used: boolean; mode: 'blocks' | 'pieces' | 'wide' } = {
+  used: false,
+  mode: 'blocks',
+};
+
+/**
+ * `run` (the edits written in `text`; `first` for the run that draws the ids, the others draw them
+ * again), where it took the blocks of `prefixCover` (#2532), kept only where each new mark can be
+ * accepted and rejected alone, before and after one decision of another person's mark (the review of
+ * #2555: else accepting the author's deletion is refused while another person's substitution in the
+ * heading is pending, "a marker would start a line"). Else made again in pieces, as before, where
+ * the newest view reads as Track Changes off makes the edit; else widened (§3.12).
+ *
+ * In a long file the form is chosen on the blocks around the edits (`excerptOf`), a file of their
+ * own, and the file is written once, in that form: the checks decide and read only those blocks (the
+ * review of #2555, round 2: they read the whole file for each decision).
+ */
+function prefixChecked(
+  text: string,
+  edits: readonly TextChange[],
+  author: string,
+  run: (text: string, edits: readonly TextChange[], first: boolean) => TrackedEdits,
+): TrackedEdits {
+  const was = { ...prefixWritten };
+  const wasUndecided = undecidedBy.id;
+  undecidedBy.id = undefined;
+  let first = true;
+  const once = (mode: 'blocks' | 'pieces' | 'wide', on: string, these: readonly TextChange[]) => {
+    prefixWritten.mode = mode;
+    prefixWritten.used = false;
+    const made = first;
+    first = false;
+    return run(on, these, made);
+  };
+  /** The form `once` takes in `on`: undefined where the blocks aren't asked for at all. */
+  const formIn = (on: string, these: readonly TextChange[]) => {
+    let written: TrackedEdits | undefined;
+    try {
+      written = once('blocks', on, these);
+    } catch (error) {
+      if (!(error instanceof EditError) || !prefixWritten.used) throw error;
+    }
+    if (!prefixWritten.used) return { mode: undefined, written };
+    if (written && eachDecidable(on, written, author)) return { mode: 'blocks' as const, written };
+    const pieces = once('pieces', on, these);
+    return readsAsOff(on, these, pieces)
+      ? { mode: 'pieces' as const, written: pieces }
+      : { mode: 'wide' as const, written: undefined };
+  };
+  try {
+    // Only a deletion across a line break over a mark can take the blocks (`leavesPrefix`).
+    const across = edits.some(
+      (edit) =>
+        edit.insert === '' &&
+        edit.from < edit.to &&
+        text.indexOf('<!--', edit.from) !== -1 &&
+        text.indexOf('<!--', edit.from) < edit.to &&
+        text.slice(edit.from, edit.to).includes('\n'),
+    );
+    const part = across ? excerptOf(text, parse(text), edits) : undefined;
+    if (part) {
+      const local = edits.map((edit) => ({
+        ...edit,
+        from: part.toExcerpt(edit.from),
+        to: part.toExcerpt(edit.to),
+      }));
+      let chosen: { mode: 'blocks' | 'pieces' | 'wide' | undefined } | undefined;
+      try {
+        chosen = formIn(part.text, local);
+      } catch (error) {
+        // Refused in the excerpt: the file is read whole, below.
+        if (!(error instanceof EditError)) throw error;
+      }
+      // Written once in the file, in the form the blocks around the edits take.
+      if (chosen) return once(chosen.mode ?? 'blocks', text, edits);
+    }
+    const { mode, written } = formIn(text, edits);
+    if (mode === 'wide') return once('wide', text, edits);
+    if (written) return written;
+    return once('blocks', text, edits);
+  } finally {
+    Object.assign(prefixWritten, was);
+    undecidedBy.id = wasUndecided;
+  }
+}
+
+/**
+ * Whether `written`'s newest view reads as Track Changes off's for `edits`, or as the same deletion
+ * taken from the start of its first line, the blocks deleted as blocks (§3.4), as Markdown reads
+ * them (one edit; else true).
+ */
+function readsAsOff(text: string, edits: readonly TextChange[], written: TrackedEdits): boolean {
+  const edit = edits[0];
+  if (edits.length !== 1 || !edit) return true;
+  // As Markdown reads them: blank lines and the line breaks of the file don't count.
+  const view = (changes: readonly TextChange[]) =>
+    readHtmlExactly(newestView(applyChanges(text, changes)).text);
+  const made = view(written.changes);
+  const lineStart = text.lastIndexOf('\n', edit.from - 1) + 1;
+  for (const one of [edit, { ...edit, from: lineStart }]) {
+    try {
+      if (made === view(untrackedEdit(text, one))) return true;
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      if (one === edit) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether each new mark of `written` can be accepted and rejected alone, as written and after any
+ * one decision of another person's mark in the span the changes cover: their marks elsewhere are
+ * not tried, so the trials are a few decisions for the marks of the blocks the edit touches, not
+ * one for each mark in the file.
+ */
+function eachDecidable(text: string, written: TrackedEdits, author: string): boolean {
+  const file = applyChanges(text, written.changes);
+  const ids = new Set(written.markIds);
+  const parsed = parse(file);
+  const mine = parsed.marks.filter((mark) => ids.has(mark.id));
+  if (mine.length === 0) return true;
+  let low = Infinity;
+  let high = -Infinity;
+  for (const mark of mine) {
+    for (const one of mark.segments) {
+      low = Math.min(low, one.open.from);
+      high = Math.max(high, (one.close ?? one.open).to);
+    }
+  }
+  const states = [file];
+  /** The other person's mark decided in each state; none as written. */
+  const sources: (string | undefined)[] = [undefined];
+  for (const mark of parsed.marks) {
+    if (ids.has(mark.id) || mark.entry.by === author || mark.kind === 'cmt' || mark.kind === 'hl') {
+      continue;
+    }
+    const near = mark.segments.some(
+      (one) => one.open.from < high && (one.close ?? one.open).to > low,
+    );
+    if (!near) continue;
+    for (const decide of [accept, reject]) {
+      try {
+        states.push(applyChanges(file, decide(file, mark.id)));
+        sources.push(mark.id);
+      } catch (error) {
+        if (!(error instanceof EditError)) throw error;
+      }
+    }
+  }
+  /** Whether each new mark present in `state` can be accepted and rejected alone there. */
+  const decidable = (state: string) => {
+    const present = new Set(parse(state).marks.map((mark) => mark.id));
+    for (const id of ids) {
+      if (!present.has(id)) continue;
+      for (const decide of [accept, reject]) {
+        try {
+          decide(state, id);
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  for (const [index, state] of states.entries()) {
+    if (decidable(state)) continue;
+    // The other person's mark the form fails on, for the words of the refusal: the one decided in
+    // this state, or, as written, the first whose decision lets the author's marks be decided.
+    undecidedBy.id =
+      sources[index] ??
+      sources.find((id, at) => id !== undefined && decidable(states[at]!)) ??
+      undefined;
+    return false;
+  }
+  return true;
+}
+
+/** The other person's mark that the blocks form of #2532 couldn't be decided around
+ * (`eachDecidable`), for the refusal's words. */
+const undecidedBy: { id: string | undefined } = { id: undefined };
+
+/** Whether `at` is at the start of a line in a container, or in its prefix (a quote's `>`, an
+ * item's marker), with no text of the line in front of it: a range that ends there leaves the line's
+ * prefix, which a range that touches the break in front of it takes. */
+function inPrefix(plan: Plan, at: number): boolean {
+  const PREFIX = /^[ \t]*(?:>|[-*+](?=[ \t\r]|$)|\d{1,9}[.)](?=[ \t\r]|$))/;
+  const line = visualLineStart(plan, at);
+  const front = visibleText(plan.text, plan.markers, line, at);
+  if (front.trim() === '') {
+    const end = plan.text.indexOf('\n', at);
+    return PREFIX.test(
+      visibleText(plan.text, plan.markers, at, end === -1 ? plan.text.length : end),
+    );
+  }
+  // Each marker followed by white space or the end of the front: a quote's `>`s and items' markers,
+  // never the dashes of a setext underline or a rule (`--` of `---`).
+  return /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))[ \t]*)+$/.test(front);
 }
 
 /** Whether the text at `from` is in no container: nothing but a heading's `#`s in front of it. */
@@ -5507,8 +5795,14 @@ function planEdit(plan: Plan, edit: TextChange): void {
       ? ((othersTextWithin(plan, from, to) && frontWritten.on
           ? frontCover(plan, from, to)
           : undefined) ??
+        // Not where the pieces would leave a prefix to join two blocks: a heading's `#`s above a
+        // block whose line the range reaches, or a container's prefix under it (#2532).
         (othersTextWithin(plan, from, to) && atTopLevel(plan, from)
-          ? undefined
+          ? !leavesPrefix(plan, from, to)
+            ? undefined
+            : prefixWritten.mode === 'blocks'
+              ? prefixCover(plan, from, to)
+              : prefixPieces(plan, from, to)
           : (coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to))))
       : undefined;
   // The text of a prefix that a change inside it is widened by, in front of what is typed, and the
@@ -6617,6 +6911,18 @@ export function trackedEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
+  const recorded = recordIds(ctx);
+  return prefixChecked(text, edits, ctx.author.handle, (on, these, first) =>
+    trackedEditsOnce(on, these, first ? recorded.ctx : recorded.replay()),
+  );
+}
+
+/** `trackedEdits`, the blocks of `prefixCover` taken where `prefixWritten` allows them. */
+function trackedEditsOnce(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
   const writeOnce = (on: string, asked: readonly TextChange[], made: EditContext) =>
@@ -6631,12 +6937,15 @@ export function trackedEdits(
   const writeOf = (on: string, asked: readonly TextChange[], made: EditContext): TrackedEdits => {
     let written: TrackedEdits;
     let used: boolean;
+    // A table's writers write again through here (\`withPipes\`, the trial writes of
+    // \`table-widen.ts\`), so each flag is given back as it was on entry, not reset.
+    const usedBefore = underlineClampUsed;
     underlineClampUsed = false;
     try {
       written = writeOnce(on, asked, made);
       used = underlineClampUsed;
     } finally {
-      underlineClampUsed = false;
+      underlineClampUsed = usedBefore;
     }
     if (!used || !readsOtherOnce(on, written.changes)) return written;
     const off = underlineClampOff;
@@ -6645,8 +6954,33 @@ export function trackedEdits(
       return writeOnce(on, asked, recorded.replay());
     } finally {
       underlineClampOff = off;
-      underlineClampUsed = false;
+      underlineClampUsed = usedBefore;
     }
+  };
+  const taken = theirsTakenInSoFar();
+  // Another person's mark was in the way of a write on a lazy line: another writer's write, or its
+  // refusal, is not the answer: their change is theirs to accept, or their comment kept by an edit
+  // without tracking, as where no writer makes one (#2445).
+  // Only where the file's write folds another person's mark: another writer's write that keeps it
+  // stands.
+  const theirsInTheWay = (made: TrackedEdits) => {
+    if (theirsTakenInSoFar() === taken) return;
+    if (!foldsTheirs(text, edits, made.changes, ctx)) return;
+    if (theirsTakenInMessage() !== TAKES_IN) {
+      throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    }
+    // Only their comments are in the way, and the edit without tracking would hide them in code
+    // too: that is the refusal, which names whose comments they are (#2465's review).
+    if (edits.length === 1) {
+      try {
+        untrackedEdit(text, edits[0]!, { dialect: ctx.dialect });
+      } catch (error) {
+        if (error instanceof EditError && error.code === 'would-hide-marks' && error.marks) {
+          throw error;
+        }
+      }
+    }
+    throw new EditError(TAKES_IN, 'no-legal-placement');
   };
   return withDialect(ctx.dialect, () => {
     const narrow = breakAfterHardBreak(text, edits, ctx);
@@ -6664,6 +6998,13 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
+    // The author's insertion with their split right after its opener, at the end of a line of
+    // quote marks only: the two are one suggestion, decided together (format §3.4, #2526).
+    if (ctx.group === undefined && splitAtMarksLine(text, written, ctx)) {
+      const group = newId(idsIn(text), ctx.random);
+      const again = writeOf(text, edits, { ...recorded.replay(), group });
+      if (splitAtMarksLine(text, again, { ...ctx, group })) written = again;
+    }
     const lead = leadWrittenAsNothing(text, edits, ctx, written);
     const kept = () => keptOut(text, edits, ctx, written, writeOf, () => recorded.replay());
     let outside: TrackedEdits | undefined;
@@ -6676,7 +7017,7 @@ export function trackedEdits(
         if (!outside) throw error;
       }
     }
-    return besideGrid(
+    const made = besideGrid(
       text,
       ctx,
       lead ?? outside ?? kept() ?? written,
@@ -6684,6 +7025,8 @@ export function trackedEdits(
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
+    theirsInTheWay(made);
+    return made;
   });
 }
 
@@ -6779,6 +7122,31 @@ function foldsAround(
     'no-legal-placement',
     folded.map((mark) => mark.id),
   );
+}
+
+/**
+ * Whether `written` makes exactly two marks of the author's, an insertion and a split whose opener
+ * stands right after the insertion's, at the end of a line of quote marks only (`><!--ins …--><!--split
+ * …-->⏎> x<!--/…-->`). Decided alone there, the split would leave the opener alone on its line or
+ * at the start of the text's line, so it goes with its insertion as one suggestion (format §3.4,
+ * #2526). With `ctx.group`, both must be of it.
+ */
+function splitAtMarksLine(text: string, written: TrackedEdits, ctx: EditContext): boolean {
+  const before = new Set(parse(text).marks.map((mark) => mark.id));
+  const result = applyChanges(text, written.changes);
+  const made = parse(result).marks.filter((mark) => !before.has(mark.id));
+  const ins = made.find((mark) => mark.kind === 'ins');
+  const split = made.find((mark) => mark.kind === 'split');
+  if (made.length !== 2 || !ins || !split) return false;
+  if (ins.segments.length !== 1 || split.segments.length !== 1) return false;
+  if (![ins, split].every((mark) => mark.entry.by === ctx.author.handle)) return false;
+  if (ctx.group !== undefined && ![ins, split].every((mark) => mark.entry.group === ctx.group)) {
+    return false;
+  }
+  const open = ins.segments[0]!.open;
+  if (split.segments[0]!.open.from !== open.to) return false;
+  const lineStart = result.lastIndexOf('\n', open.from - 1) + 1;
+  return /^(?: {0,3}>[ \t]?)+$/.test(result.slice(lineStart, open.from));
 }
 
 /**
@@ -7253,7 +7621,18 @@ export function fineEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, false));
+  return withDialect(ctx.dialect, () => {
+    const recorded = recordIds(ctx);
+    return prefixChecked(text, edits, ctx.author.handle, (on, these, first) => {
+      const written = editsWidening(on, these, first ? recorded.ctx : recorded.replay(), false);
+      if (ctx.group !== undefined || !splitAtMarksLine(on, written, ctx)) return written;
+      // The author's insertion with their split right after its opener, at the end of a line of
+      // quote marks only: one suggestion (format §3.4, #2526), as `trackedEdits` writes it.
+      const group = newId(idsIn(on), ctx.random);
+      const again = editsWidening(on, these, { ...recorded.replay(), group }, false);
+      return splitAtMarksLine(on, again, { ...ctx, group }) ? again : written;
+    });
+  });
 }
 
 /** `trackedEdit` as marks at the grain of the edit only (see `fineEdits`). */
