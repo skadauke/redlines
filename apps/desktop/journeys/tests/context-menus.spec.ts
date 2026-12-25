@@ -199,11 +199,16 @@ test.describe('the right-click of the app @views', () => {
       await j.page.locator('.rl-note-dot').first().click();
     }
     await note(j, 0).hover();
+    // The editor makes room for an opened card in its next measure: until then the card's foot is
+    // clipped by the editor, and the walk would find its controls there covered.
+    await j.settle();
     await expectAnswered(j.page, 3, { within: '.rl-note' });
     // With the reply box open: a text field. The card's buttons show while the pointer is on it.
     await note(j, 0).hover();
     await note(j, 0).getByRole('button', { name: 'Reply' }).click();
     await expect(note(j, 0).locator('textarea')).toBeVisible();
+    // The card grew by the reply box, and its Cancel and Post are clipped until that measure.
+    await j.settle();
     await expectAnswered(j.page, 3, { within: '.rl-note' });
   });
 
