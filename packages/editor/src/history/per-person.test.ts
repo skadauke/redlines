@@ -11,7 +11,7 @@ import { createEditor, type Editor } from '../index.ts';
 import { intentAnnotation } from '../tracked/intent.ts';
 import { refusedEditEffect, setTrackingEffect } from '../tracked/typing.ts';
 import { redoSayingWhy, undoSayingWhy } from './guard.ts';
-import { history, historyField, remoteStep, undoDepth } from './history.ts';
+import { history, historyField, remoteStep, undoDepth, UNDO_NOTHING_LEFT } from './history.ts';
 import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
@@ -270,7 +270,8 @@ describe('undo, per person', () => {
     decide(editor, rejectMarks);
     expect(bodyOf(editor)).toBe('Hello world\n');
     undoSayingWhy(editor.view);
-    expect(said).toEqual([]);
+    // The press says why it changes nothing: never a silent no-op (the review of #2541, round 3).
+    expect(said).toEqual([UNDO_NOTHING_LEFT]);
     expect(bodyOf(editor)).toBe('Hello world\n');
     expect(undoDepth(editor.view.state)).toBe(0);
   });

@@ -215,6 +215,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'shows an error or a refusal that has its own tier',
   ],
   [
+    'packages/editor/src/history/history.ts',
+    'side === DONE ? UNDO_NOTHING_LEFT : REDO_NOTHING_LEFT',
+    'info',
+    "#2541: Undo or Redo of a step another person's edit or decision took all of, with nothing below it that changes the text, says so instead of doing nothing silently; it refuses no edit",
+  ],
+  [
     'packages/editor/src/commands.ts',
     'reason',
     'disable',

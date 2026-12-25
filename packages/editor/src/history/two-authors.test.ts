@@ -6,7 +6,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import { Transaction, type ChangeSet } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
-import { newestView, parse } from '@redlines/format';
+import { applyChanges, newestView, parse, rejectMarks } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { redoSayingWhy, undoSayingWhy } from './guard.ts';
@@ -471,6 +471,56 @@ describe('a step of yours below the Return, Undo after the other author typed (#
   });
 });
 
+describe('a step of yours the other author emptied later (the review of #2490, round 2)', () => {
+  it('is dropped once the steps above it are taken back: no press is a no-op', () => {
+    // Ada types `z` after `apples`, then Return before `apples` and `x`, `y`; Bo, untracked, types
+    // `Q` between `x` and `y` and deletes Ada's `z`. Nothing is left of her `z` step to take back.
+    for (const [doc, bTracked] of [
+      ['> apples\n', false],
+      ['> apples\n', true],
+      ['apples\n\nNext para.\n', false],
+      ['- apples\n- pears\n', false],
+    ] as const) {
+      const sentA: ChangeSet[] = [];
+      const sentB: ChangeSet[] = [];
+      const A = window(doc, 'ada', true, sentA);
+      const B = window(doc, 'bo', bTracked, sentB);
+      typeIn(A, A.view.state.doc.toString().indexOf('apples') + 6, 'z');
+      forward(sentA, B, 'ada');
+      A.view.dispatch({ selection: { anchor: A.view.state.doc.toString().indexOf('apples') } });
+      runScopeHandlers(A.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+      parsed(A);
+      typeIn(A, A.view.state.selection.main.head, 'x');
+      typeIn(A, A.view.state.selection.main.head, 'y');
+      forward(sentA, B, 'ada');
+      const tb = B.view.state.doc.toString();
+      typeIn(B, tb.indexOf('xy') + 1, 'Q');
+      const z = B.view.state.doc.toString().lastIndexOf('z');
+      B.view.dispatch({ changes: { from: z, to: z + 1 }, userEvent: 'delete.backward' });
+      parsed(B);
+      forward(sentB, A, 'bo');
+      const states = [A.view.state.doc.toString()];
+      while (undoDepth(A.view.state) > 0) {
+        expect(() => undoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        const now = A.view.state.doc.toString();
+        expect(now, `Undo ${states.length} changes nothing`).not.toBe(states.at(-1));
+        expect(parse(now).warnings).toEqual([]);
+        states.push(now);
+      }
+      expect(newestView(states.at(-1)!).text).not.toContain('z');
+      // As many Redos as Undos, each giving its bytes back.
+      for (let i = states.length - 2; i >= 0; i--) {
+        expect(() => redoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        expect(A.view.state.doc.toString()).toBe(states[i]);
+      }
+    }
+  });
+});
+
 describe('a step of yours the other author took out with yours below it (#2490, round 3)', () => {
   // Ada types `x` at the start, then `z` after `pears`; Bo, Track Changes off, takes out `pears`
   // with Ada's `z` (or types `K` over them). Her `z` step is nothing now: Undo goes on to her `x`,
@@ -513,6 +563,239 @@ describe('a step of yours the other author took out with yours below it (#2490, 
       expect(() => undoSayingWhy(A.view)).not.toThrow();
       parsed(A);
       expect(A.view.state.doc.toString()).toBe(`apples ${put}\n`);
+    });
+  }
+});
+
+describe('Undo of a step another person touched, by its text alone, and nothing else (the review of #2541)', () => {
+  const body = (editor: Editor) => {
+    const text = editor.view.state.doc.toString();
+    return text.slice(0, parse(text).ledgerRange?.from ?? text.length);
+  };
+
+  it("Bo's Undo of his paste leaves two of Ada's suggestions side by side apart (C1)", () => {
+    const doc =
+      'Intro <!--ins k3x9-->new <!--/k3x9--><!--ins h4kz-->words <!--/h4kz-->here.\n\napples pears\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  k3x9: {by: ada, at: 2026-11-01T10:00Z}\n  h4kz: {by: ada, at: 2026-11-01T10:00Z, note: Second reason}\n-->\n';
+    const sentA: ChangeSet[] = [];
+    const sentB: ChangeSet[] = [];
+    const A = window(doc, 'ada', true, sentA);
+    const B = window(doc, 'bo', false, sentB);
+    const at = doc.indexOf('apples') + 3;
+    B.view.dispatch({
+      changes: { from: at, insert: 'QJ K' },
+      selection: { anchor: at + 4 },
+      userEvent: 'input.paste',
+    });
+    parsed(B);
+    forward(sentB, A, 'bo');
+    typeIn(A, at + 1, 'X');
+    forward(sentA, B, 'ada');
+    for (let round = 0; round < 2; round++) {
+      undoSayingWhy(B.view);
+      parsed(B);
+      forward(sentB, A, 'bo');
+      expect(body(B)).toContain('<!--ins k3x9-->new <!--/k3x9--><!--ins h4kz-->words <!--/h4kz-->');
+      expect(parse(B.view.state.doc.toString()).ledger.marks.h4kz?.note).toBe('Second reason');
+      expect(newestView(B.view.state.doc.toString()).text).toContain('appXles pears');
+      if (round === 0) {
+        redoSayingWhy(B.view);
+        parsed(B);
+        forward(sentB, A, 'bo');
+      }
+    }
+  });
+
+  it("Bo's Undo of his Reject of Ada's deletion puts her deletion back, with its entry (C2)", () => {
+    const doc = 'apples pears\n\nNext para.\n';
+    const sentA: ChangeSet[] = [];
+    const sentB: ChangeSet[] = [];
+    const A = window(doc, 'ada', true, sentA);
+    const B = window(doc, 'bo', false, sentB);
+    A.view.dispatch({ selection: { anchor: 7, head: 12 } });
+    runScopeHandlers(A.view, new KeyboardEvent('keydown', { key: 'Backspace' }), 'editor');
+    parsed(A);
+    forward(sentA, B, 'ada');
+    const deletion = parse(B.view.state.doc.toString()).marks.find((m) => m.kind === 'del')!;
+    B.reject(deletion.id);
+    parsed(B);
+    forward(sentB, A, 'bo');
+    typeIn(A, A.view.state.doc.toString().indexOf('pears') + 2, 'X');
+    forward(sentA, B, 'ada');
+    undoSayingWhy(B.view);
+    parsed(B);
+    const text = B.view.state.doc.toString();
+    // Her deletion stands again, with its entry: no untracked deletion of `pears`.
+    const back = parse(text).marks.find((m) => m.id === deletion.id);
+    expect(back?.kind).toBe('del');
+    expect(parse(text).ledger.marks[deletion.id]?.by).toBe('ada');
+    expect(parse(text).warnings).toEqual([]);
+    expect(text).toContain('pears');
+  });
+
+  it("Bo's Undo of his Accept of Ada's insertion puts her insertion back, with its entry (C2)", () => {
+    const doc = 'apples pears\n\nNext para.\n';
+    const sentA: ChangeSet[] = [];
+    const sentB: ChangeSet[] = [];
+    const A = window(doc, 'ada', true, sentA);
+    const B = window(doc, 'bo', false, sentB);
+    typeIn(A, doc.indexOf('pears'), 'new ');
+    forward(sentA, B, 'ada');
+    const insertion = parse(B.view.state.doc.toString()).marks.find((m) => m.kind === 'ins')!;
+    B.accept(insertion.id);
+    parsed(B);
+    forward(sentB, A, 'bo');
+    typeIn(A, A.view.state.doc.toString().indexOf('new') + 1, 'X');
+    forward(sentA, B, 'ada');
+    const before = B.view.state.doc.toString();
+    undoSayingWhy(B.view);
+    parsed(B);
+    const text = B.view.state.doc.toString();
+    // Not a silent no-op: her insertion stands again.
+    expect(text).not.toBe(before);
+    expect(parse(text).marks.some((m) => m.id === insertion.id)).toBe(true);
+    expect(parse(text).ledger.marks[insertion.id]?.by).toBe('ada');
+    expect(parse(text).warnings).toEqual([]);
+  });
+});
+
+describe('Undo, Undo, Redo, Redo of a Return and a letter beside the other’s letter (the review of #2541, I1)', () => {
+  // Ada, Track Changes off, presses Return at the start of `apples` and types `x`; Bo, tracked,
+  // types `Q` after it. Ada's Undo leaves his opener on a line of its own (its carrier); the
+  // empty paragraph her Return opened is opened again by Redo, and the file has its bytes back.
+  for (const [name, doc] of [
+    ['quote', '> apples\n'],
+    ['item', '- apples\n- pears\n'],
+    ['quoted item', '> - apples\n> - pears\n'],
+  ] as const) {
+    for (const eol of ['\n', '\r\n']) {
+      it(`${name}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+        const text = doc.replace(/\n/g, eol);
+        const sentA: ChangeSet[] = [];
+        const sentB: ChangeSet[] = [];
+        const A = window(text, 'ada', false, sentA);
+        const B = window(text, 'bo', true, sentB);
+        A.view.dispatch({ selection: { anchor: text.indexOf('apples') } });
+        runScopeHandlers(A.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+        parsed(A);
+        const caret = A.view.state.selection.main.head;
+        typeIn(A, caret, 'x');
+        forward(sentA, B, 'ada');
+        const x = B.view.state.doc.toString().indexOf('xapples') + 1;
+        typeIn(B, x, 'Q');
+        forward(sentB, A, 'bo');
+        const files = [A.getDoc()];
+        for (let i = 0; i < 2; i++) {
+          expect(() => undoSayingWhy(A.view)).not.toThrow();
+          parsed(A);
+          forward(sentA, B, 'ada');
+          expect(parse(A.getDoc()).warnings).toEqual([]);
+          files.push(A.getDoc());
+        }
+        expect(newestView(A.getDoc()).text).toContain('Qapples');
+        for (let i = 1; i >= 0; i--) {
+          expect(() => redoSayingWhy(A.view)).not.toThrow();
+          parsed(A);
+          forward(sentA, B, 'ada');
+          expect(A.getDoc()).toBe(files[i]);
+        }
+      });
+    }
+  }
+
+  it('leaves an empty paragraph the file has, above an opener on its own line, as it is', () => {
+    const text =
+      '> \n>\n> <!--ins b2b2-->\n>\n> Q<!--/b2b2-->apples\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b2b2: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
+    const sentA: ChangeSet[] = [];
+    const A = window(text, 'ada', false, sentA);
+    const before = A.getDoc();
+    typeIn(A, text.indexOf('apples') + 6, 'z');
+    undoSayingWhy(A.view);
+    parsed(A);
+    expect(A.getDoc()).toBe(before);
+    redoSayingWhy(A.view);
+    parsed(A);
+    undoSayingWhy(A.view);
+    parsed(A);
+    expect(A.getDoc()).toBe(before);
+  });
+});
+
+describe('⌘↩ twice beside the other’s letters, then Undo and Redo (the review of #2537)', () => {
+  const press = (editor: Editor, key: string, mod = false) => {
+    const mac = /Mac/.test(navigator.platform);
+    runScopeHandlers(
+      editor.view,
+      new KeyboardEvent('keydown', { key, metaKey: mod && mac, ctrlKey: mod && !mac }),
+      'editor',
+    );
+    parsed(editor);
+  };
+  // At the end of an item, and of a file without a final line break: Ada presses ⌘↩, Bo types
+  // `Q`, Ada presses ⌘↩ again, Bo types `K` before his `Q` (the last in the body, in the new
+  // text); then Ada's Undo, Undo, Redo, Redo. The review of #2537 found the item's Redo throwing
+  // (`RangeError`), and the file's end left with two line breaks more than it had. Her Undo of a
+  // replacement whose new text Bo has typed in is its Reject: his letter stays, after her old text.
+  for (const [name, doc, q, view, aTracks, bTracks] of [
+    // Her second ⌘↩ replaced the list, her first split in it; Bo's `K` in its new text parts it.
+    // Undo takes back both, as Reject of her marks does: his letters stay, `K` after her old text.
+    [
+      'an item, Ada tracked, Bo not',
+      '- Zero\n- One two\n- Next\n',
+      4,
+      '- ZeQro\n- One two\n- NextK\n',
+      true,
+      false,
+    ],
+    ['a file’s end, both tracked', 'Before.\n\nOne two', 16, 'Before.\n\nOne twoKQ', true, true],
+  ] as const) {
+    it(name, () => {
+      const sentA: ChangeSet[] = [];
+      const sentB: ChangeSet[] = [];
+      const A = window(doc, 'ada', aTracks, sentA);
+      const B = window(doc, 'bo', bTracks, sentB);
+      A.view.dispatch({ selection: { anchor: doc.indexOf('One two') + 7 } });
+      for (const letter of ['Q', 'K']) {
+        press(A, 'Enter', true);
+        forward(sentA, B, 'ada');
+        typeIn(
+          B,
+          letter === 'Q' ? q : B.getDoc().slice(0, bodyEnd(B.getDoc())).lastIndexOf('Q'),
+          letter,
+        );
+        forward(sentB, A, 'bo');
+      }
+      const done = A.getDoc();
+      for (let i = 0; i < 2; i++) {
+        expect(() => undoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        expect(parse(A.getDoc()).warnings).toEqual([]);
+      }
+      // Both of Bo's letters stand, and no line break is left of Ada's: a ledger has the one blank
+      // line before it.
+      expect(newestView(A.getDoc()).text).toBe(view);
+      if (name.startsWith('an item')) {
+        const rejected = applyChanges(
+          done,
+          rejectMarks(
+            done,
+            parse(done).marks.map((m) => m.id),
+          ),
+        );
+        expect(newestView(rejected).text).toBe(view);
+      }
+      expect(A.getDoc()).not.toMatch(/\n\n\n<!-- redlines/);
+      for (let i = 0; i < 2; i++) {
+        expect(() => redoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        expect(parse(A.getDoc()).warnings).toEqual([]);
+      }
+      // At the file's end Redo gives two line breaks more before the ledger, with no one else
+      // too, at the Epic: #2189 (from #2541). The body up to them is given back.
+      const upToBreaks = (t: string) => t.slice(0, bodyEnd(t));
+      if (name.startsWith('an item')) expect(A.getDoc()).toBe(done);
+      else expect(upToBreaks(A.getDoc())).toBe(upToBreaks(done));
     });
   }
 });

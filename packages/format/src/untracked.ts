@@ -1301,7 +1301,7 @@ function editedIn(
     }
     return position;
   };
-  const changes = joined(separate);
+  let changes = joined(separate);
   const name = named ? nameOf(parsed, named, ctx.author) : 'the change next to it';
 
   const cannotSplit = () =>
@@ -1321,6 +1321,40 @@ function editedIn(
     const open = inspectPlace(mid, hidden, typedAt + typed.length);
     if (close.kind !== 'ok' || (openers !== '' && open.kind !== 'ok' && open.kind !== 'block')) {
       throw cannotSplit();
+    }
+  }
+
+  // An insertion whose part before the typed text is nothing but the split in front of it (the
+  // typing at the start of the item its line break began) keeps its id on the part after, and the
+  // split stands alone: an empty part would be a mark with nothing in it (#2461).
+  if (ahead) {
+    let edits = [...separate];
+    for (let i = 0; i < created.length; i += 2) {
+      const [old, made] = [created[i]!, created[i + 1]!];
+      const open = parsed.marks
+        .find((mark) => mark.id === old)
+        ?.segments.find((seg) => seg.open.to === closeAt)?.open;
+      const mid = applyChanges(text, joined(edits));
+      if (!open || mid.split(`<!--ins ${old}--><!--/${old}-->`).length !== 2) continue;
+      const renamed: TextChange[] = [];
+      for (const edit of edits) {
+        if (edit.insert === `<!--/${made}-->`) continue;
+        renamed.push({
+          ...edit,
+          insert:
+            edit.from === closeAt && edit.to === closeAt
+              ? edit.insert.replace(`<!--/${old}-->`, '')
+              : edit.insert.replace(`<!--ins ${made}-->`, `<!--ins ${old}-->`),
+        });
+      }
+      renamed.push({ from: open.from, to: open.to, insert: '' });
+      edits = sorted(renamed);
+      delete ledger.marks[made];
+      created.splice(i, 2);
+      i -= 2;
+    }
+    if (edits.length !== separate.length || edits.some((e, i) => e !== separate[i])) {
+      changes = joined(edits.filter((edit) => edit.from < edit.to || edit.insert));
     }
   }
 

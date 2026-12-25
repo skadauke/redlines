@@ -307,6 +307,9 @@ function emptyParagraphAt(state: EditorState): OpenBlock | null {
   return { empty: { from: line.from, to: line.to }, pressedIn: null };
 }
 
+/** A line that is a marker's opener alone, after a container's syntax: a carrier's line. */
+const OWN_LINE_OPENER = /^[> \t]*<!--(?:ins|sub|del|fmt|hl|cmt) [^]*?-->[ \t]*$/;
+
 /**
  * The empty paragraph right above the block the caret is in, when ⌘Z or ⇧⌘Z has just put it back
  * (a Return at a block's start, taken back, and Undone: the caret is in the block under it, where
@@ -318,9 +321,39 @@ function emptyParagraphAbove(tr: Transaction): OpenBlock | null {
   const { main } = state.selection;
   if (!main.empty || state.field(viewModeField, false) === 'raw') return null;
   const { doc } = state;
-  const block = blockAt(state, main.head);
+  // On an opener's own line, the block is the one its carrier opens, under the blank line.
+  const at = doc.lineAt(main.head);
+  const carried =
+    OWN_LINE_OPENER.test(at.text) &&
+    at.number + 2 <= doc.lines &&
+    gap(state, doc.line(at.number + 1))
+      ? doc.line(at.number + 2).from
+      : main.head;
+  // On the empty paragraph itself, where the caret is put out of the opener's hidden line: the
+  // block is the one under the opener's own line.
+  const under =
+    BLANK.test(at.text) &&
+    at.number + 4 <= doc.lines &&
+    gap(state, doc.line(at.number + 1)) &&
+    OWN_LINE_OPENER.test(doc.line(at.number + 2).text) &&
+    gap(state, doc.line(at.number + 3))
+      ? doc.line(at.number + 4).from
+      : null;
+  const block =
+    blockAt(state, main.head) ??
+    (carried !== main.head ? blockAt(state, carried) : null) ??
+    (under === null ? null : blockAt(state, under));
   if (!block) return null;
-  const first = doc.lineAt(block.lines.from).number;
+  let first = doc.lineAt(block.lines.from).number;
+  // An opener on a line of its own above the block, with a blank line after it, is its carrier
+  // (format §3.3): the empty paragraph is above it (the review of #2541).
+  while (
+    first >= 5 &&
+    OWN_LINE_OPENER.test(doc.line(first - 2).text) &&
+    gap(state, doc.line(first - 1))
+  ) {
+    first -= 2;
+  }
   const line = first >= 3 ? doc.line(first - 2) : null;
   if (!line || !BLANK.test(line.text) || inHolder(state, line.from)) return null;
   if (

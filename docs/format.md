@@ -4554,6 +4554,10 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   block on a line of its own (§3.3). Where the first part would end at the start of the block after
   the break of a split inside the mark, it ends in front of the split instead, and the split and its
   break belong to neither part: `Para one.<!--/k3x9--><!--split s3vb-->⏎⏎X<!--ins w8nn-->Para two.`
+  Where nothing of the insertion stands before the split, there is no first part: the split stands
+  alone, and the part after the typed text keeps the insertion's id. Typing `Q` at the start of the
+  item that Ada's tracked Return began, `- <!--ins k3x9--><!--split s3vb-->⏎- x<!--/k3x9-->apples`,
+  gives `- <!--split s3vb-->⏎- Q<!--ins k3x9-->x<!--/k3x9-->apples` (#2461).
 - A delimiter (`*`, `_`, `~`) typed beside the marker of a comment or a highlight, which are no
   changes to decide, goes where it is typed, and the marker is moved across the run where it stands
   between the delimiter and its neighbour, so that micromark reads the file as it reads the newest
