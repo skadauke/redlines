@@ -1148,7 +1148,7 @@ function joinParted(
   after: string,
   changes: ChangeSet,
   notes: Record<string, LedgerNote>,
-  /** Only the marks whose ids are given (the parts the step's way back takes), where given. */
+  /** Only the marks of this person, and the marks whose ids are given, where given. */
   only?: { person: string | null; ids: ReadonlySet<string> },
 ): { changes: ChangeSet; after: string } {
   // A part of a mark that now follows the part before it, with nothing between, joins it.
@@ -1158,7 +1158,7 @@ function joinParted(
     for (const mark of parsed.marks) {
       const [seg] = mark.segments;
       if (mark.segments.length !== 1 || !seg?.close || mark.kind !== 'ins') continue;
-      if (only && !only.ids.has(mark.id)) continue;
+      if (only && mark.entry.by !== only.person && !only.ids.has(mark.id)) continue;
       const prev = parsed.marks.find(
         (other) =>
           other !== mark &&
@@ -1209,7 +1209,14 @@ function joinedAfter(event: HistEvent, state: EditorState, changes: ChangeSet): 
         ids.add(found[1]!);
     });
     const plain = after;
-    ({ changes: joined, after } = joinParted(before, after, changes, notes, { person, ids }));
+    // (the person's own parts only where another person's edit came since the step: else only the
+    // parts its way back takes, so that two of their suggestions side by side stay two; the review
+    // of #2541, round 3)
+    const whose = event.meta.touchedBy || (event.mapped && !event.mapped.empty) ? person : null;
+    ({ changes: joined, after } = joinParted(before, after, changes, notes, {
+      person: whose,
+      ids,
+    }));
     // A part its text joined to the part before it (the plain way back of a letter typed between
     // them) leaves no entry behind in the ledger: only a part the join took away, not a mark the
     // way back itself takes (its ledger is the step's).
