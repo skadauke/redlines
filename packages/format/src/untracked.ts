@@ -460,6 +460,28 @@ function onFenceLine(text: string, edit: TextChange): boolean {
   return /^[ \t>]*:{3}/m.test(`${lines}\n${edit.insert}`);
 }
 
+/**
+ * Where text typed at `at` goes when `at` is at an empty insertion, alone in its segment and with no
+ * carrier, whose opener starts its line's text (after a quote's markers, an item's bullet or number
+ * and a task's box): in front of the opener. `at` otherwise.
+ */
+function beforeEmptyAtLineStart(text: string, parsed: Parsed, at: number): number {
+  for (const mark of parsed.marks) {
+    if (mark.kind !== 'ins' || mark.segments.length !== 1) continue;
+    const [segment] = mark.segments;
+    if (!segment?.close || segment.carrier || segment.content.from !== segment.content.to) continue;
+    if (at !== segment.open.from && at !== segment.close.to) continue;
+    const start = lineStart(text, segment.open.from);
+    if (LINE_TEXT_START.test(text.slice(start, segment.open.from))) return segment.open.from;
+  }
+  return at;
+}
+
+/** What may stand in front of a line's text: a quote's markers, an item's bullet or number, and a
+ * task's box. */
+const LINE_TEXT_START =
+  /^(?:[ \t]*>[ \t]?)*(?:[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?$/;
+
 /** An error of `commitEdit`, in the words of an edit with Track Changes off; `near` is the mark
  * next to the edit, `name` how to call it. */
 function untrackedError(error: EditError, near: MarkRange | undefined, name: string): EditError {
@@ -969,6 +991,11 @@ function editedIn(
   let to: number;
   if (edit.from === edit.to) {
     from = to = snapOut(markers, edit.from, false);
+    // Text typed at an empty insertion that starts a line's text goes in front of its opener: the
+    // mark has no width in any view, so the two sides are the same place, and text after its closer
+    // would leave a marker at the line's start, where it opens an HTML block (#2570).
+    // (White space alone is written as before: it starts no line's text.)
+    if (/\S/.test(typed)) from = to = beforeEmptyAtLineStart(text, parsed, from);
     // Text typed at the opener of a deletion that is all of a block, whose carrier takes the blank
     // line after it, goes behind the opener and its carrier, at the start of the next block's text
     // (format §3.3), past an item's marker or a heading's `#`s: in front of the opener it would end
