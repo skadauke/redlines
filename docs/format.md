@@ -483,7 +483,8 @@ Your own pending changes don't count:
     and your insertion's opener comes up after the bullet, its own line break kept; rejecting an
     indent change does the same with whatever opener stands after it, anyone's insertion, deletion,
     substitution, comment or highlight (other block changes are still rejected after it is decided:
-    "This change of a block's type can't be rejected while another change starts the block"). Not
+    "This change of a block's type can't be rejected while another change starts the block",
+    unless the reject writes that change's opener alone on its line before the block, §3.3). Not
     where your insertion is all the item's text: rejecting it would leave an empty nested item,
     which Markdown reads as text or a setext underline, so it is decided first, as before (and the
     editor widens the indent change to the list). So Tab, a letter, Shift-Tab, a letter and Tab at an item's start leave
@@ -2004,7 +2005,12 @@ The importer ships in April.
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
   (§2.6). Marks that start one block stand one after the other, each
-  alone on its line. The closers of marks that end where the block starts may stand in front of
+  alone on its line. Rejecting a change of a block's type whose opener has another person's change
+  right after it (a bullet, a number or a box written over a paragraph that their insertion,
+  deletion or substitution starts) writes their opener back alone on its line before the block, as
+  the file had it before the type was changed. Where their opener would instead start a line that
+  has text after it (on the line under the bullet, in a nested item, or with a second opener after
+  it), the reject is refused until their change is decided (#2563). The closers of marks that end where the block starts may stand in front of
   the opener on its line (`<!--/k3x9--><!--del w2rf …-->`), which keeps a closer from starting a
   line of its own. A closer never stands at the start of a line that has text after it. (A closer alone on
   a line, with nothing after it, is allowed: after a closing fence, under a grid table's last rule
