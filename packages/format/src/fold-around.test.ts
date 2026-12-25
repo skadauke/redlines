@@ -80,27 +80,27 @@ const SHAPES: [string, string, string][] = [
 /** Where the narrower write doesn't hold: [shape, body, the refusal, the ids it names]. */
 const ASKED: [string, string, string, string[]][] = [
   [
-    'a soft-wrapped paragraph, their closer at its end',
-    'a <!--ins n8fx-->is\nbee cat<!--/n8fx-->\n',
+    'Dee’s highlight between the word and Cy’s closer on a soft line',
+    'a <!--ins n8fx-->is\nbee <!--hl k3x9-->x<!--/k3x9--> cat<!--/n8fx-->\n',
     'Tracking this change would take cy’s pending change into yours.',
     ['n8fx'],
   ],
   [
-    'Dee’s change after theirs in the paragraph, named nowhere',
-    'a <!--ins n8fx-->is\nbee cat<!--/n8fx--> <!--ins k3x9-->dee<!--/k3x9-->\n',
-    'Tracking this change would take cy’s pending change into yours.',
-    ['n8fx'],
-  ],
-  [
-    'Dee’s insertion inside Cy’s on a soft-wrapped line, both closing at its end',
-    'a <!--ins n8fx-->is <!--ins k3x9-->x\nbee cat<!--/k3x9--><!--/n8fx-->\n',
+    'Dee’s insertion inside Cy’s on a soft line, a highlight between the word and their closers',
+    'a <!--ins n8fx-->is <!--ins k3x9-->x\nbee <!--hl q7hl-->y<!--/q7hl--> cat<!--/k3x9--><!--/n8fx-->\n',
     'Tracking this change would take cy’s and dee’s pending changes into yours.',
     ['n8fx', 'k3x9'],
+  ],
+  [
+    'Dee’s insertion between, and another of hers after theirs in the paragraph, named nowhere',
+    'a <!--ins n8fx-->is\nbee <!--ins k3x9-->x<!--/k3x9--> cat<!--/n8fx--> <!--ins q7hl-->dee<!--/q7hl-->\n',
+    'Tracking this change would take cy’s pending change into yours.',
+    ['n8fx'],
   ],
 ];
 
 const crlf = (s: string) => s.replaceAll('\n', '\r\n');
-const PEOPLE = { n8fx: 'cy', k3x9: 'dee' } as const;
+const PEOPLE = { n8fx: 'cy', k3x9: 'dee', q7hl: 'dee' } as const;
 
 function write(doc: string, from: number, to: number, insert = ''): string {
   try {
@@ -228,7 +228,10 @@ describe('deleting the first word of a line in front of another person’s close
       expect((thrown as EditError).marks).toEqual(ids);
     });
   it('names the person by their name in the ledger', () => {
-    const doc = file('a <!--ins n8fx-->is\nbee cat<!--/n8fx-->\n', { n8fx: 'ada' });
+    const doc = file('a <!--ins n8fx-->is\nbee <!--hl k3x9-->x<!--/k3x9--> cat<!--/n8fx-->\n', {
+      n8fx: 'ada',
+      k3x9: 'dee',
+    });
     const at = doc.indexOf('bee');
     expect(write(doc, at, at + 3)).toMatch(/take Ada Lovelace’s pending change/);
   });
@@ -296,9 +299,9 @@ describe('edits inside another person’s change, against before #2472', () => {
           failures.push(`sound before, ${now} now: ${where}`);
         if (now === 'asked' && before !== 'fold' && before !== 'asked')
           failures.push(`asked now: ${where}`);
-        // A deletion never folds now; text typed there is written as before (#2472's next step).
-        if (now === 'fold' && insert === '') failures.push(`fold now: ${where}`);
-        if (insert !== '' && now !== before)
+        // Nothing folds now; text typed there is written as before, but where it folded or asked.
+        if (now === 'fold') failures.push(`fold now: ${where}`);
+        if (insert !== '' && now !== before && before !== 'fold' && before !== 'asked')
           failures.push(`typed text written otherwise: ${where}`);
       }
       console.log(`#2472 differential: ${JSON.stringify(counts)}`);

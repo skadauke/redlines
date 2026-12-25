@@ -2,8 +2,9 @@
 // The first word of a line deleted in front of another person's closer, Track Changes on (#2472).
 // Its fine write would take their change into the author's old text. It is written as a deletion
 // of the line break and the word inside their text, and the author's own line break after their
-// closer, with no question. Where that doesn't read right (their closer at the end of a
-// soft-wrapped line), the editor asks, naming only the changes the edit would take, to accept
+// closer, with no question; their closer at a soft line's end, as the author's replacement inside
+// their text. Where no narrower write reads right (another person's mark between the word and
+// their closer on a soft line), the editor asks, naming only the changes the edit would take, to accept
 // those first: Make Edit accepts them alone and tracks the deletion, every other mark as it was,
 // in one step that Undo takes back; Cancel leaves the file. It was written as the fold, silently.
 import { forceParsing } from '@codemirror/language';
@@ -129,44 +130,52 @@ describe('the first word deleted in front of another person’s closer (#2472)',
       });
     }
 
-  const SOFT = 'a <!--ins n8fx-->is\nbee cat<!--/n8fx-->';
+  // Their closer at a soft line's end: Ada's replacement inside Cy's text, from the line break to
+  // the end of the line, retyped on a line of its own (#2472's rest).
+  const SOFT_WRITTEN: [string, string][] = [
+    [
+      'a <!--ins n8fx-->is\nbee cat<!--/n8fx-->',
+      'a <!--ins n8fx-->is<!--sub ID \\nbee cat-->\n cat<!--/ID--><!--/n8fx-->',
+    ],
+    [
+      'a <!--ins n8fx-->is\nbee cat<!--/n8fx--> <!--ins k3x9-->dee<!--/k3x9-->',
+      'a <!--ins n8fx-->is<!--sub ID \\nbee cat-->\n cat<!--/ID--><!--/n8fx--> <!--ins k3x9-->dee<!--/k3x9-->',
+    ],
+    [
+      'a <!--ins n8fx-->is <!--ins k3x9-->x\nbee cat<!--/k3x9--><!--/n8fx-->',
+      'a <!--ins n8fx-->is <!--ins k3x9-->x<!--sub ID \\nbee cat-->\n cat<!--/ID--><!--/k3x9--><!--/n8fx-->',
+    ],
+  ];
+  for (const [body, written] of SOFT_WRITTEN)
+    for (const eol of ['\n', '\r\n'])
+      it(`${JSON.stringify(body)} (${JSON.stringify(eol)}): retyped inside Cy’s change, no question`, async () => {
+        const { asked, file, start, undone } = await press(body, 'make', eol);
+        expect(asked).toEqual([]);
+        expect(ids(bodyOf(file))).toBe(written.replaceAll('\n', eol));
+        expect(file).not.toContain('<!-\\-');
+        expect(marksOf(file).filter((mark) => mark.endsWith(' ada'))).toEqual(['sub ada']);
+        expect(undone).toBe(start);
+      });
+
+  // Dee's highlight between the word and Cy's closer: the line's text would start with Dee's
+  // opener, an HTML block, in every narrower write, and the editor asks.
+  const SOFT = 'a <!--ins n8fx-->is\nbee <!--hl k3x9-->x<!--/k3x9--> cat<!--/n8fx-->';
   const QUESTION =
     "This edit would take Cy Diaz's pending change into yours. Accept it and make the edit?";
-  it('their closer at a soft line’s end: asks, naming Cy; Make Edit accepts theirs alone', async () => {
+  it('Dee’s highlight before Cy’s closer on a soft line: asks, naming Cy; Make Edit accepts theirs alone', async () => {
     const { asked, file, start, undone } = await press(SOFT, 'make');
     expect(asked).toEqual([['accept-pending', { title: QUESTION }]]);
-    // (A soft line's first word deleted is written as the Epic writes it with no change of theirs.)
-    expect(ids(bodyOf(file))).toBe('a is<!--sub ID \\nbee cat-->\n cat<!--/ID-->');
-    expect(marksOf(file)).toEqual(['sub ada']);
+    // Cy's insertion accepted alone; Dee's highlight as it was; the deletion Ada's.
+    expect(marksOf(file)).toEqual(['del ada', 'hl dee', 'ins ada']);
     expect(undone).toBe(start);
   });
-  it('their closer at a soft line’s end: Cancel leaves the file', async () => {
+  it('Dee’s highlight before Cy’s closer on a soft line: Cancel leaves the file', async () => {
     const { file, start } = await press(SOFT, 'cancel');
     expect(file).toBe(start);
   });
-  it('Dee’s change elsewhere in the paragraph is neither named nor accepted', async () => {
-    const { asked, file } = await press(`${SOFT} <!--ins k3x9-->dee<!--/k3x9-->`, 'make');
+  it('the author’s own highlight there stays hers', async () => {
+    const { asked, file } = await press(SOFT, 'make', '\n', 'ada');
     expect(asked).toEqual([['accept-pending', { title: QUESTION }]]);
-    expect(marksOf(file)).toEqual(['ins dee', 'sub ada']);
-  });
-  it('the author’s own change elsewhere in the paragraph stays tracked', async () => {
-    const { asked, file } = await press(
-      `${SOFT} <!--ins k3x9-->dee<!--/k3x9-->`,
-      'make',
-      '\n',
-      'ada',
-    );
-    expect(asked).toEqual([['accept-pending', { title: QUESTION }]]);
-    expect(marksOf(file)).toEqual(['ins ada', 'sub ada']);
-  });
-  it('two people’s changes that both hold the edit are both named', async () => {
-    const { asked, file } = await press(
-      'a <!--ins n8fx-->is <!--ins k3x9-->x\nbee cat<!--/k3x9--><!--/n8fx-->',
-      'make',
-    );
-    expect(asked.map(([, words]) => words.title)).toEqual([
-      "This edit would take Cy Diaz's and Dee Fox's 2 pending changes into yours. Accept them and make the edit?",
-    ]);
-    expect(marksOf(file)).toEqual(['sub ada']);
+    expect(marksOf(file).filter((mark) => mark.endsWith(' ada'))).toContain('hl ada');
   });
 });
