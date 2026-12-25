@@ -551,7 +551,12 @@ Your own pending changes don't count:
 syntax out of (an insertion, a substitution, another format change) is either all inside the new
 mark, with text of the new mark on both sides of it, or the new mark is all inside it, or the range is
 cut at its edge, in segments with one id. So the new syntax stands against text that no decision of
-that mark takes away, and the markers don't cross:
+that mark takes away, and the markers don't cross. Another person's insertion at an end of the
+range, with a letter or a digit of the range right against it inside, is also all inside the new
+mark: the syntax and its markers go outside their markers, and rejecting it leaves the syntax against
+that letter. `1<!--ins k3x9-->2<!--/k3x9-->` with all of it bold is
+`<!--fmt m2bd +bold-->**1<!--ins k3x9-->2<!--/k3x9-->**<!--/m2bd-->` (#2591); cut there it would read
+`**1****2**` with every change accepted. Code is still cut there: its markers would be in the code.
 
 ```markdown
 <!--fmt m2bd +bold-->**Hello<!--ins k3x9-->, big<!--/k3x9--> world**<!--/m2bd--> here.
