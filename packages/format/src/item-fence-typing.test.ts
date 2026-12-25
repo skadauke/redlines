@@ -223,7 +223,10 @@ describe('#2284: a key in fenced code that no fence closes, in a container', () 
     const once = typed('quote, first key', text);
     const at = once.indexOf('lxet') + 2;
     const result = trackedEdits(once, [{ from: at, to: at, insert: 'y' }], context(ada, ['p3qz']));
-    const twice = expectWidened('quote, second key', once, result.changes);
+    // Written as one substitution of the item's old text by its new, which takes in the first
+    // key's own (#2323): rejecting it gives the file before both keys.
+    const twice = expectWidened('quote, second key', once, result.changes, 'ada');
+    expect(parse(twice).marks.map((mark) => mark.kind)).toEqual(['sub']);
     expect(newestView(twice).text).toContain('>   lxyet a = 1;\n>   ```');
     expect(back(twice)).toBe(bodyNow(text));
   });

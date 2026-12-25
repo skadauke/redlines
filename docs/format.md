@@ -3552,8 +3552,14 @@ line leaves, the substitution and its ledger entry go, and the bytes are as they
 (text deleted back to it is the rule above). Otherwise, where it would be written as a mark of its
 own, or as a wider replacement that takes yours into its old text, it is written as the one
 substitution of the old text by the text it now reads, as the first edit was, with a new id; only
-where that write would read otherwise is the first write kept. An edit that is refused stays
-refused.
+where that write would read otherwise, or would change, move or take in another person's mark, is
+the first write kept. An edit that is refused is written that way too, where the edit makes the new
+text indented code that would hold the substitution's closer (a quote's line indented a fourth
+space, #2323): with the substitution's old text holding no mark, the file reading as its newest
+view, and every mark of another person's as it was. Otherwise it stays refused, as it does where
+another person's mark is in the quote: the edit is then not written as a substitution of the whole
+quote either. In a long file this is written on the blocks around the edit, which cost what they
+cost in a short file.
 Another person's substitution is not yours: an edit in its new text is a change of yours inside
 it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a

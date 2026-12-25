@@ -7614,7 +7614,7 @@ function widenedFirst(text: string, spaced: readonly TextChange[], ctx: EditCont
     text,
     spaced,
     ctx,
-    (made) => widenedAtOnce(text, spaced, made) ?? editsWideningOnce(text, spaced, made, true),
+    (on, list, made) => widenedAtOnce(on, list, made) ?? editsWideningOnce(on, list, made, true),
     (again, more, made) =>
       widenedAtOnce(again, more, made) ?? editsWideningOnce(again, more, made, true),
     readsOtherOnce,
@@ -7846,7 +7846,7 @@ function editsWideningAt(
     text,
     edits,
     ctx,
-    (made) => editsWideningOnce(text, edits, made, widening),
+    (on, list, made) => editsWideningOnce(on, list, made, widening),
     (again, more, made) => editsWideningOnce(again, more, made, true),
     readsOtherOnce,
   );
