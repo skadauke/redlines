@@ -174,6 +174,7 @@ import {
   readsOtherExactly,
   readsOtherMicromark,
   itemsBelowMarkedList,
+  oneItemBelowList,
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
@@ -7986,6 +7987,18 @@ function editsWideningAll(
       // Worked out on the text near the list (#2320's review).
       return writtenNear(text, edits[0]!, (near, edit) => itemsBelowMarked(near, edit, ctx))!;
     }
+    // One item a blank line below a list (#2434): Ada's insertion after the list's last item, as
+    // Return twice and the item write it, where it stands; else the write it had.
+    if (widening && edits.length === 1 && oneItemBelowList(text, edits[0]!)) {
+      // Read near the list, and no further than `MOST_ITEM_READ`: past it, the write it had.
+      const after = writtenNear(
+        text,
+        edits[0]!,
+        (near, edit) => insertedAfterBlockAbove(near, edit, ctx, () => ctx),
+        MOST_ITEM_READ,
+      );
+      if (after) return after;
+    }
     return breakWithPrefix(text, edits, ctx, widening);
   }
   if (changesNothing(text, grid.edits)) {
@@ -8377,6 +8390,9 @@ function stretchWritten(
  * (`insertedAfterBlockAbove`). Else the write they had, unless it takes theirs in: then their change
  * is in the edit's way, and the editor asks.
  */
+/** The most text the checks of one item below a list read; past it, the write it had (#2434). */
+const MOST_ITEM_READ = 20_000;
+
 /** Whether `itemsBelowMarked` is trying the write the items had, before its own. */
 let writingBelowMarked = false;
 

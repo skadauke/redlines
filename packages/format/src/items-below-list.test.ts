@@ -172,6 +172,79 @@ describe('the unit told for items below a list (#2319 review, round 2)', () => {
   });
 });
 
+describe('one item a blank line below a long list (#2434)', () => {
+  // Its checks read the list's first item and its last few, with no marker in the items between,
+  // and leave out the text above and below past a blank line: the write is the one a short list
+  // gets, at the list's last item, and placed back in the whole text.
+  const items = (n: number, line: (i: number) => string, eol = '\n') =>
+    Array.from({ length: n }, (_, i) => line(i + 1)).join(eol);
+  const bulleted = items(60, (i) => `- item ${i}`);
+  const cases: [string, string, string][] = [
+    [
+      'text above and below',
+      `Title.\n\nIntro.\n\n${bulleted}\n\n\n\nPara after.\n\nMore after.\n`,
+      '- pqa',
+    ],
+    ['numbers', `Intro.\n\n${items(60, (i) => `${i}. item ${i}`)}\n\n\n\nAfter.\n`, '61. pqa'],
+    [
+      'in a quote',
+      `Intro.\n\n${items(60, (i) => `> - item ${i}`)}\n>\n> \n>\n> After.\n\nOut.\n`,
+      '- pqa',
+    ],
+    [
+      'CRLF',
+      `Intro.\r\n\r\n${items(60, (i) => `- item ${i}`, '\r\n')}\r\n\r\n\r\n\r\nAfter.\r\n`,
+      '- pqa',
+    ],
+    [
+      'a fence with a blank line above',
+      `\`\`\`\na\n\nb\n\`\`\`\n\n${bulleted}\n\n\n\nAfter.\n`,
+      '- pqa',
+    ],
+    [
+      'Bo’s change below',
+      `Intro.\n\n${bulleted}\n\n\n\nAfter.\n\nPara <!--ins k3x9-->bo<!--/k3x9--> here.\n${LEDGER}`,
+      '- pqa',
+    ],
+  ];
+  for (const [name, text, insert] of cases) {
+    it(name, () => {
+      const eol = text.includes('\r\n') ? '\r\n' : '\n';
+      const quoted = name === 'in a quote';
+      const gap = quoted ? `${eol}>${eol}> ` : `${eol}${eol}`;
+      const end = text.indexOf(gap, text.indexOf('item 60'));
+      const at = end + gap.length;
+      const done = trackedEdits(text, [{ from: at, to: at, insert }], ctx);
+      // Every change at or after the end of the list's last item.
+      for (const change of done.changes) expect(change.from).toBeGreaterThanOrEqual(end);
+      const file = applyChanges(text, done.changes);
+      expect(file).toMatch(
+        /item 60<!--ins (\w+)--><!--split \w+-->(\r?\n>?){2} ?[-\d.]+ pqa<!--\/\1-->/,
+      );
+      expect(readsOtherAsIs(file), 'the file reads as its newest view').toBe(false);
+      const blanks = (s: string) => s.replace(/((?:\r?\n>?[ ]?)+)(?=\r?\n)/g, '').trim();
+      const made = applyChanges(text, [{ from: at, to: at, insert }]);
+      expect(blanks(newestView(file).text)).toBe(blanks(newestView(made).text));
+      // Ada's rejected: the start, Bo's change as it was.
+      const ada = (mark: { entry: { by: string } }) => mark.entry.by === 'ada';
+      expect(newestView(applyChanges(file, rejectAll(file, ada))).text).toBe(newestView(text).text);
+      if (text.includes('k3x9')) expect(bos(file)).toEqual(bos(text));
+    });
+  }
+
+  it('keeps the write it had where too much is left to read', () => {
+    // Items that each hold a comment are read in full: past the bound, the item is written as before.
+    const text = `${items(3000, (i) => `- item <!-- note --> ${i}`)}\n\n\n\nAfter.\n`;
+    const at = text.indexOf('\n\n') + 2;
+    const file = applyChanges(
+      text,
+      trackedEdits(text, [{ from: at, to: at, insert: '- pqa' }], ctx).changes,
+    );
+    expect(file).not.toContain('<!--split');
+    expect(newestView(applyChanges(file, rejectAll(file))).text).toBe(text);
+  });
+});
+
 /** The checks of a write below a list that holds Bo's change: his marks as they were, the file read
  * as its newest view, Accept of Ada's the paste, Reject of hers the start. */
 function writtenBesideBo(text: string, edit: { from: number; to: number; insert: string }) {

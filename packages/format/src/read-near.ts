@@ -121,15 +121,18 @@ export function cutsFor(text: string, edit: TextChange): Cut[] {
  * `write(text, edit)`, worked out on `text` with the parts that `cutsFor` finds left out, and its
  * changes placed back in the whole text. Where a change of it runs across a part left out (the
  * replacement of a whole list), the write is worked out on the whole text again. The ids it draws
- * are drawn in each.
+ * are drawn in each. With `most`, undefined where more than that is left to read, or where the
+ * whole text would have to be read again.
  */
 export function writtenNear<T extends { changes: TextChange[] }>(
   text: string,
   edit: TextChange,
   write: (text: string, edit: TextChange) => T | undefined,
+  most = Infinity,
 ): T | undefined {
   const cuts = readingWhole ? [] : cutsFor(text, edit);
-  if (cuts.length === 0) return write(text, edit);
+  // Read whole for the tests that compare, past `most` too.
+  if (cuts.length === 0) return !readingWhole && text.length > most ? undefined : write(text, edit);
   let near = '';
   let at = 0;
   // Each cut's place in the shorter text.
@@ -140,6 +143,7 @@ export function writtenNear<T extends { changes: TextChange[] }>(
     at = cut.to;
   }
   near += text.slice(at);
+  if (near.length > most) return undefined;
   const toNear = (pos: number) =>
     pos - cuts.reduce((n, cut) => n + (cut.to <= pos ? cut.to - cut.from : 0), 0);
   const toWhole = (pos: number) => {
@@ -150,7 +154,7 @@ export function writtenNear<T extends { changes: TextChange[] }>(
   const done = write(near, { ...edit, from: toNear(edit.from), to: toNear(edit.to) });
   if (!done) return undefined;
   if (done.changes.some((change) => places.some((p) => change.from < p && p < change.to))) {
-    return write(text, edit);
+    return text.length > most ? undefined : write(text, edit);
   }
   return {
     ...done,

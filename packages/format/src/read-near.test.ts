@@ -139,7 +139,7 @@ describe('what is left out of the reading', () => {
 describe('the write read near is the write read whole', () => {
   for (const eol of ['lf', 'crlf'] as const)
     for (const [name, doc] of rows) {
-      for (const insert of ['* pqa\n* pqb', '- pqa\n- pqb', '- pqa\n- pqb\n', 'pqa']) {
+      for (const insert of ['* pqa\n* pqb', '- pqa\n- pqb', '- pqa\n- pqb\n', 'pqa', '- pqa']) {
         it(`${name} ← ${JSON.stringify(insert)} (${eol})`, () => {
           const quoted = doc.includes('> ‸') ? insert.replace(/\n(?!$)/g, '\n> ') : insert;
           const indented = doc.includes('  ‸') ? insert.replace(/\n(?!$)/g, '\n  ') : quoted;

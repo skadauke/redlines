@@ -4978,7 +4978,13 @@ alike. The replacement's old text is the last item and the blank lines; its new 
 items; the block after the list is not in it. Where that unit can't be written, the list's own
 unit is tried, unless another person's change is in the block after the items, which it would take
 in; the author's own pending change there may be taken into the replacement, as any of hers may.
-Not this case: items that end in a line break, items past two blank lines, one item alone, lines
+One item alone there, pasted or typed, is written as Return twice and the item write it: an
+insertion after the list's last item, its line break and the blank line in it, the empty line it
+was put on left under it (#2434); where that insertion doesn't read as the newest view, or would
+move another person's change, the item is written as it was before. Its checks are read near the
+list, as below, and no further than 20,000 characters of it: past them too, the item is written as
+it was before, at the cost it had. Not this case: items that end
+in a line break, items past two blank lines, lines
 below indented code (no list's), and a list that holds a change's marker, whose replacement would
 hold that change in its old text. No write on this path takes in another person's change or
 comment; where each would, the write is the one it was before, except that a container's
