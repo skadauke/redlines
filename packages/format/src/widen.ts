@@ -1582,13 +1582,14 @@ function tryRung(
       /\n[ \t>]*$/.test(now))
   ) {
     giveUp('delimiter');
-    // A heading that ends in its closing run, or a link reference definition, whose closer would
-    // stand on a line of its own inside the container (#2010, #1997): the ladder may try the same
-    // lines with another prefix.
+    // A heading that ends in its closing run, a link reference definition, or a quote's text that
+    // ends in indented code, whose closer would stand on a line of its own inside the container
+    // (#2010, #1997, #2323): the ladder may try the same lines with another prefix, the quote's.
     const last = lastLineOf(now, rung.prefix);
     if (
       /^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(last) ||
-      endsInDefinition(`${rung.prefix}${now}`)
+      endsInDefinition(`${rung.prefix}${now}`) ||
+      (rung.prefix.includes('>') && /^(?: {4}| {0,3}\t)/.test(last))
     ) {
       gaveUp = 'heading-run';
     }
