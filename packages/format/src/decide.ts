@@ -1235,8 +1235,11 @@ function decideById(text: string, parsed: Parsed, id: string, action: Action): T
  */
 function lineBreakPair(text: string, parsed: Parsed, mark: MarkRange): MarkRange[] | undefined {
   const group = mark.entry.group;
-  if (group === undefined || (mark.kind !== 'del' && mark.kind !== 'split')) return undefined;
+  if (group === undefined) return undefined;
   const marks = parsed.marks.filter((other) => other.entry.group === group);
+  const marksLine = splitAtMarksLinePair(text, marks);
+  if (marksLine) return marks.includes(mark) ? marksLine : undefined;
+  if (mark.kind !== 'del' && mark.kind !== 'split') return undefined;
   const del = marks.find((other) => other.kind === 'del');
   const split = marks.find((other) => other.kind === 'split');
   if (marks.length !== 2 || !del || !split || del.entry.by !== split.entry.by) return undefined;
@@ -1249,6 +1252,25 @@ function lineBreakPair(text: string, parsed: Parsed, mark: MarkRange): MarkRange
   const between = text.slice(deleted.close?.to ?? deleted.open.to, broken.open.from);
   if (!/^(?:[ \t]|<!--\/[a-z0-9]{4}-->)*$/.test(between)) return undefined;
   return [del, split];
+}
+
+/**
+ * The pair that a paragraph typed under an empty item in a quote is written as (#2526, format
+ * §3.4): one author's insertion and a split of the same group whose opener stands right after the
+ * insertion's, at the end of a line of quote marks only. Decided alone, the split would leave the
+ * opener alone on its line, or at the start of the text's line, so deciding either decides both.
+ * Undefined for any other group.
+ */
+function splitAtMarksLinePair(text: string, marks: readonly MarkRange[]): MarkRange[] | undefined {
+  const ins = marks.find((other) => other.kind === 'ins');
+  const split = marks.find((other) => other.kind === 'split');
+  if (marks.length !== 2 || !ins || !split || ins.entry.by !== split.entry.by) return undefined;
+  if (ins.segments.length !== 1 || split.segments.length !== 1) return undefined;
+  const open = ins.segments[0]!.open;
+  if (split.segments[0]!.open.from !== open.to) return undefined;
+  const lineStart = text.lastIndexOf('\n', open.from - 1) + 1;
+  if (!/^(?: {0,3}>[ \t]?)+$/.test(text.slice(lineStart, open.from))) return undefined;
+  return [ins, split];
 }
 
 /**

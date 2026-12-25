@@ -526,23 +526,32 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   // Changes on it is one insertion after the block above, and the blocks around it are no part of
   // the change. Over more blank lines of the quote, it is written after the nearest block above.
   // A quote whose first lines are blank has no block above to write after, and the line is left as
-  // it is, as after an empty item, which is no block's last line of text (#2419).
+  // it is (#2419).
   let n = line.number - 1;
   while (n >= 1 && /^(?: {0,3}>[ \t]?)+$/.test(start.doc.line(n).text)) n--;
   if (n < 1) return tr;
   const above = start.doc.line(n);
   const aboveLead = LEAD.exec(above.text)?.[0] ?? '';
-  if (!/\S/.test(above.text.slice(aboveLead.length))) return tr;
+  const bare = marks.replace(/[ \t]+$/, '');
+  // An empty item is a block above too (#2419), but not a `-` that underlines a setext heading.
+  const emptyText = !/\S/.test(above.text.slice(aboveLead.length));
+  if (
+    emptyText &&
+    (!/(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.test(aboveLead.slice(bare.length)) ||
+      blockAt(start, above.from)?.kind === 'heading')
+  ) {
+    return tr;
+  }
   // A setext heading's underline or a rule above: the paragraph written after it would be read with
   // it, and the key is written as typed.
   if (
+    !emptyText &&
     /^[ \t]*(?:=+|-+|(?:[-*_][ \t]*){3,})[ \t]*$/.test(
       above.text.replace(/^(?: {0,3}>[ \t]?)+/, ''),
     )
   ) {
     return tr;
   }
-  const bare = marks.replace(/[ \t]+$/, '');
   // After an item's line, where the block below goes on in the item: at the item's content column,
   // so that the list goes on around the new paragraph.
   const below = start.doc.lines > line.number ? start.doc.line(line.number + 1).text : '';
@@ -569,7 +578,9 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   // on it, the paragraph written there would take their change into the author's replacement. It
   // is written in front of the block below instead, their change left as it is, and the caret goes
   // after the letter, which the tracked layer's caret would leave behind. Where that block can't
-  // take it, the key is written as typed.
+  // take it, the key is written as typed. So it is under an empty item (#2419): a marker can't
+  // stand at the end of an item with no space after its marker (`> -`), and the paragraph would be
+  // written with the blocks around it, another person's changes in them taken in.
   const handle = start.facet(authorFacet)?.handle;
   const at = start.doc.lineAt(from);
   const theirs = marksOf.some(
@@ -581,13 +592,24 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
           (g.close !== undefined && g.close.to === at.to && g.close.to !== spanning),
       ),
   );
-  if (theirs) {
+  if (theirs || emptyText) {
     const next = start.doc.lines > line.number ? start.doc.line(line.number + 1) : undefined;
-    if (spanning !== undefined || !next?.text.startsWith(bare) || inItem) return tr;
-    // Only in front of a paragraph's line of the same quote: an item, a nested quote, a fence, a
-    // table, a heading, a rule, an HTML block or indented code below would lose its syntax to the
-    // letter (#2429's review), and the key is written as typed there.
-    const rest = next.text.slice(bare.length);
+    if (spanning !== undefined || !next?.text.startsWith(bare) || (inItem && !emptyText)) return tr;
+    // Under an empty item, over two blank lines of the quote, the paragraph takes the second one's
+    // place, so that one blank line stays on each side of it (#2526's review).
+    let below = next;
+    const blankBelow =
+      emptyText && /^[ \t]*$/.test(next.text.slice(bare.length)) && next.number < start.doc.lines;
+    if (blankBelow) {
+      below = start.doc.line(next.number + 1);
+      if (!below.text.startsWith(bare)) return tr;
+    }
+    // Only in front of a paragraph's line of the same quote, its text at the quote's own column: an
+    // item, a nested quote, a fence, a table, a heading, a rule, an HTML block, indented code, or a
+    // line of an item's content below would lose its syntax or its item to the letter (#2429's and
+    // #2526's reviews), and the key is written as typed there.
+    const rest = below.text.slice(bare.length);
+    if (emptyText && !/^ ?\S/.test(rest)) return tr;
     if (
       /^[ \t]*(?:>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3}|~{3}|\||#{1,6}(?:[ \t]|$)|<|(?:[-*_][ \t]*){3,}$)/.test(
         rest,
@@ -596,9 +618,25 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     ) {
       return tr;
     }
+    // Under an empty item, on either of two blank lines of the quote, the paragraph takes the
+    // second one's place, so that one blank line stays on each side of it (#2526's review, round
+    // 2). Written at the end of the first blank line, or of the line above the second, so that it
+    // is an insertion and the blank lines stay as they are, their spaces and all: a replacement of
+    // a space would be written wide, with the blocks around it (round 3), and a write after the
+    // second line's marks would leave the insertion's split outside its group (the final check).
+    if (emptyText && (blankBelow || n < line.number - 1)) {
+      const point = blankBelow ? line.to : start.doc.line(line.number - 1).to;
+      return {
+        changes: { from: point, insert: `\n${bare} ${typed}` },
+        selection: EditorSelection.cursor(point + bare.length + 2 + typed.length),
+        annotations: [...annotationsOf(tr), caretAfterText(point + 1, `${bare} ${typed}`)],
+        effects: tr.effects,
+        scrollIntoView: tr.scrollIntoView,
+      };
+    }
     const point = next.from + bare.length;
     return {
-      changes: { from: point, insert: ` ${typed}\n${bare}\n${bare}` },
+      changes: { from: point, insert: ` ${typed}\n${bare}${blankBelow ? '' : `\n${bare}`}` },
       selection: EditorSelection.cursor(point + 1 + typed.length),
       annotations: [...annotationsOf(tr), caretAfterText(next.from, `${bare} ${typed}`)],
       effects: tr.effects,
