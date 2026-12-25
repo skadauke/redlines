@@ -331,9 +331,29 @@ export function itemStartSpacesAll(text: string, edits: readonly TextChange[]): 
   });
 }
 
-/** Text that would start a block of its own, or might: a list's marker, a quote's, a heading's,
- * a thematic break's or a setext underline's character, a fence, a tag, a table's pipe. */
-const BLOCK_START = /^(?:[-+*_=>#<|`~]|\d{1,9}[.)])/;
+/** A line's text that starts a block of its own, as CommonMark reads it:
+ * a list's marker with a space, a tab or the line's end after it, a quote's marker, a heading's
+ * `#`s so followed, a thematic break or a setext underline (the whole line), a fence, a tag, a
+ * comment or a declaration. Text that only looks like one (`1.5 liters`, `#tag`, `*em*`, `_x_`,
+ * `+1`, `<3`, `-word`) starts none, and a space in front of it is read by no one (#2407). */
+const BLOCK_START =
+  /^(?:(?:[-+*]|\d{1,9}[.)]|#{1,6})(?=[ \t]|$)|>|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|`{3,}|~{3,}|<[A-Za-z/!?])/;
+
+/** The test before #2407: any text that starts with one of those characters. */
+const LOOKS_LIKE_BLOCK = /^(?:[-+*_=>#<|`~]|\d{1,9}[.)])/;
+let lookalikes = true;
+
+/** `run` with a space in front of text that only looks like a block's start written as typed, as
+ * before #2407; for the test that compares the two. */
+export function withoutLookalikes<T>(run: () => T): T {
+  const was = lookalikes;
+  lookalikes = false;
+  try {
+    return run();
+  } finally {
+    lookalikes = was;
+  }
+}
 
 /** Where the line break before the line that starts at `start` (> 0) starts: a CRLF is one. */
 function lineBreakBefore(text: string, start: number): number {
@@ -410,7 +430,8 @@ export function paragraphStartLead(text: string, edit: TextChange): TextChange |
   // Text after it on the line, past the markers there: the start of the block's text, and not
   // a marker of another block (a list's, a quote's, a heading's, a fence, a tag, a table's row).
   const after = withoutMarkersIn(text, from, endOfLine(text, from), markers);
-  if (!/^[^ \t|]/.test(after) || BLOCK_START.test(after)) return undefined;
+  if (!/^[^ \t|]/.test(after) || (lookalikes ? BLOCK_START : LOOKS_LIKE_BLOCK).test(after))
+    return undefined;
   // The block's first line: the file's, or under a line with nothing but quote markers, or one with
   // a list marker of its own.
   const item = /(?:[-+*]|\d{1,9}[.)])[ \t]/.test(prefix);
