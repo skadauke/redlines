@@ -2011,7 +2011,8 @@ The importer ships in April.
   tight list the text is raw (`- <!--ins k3x9-->**bob**` keeps its asterisks, and plain text a line
   break, `<li>bob\n</li>`), and in a loose one it is no paragraph (`<li>bob</li>` where the newest
   view has `<li><p>bob</p></li>`). An edit in a list that holds such an opener (its range touches
-  the list's lines, or it makes the list loose or tight), where the list reads otherwise, its line
+  the list's lines, or it makes the list loose or tight; Return at the end of such an item's text
+  is one, #2504), where the list reads otherwise, its line
   breaks read as §12 reads them, gives each of these openers its line, in this form, with Track
   Changes on or off, where micromark then reads the list as its newest view. Only the list is read,
   and an opener with white space after it, or on a lazy line under a paragraph, stays. The opener
@@ -5421,6 +5422,15 @@ its next steps): the soft-wrapped line with their closer at its end, still asked
 inside their text and the author's replacement of the space after it with a line break would do;
 and, still written as before, which takes their change in too, text typed or pasted at that place
 and the same deletion in front of another person's comment or highlight closer.
+
+**A split at the end of a line of quote marks only, inside the insertion that brings its line**
+(#2526): a paragraph typed under an empty item in a quote, on either of two blank lines, is written as
+the author's insertion opened at the end of the blank line above and their split right after its
+opener (`> -`⏎`><!--ins d4nj--><!--split thgm-->`⏎`> x<!--/d4nj-->`⏎`>`⏎`> two`). The two are one
+suggestion, in one group, decided together, as the pair above is: alone, the split would leave the
+insertion's opener alone on its line once accepted, and at the start of the text's line once
+rejected. Deciding either of their ids decides both, in the editor and on the
+command line.
 
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret

@@ -2886,8 +2886,9 @@ syntax Markdown needs, and never shows them.
   line break, where Return or Shift-Return opens an empty line, is left as typed at either end, and
   so is one under a setext heading's underline or a rule. The paragraph has blank `>` lines around
   it and is written after the nearest block above; after an item whose paragraphs go on below the
-  blank line, at the item's content column, so that the list goes on around it. Where another
-  person's change ends the line it would be written after, or a format change of theirs is on it,
+  blank line, at the item's content column, so that the list goes on around it; under an empty
+  item, in front of the block below, since no change may start at the end of an item with nothing
+  after its marker. Where another person's change ends the line it would be written after, or a format change of theirs is on it,
   it is written in front of the block below instead, their change left as it is. Typed on the blank
   line itself it would join the blocks around it. Inside another person's pending change that
   spans the blocks around the blank line, the paragraph is written after the change's closer where
@@ -2975,7 +2976,10 @@ syntax Markdown needs, and never shows them.
   front of the hidden opener of a pending change that starts the item's text (where Backspace of
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
-  Tab (#1515). Shift-Tab on indented code's last line, or over lines that run through it, outdents
+  Tab (#1515). With Track Changes on, Shift-Tab where the list's replacement would take another
+  person's pending change in the item's text into its old text asks to accept or reject the changes
+  in the paragraph first and writes nothing, as it does on a list's first item (#2610); Tab still
+  writes the replacement (#2613). Shift-Tab on indented code's last line, or over lines that run through it, outdents
   them to a paragraph, and where a line stands right under the code (an item, or text), which would
   else join the paragraph, it puts a blank line under the code with the move (#1601). On the first
   or a middle line it does nothing, since a code block's lines stay code: out of the code, the line
