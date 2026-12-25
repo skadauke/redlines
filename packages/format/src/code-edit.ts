@@ -273,7 +273,10 @@ function paragraphMath(
 ): CodeBlock | null {
   // A line of markers alone is no line of the paragraph: the block starts and ends at it.
   const blank = (at: number) =>
-    /^[ \t>]*(?:<!--[^]*?-->[ \t]*)*\r?$/.test(text.slice(lineStart(text, at), lineEnd(text, at)));
+    // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+    // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+    // written and tested against (a reader's markers would change what it writes).
+    /^[ \t>]*(?:<!--[^]*-->[ \t]*)?\r?$/.test(text.slice(lineStart(text, at), lineEnd(text, at)));
   const inVerbatim = (at: number) => verbatim.some((range) => range.from <= at && at < range.to);
   let from = lineStart(text, lo);
   for (let n = 0; n < 200 && from > 0 && !blank(from - 1) && !inVerbatim(from - 1); n++) {
