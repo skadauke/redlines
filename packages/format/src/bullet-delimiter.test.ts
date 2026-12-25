@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { TIME, ada, bodyOf, everyOrder, file } from './test-helpers.ts';
-import { trackedEdits } from './track.ts';
+import { EditError } from './errors.ts';
+import { pendingInTheWay, trackedEdits } from './track.ts';
 import type { TextChange } from './types.ts';
 import { atDelimiter, delimiterBesideBreak } from './widen.ts';
 
@@ -145,11 +146,24 @@ describe('what the bullet rule leaves a delimiter (the review of #2066)', () => 
         ['x between > and *', 'x', 1],
       ] as const) {
         it(`a lazy line's >* ${name}: ${what}, ${crlf ? 'CRLF' : 'LF'}`, () => {
-          const { after } = written(body, marks, (b) => {
+          const write = written(body, marks, (b) => {
             const from = b.indexOf('>* y') + offset;
             return { from, to: from, insert };
-          })(crlf);
-          expectSound(name, after);
+          });
+          // Every write of the lazy line holds Bo's insertion above it in its old text: his to
+          // accept, never folded (#2445).
+          if (marks[B] === 'bo') {
+            let error: unknown;
+            try {
+              write(crlf);
+            } catch (thrown) {
+              error = thrown;
+            }
+            expect(error, name).toBeInstanceOf(EditError);
+            expect(pendingInTheWay(error as EditError), name).toBe(true);
+            return;
+          }
+          expectSound(name, write(crlf).after);
         });
       }
     }
