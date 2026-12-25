@@ -109,7 +109,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/image-size.ts',
     'IMAGE_PARTS_PARAGRAPH',
     'widen',
-    'with Track Changes on the paragraph is written as a replacement of its block (format §3.12); with it off it is said only where the opener of a pending deletion or replacement after the image would have to go to a line of its own, which the untracked writer refuses, and deciding that change lets the image be sized (#1332)',
+    "with Track Changes on, another person's change beside the picture that keeps its size from being tracked is asked about first (accept it, or size the picture without tracking, #2476), and this is said only where there is no host to ask or Make Edit could not make it; with it off it is said only where the opener of a pending deletion or replacement after the image would have to go to a line of its own, which the untracked writer refuses, and deciding that change lets the image be sized (#1332)",
   ],
   [
     'packages/format/src/decide.ts',

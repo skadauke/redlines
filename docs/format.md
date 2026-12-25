@@ -1767,6 +1767,14 @@ middle of a paragraph it splits the paragraph.
   next line, because a closer after the tag on its line would make the line a paragraph, which the
   newest view doesn't read (#628). That line break is the closer's syntax: the views, accepting and rejecting take
   it away with the closer, and no view has it as text: a document gains no line break from where this marker stands.
+- In an item in a quote (`> - `) or a quote in an item (`- > `), a picture whose line is all of
+  the item's first line, with a caption under it that holds another person's mark, is given its
+  size as its own replacement parted from the caption: the opener after the item's prefix, a line
+  of the container's bare prefix, the tag, another such line, and the closer at the start of a line
+  of the container, the caption's line untouched (`> - <!--sub x ![a](b.png)-->⏎>⏎>   <img …>⏎>⏎>   <!--/x-->⏎>   caption …`).
+  It is written only where it holds no mark in its old text, reads as its newest view, and every
+  order of deciding the marks near it reads alike and gives one text; elsewhere the editor asks
+  to accept their change first, or to make the size without tracking (#2476).
 
 A tracked insertion never stands between a list marker and the space after it. A marker with no
 space after it (`-` or `2.` alone on its line) is an empty item to Markdown, but `-<!--ins x--> a<!--/x-->`

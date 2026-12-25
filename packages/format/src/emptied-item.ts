@@ -246,7 +246,11 @@ export function emptiesItemInDecisions(
   const near = changes.filter((change) => change.from <= window.to && change.to >= window.from);
   if (near.length === 0) return false;
   const from = Math.min(window.from, minOf(near.map((change) => lineStart(text, change.from))));
-  const to = Math.max(window.to, maxOf(near.map((change) => lineEnd(text, change.to))));
+  // (a change that ends inside a CRLF ends past its line's end, `lineEnd` being before the `\r`)
+  const to = Math.max(
+    window.to,
+    maxOf(near.map((change) => Math.max(change.to, lineEnd(text, change.to)))),
+  );
   const written = applyChanges(
     text.slice(from, to),
     near.map((change) => ({ ...change, from: change.from - from, to: change.to - from })),
