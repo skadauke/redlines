@@ -14,6 +14,7 @@ import type { FormatOp } from './formatting.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { readTables } from './table.ts';
 import { parse } from './parse.ts';
+import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
 import { tableEdit } from './table-ops.ts';
 import type { TableOp } from './table-ops.ts';
 import {
@@ -166,14 +167,21 @@ describe('a cell that is only a marker', () => {
     }
   }, 60_000);
 
-  it('is written as a replacement of the table, with the person’s change in its old text', () => {
+  // (It was written as the replacement of the table, which held the person's changes in its old
+  // text: accepting it accepted theirs. Each cell's own format, beside theirs, is more marks than
+  // the table's every order is read for, so the person is asked, #2527. Each cell's marks are
+  // sound by the oracle: only the bound asks, and #2589's cheaper check writes them.)
+  it('asks about the person’s change, never a replacement that holds it', () => {
     const wide = over(text, [
       [1, 0],
       [1, 1],
     ]);
-    expect(wide.refusal).toBeUndefined();
-    expect(parse(wide.after ?? '').marks.some((mark) => mark.kind === 'sub')).toBe(true);
-    expectEveryOrderRead('widened cell format', wide.after ?? '');
+    expect(wide.refusal).toBe(THEIRS_FIRST);
+    // One cell: its own format, in the person's insertion.
+    const one = over(text, [[1, 0]]);
+    expect(one.refusal).toBeUndefined();
+    expect(parse(one.after ?? '').marks.some((mark) => mark.kind === 'sub')).toBe(false);
+    expectEveryOrderRead('one cell', one.after ?? '');
     // A cell with nothing to format but a marker takes no change.
     expect(over(text, [[2, 0]])).toEqual({ after: text, refusal: undefined });
   });
@@ -234,8 +242,9 @@ describe('a table without outer pipes', () => {
     ] as const) {
       expectWritten(`bare ${JSON.stringify(cells)}`, bare, cells);
     }
-    // Beside another person's change in the table.
-    expectWritten('mixed header', mixed, [[0, 0]]);
+    // Beside another person's change in the table: its replacement would hold their change, and the
+    // person is asked (#2527).
+    expect(over(mixed, [[0, 0]]).refusal).toBe(TAKES_IN);
   });
 });
 

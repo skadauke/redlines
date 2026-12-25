@@ -2640,6 +2640,61 @@ function besideTheirs(
   return undefined;
 }
 
+/** `besideTheirs` on several ranges at once (the cells of a rectangle, #2527): their formats as
+ * one write, other people's marks left outside, where that reads right; undefined elsewhere. */
+function besideTheirsIn(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  replay: () => EditContext,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  if (!inlineFormat(op)) return undefined;
+  // Ranges apart, as the cells of a rectangle are: two in one paragraph or one cell each plan the
+  // paragraph's runs, and a run that both reach (Bold off in a part of it turns it off in all of it)
+  // would be written twice (#1093). The ranges as one selection are the person's to make.
+  if (!rangesApart(text, ranges)) return undefined;
+  const heard = widenedSoFar();
+  const was = theirsLetBe;
+  theirsLetBe = true;
+  let done: TrackedEdits;
+  try {
+    done = formatTracked(text, ranges, op, replay(), LEAVING_MARKS_APART);
+  } catch (error) {
+    if (error instanceof EditError || error instanceof Untrackable) {
+      forgetWidenings(heard);
+      return undefined;
+    }
+    throw error;
+  } finally {
+    theirsLetBe = was;
+  }
+  if (holdsBesideTheirs(text, done.changes, ctx.author.handle)) return done;
+  forgetWidenings(heard);
+  return undefined;
+}
+
+/** Whether no two of `ranges` are in one paragraph or one cell: each in a cell of its own, or a
+ * blank line between it and the next. */
+function rangesApart(text: string, ranges: readonly Range[]): boolean {
+  const parsed = parse(text);
+  const sorted = ranges.toSorted((a, b) => a.from - b.from);
+  for (let i = 1; i < sorted.length; i++) {
+    const [a, b] = [sorted[i - 1]!, sorted[i]!];
+    const [one, two] = [cellAt(text, parsed, a.from, a.to), cellAt(text, parsed, b.from, b.to)];
+    if (
+      one &&
+      two &&
+      one.table.from === two.table.from &&
+      (one.row !== two.row || one.col !== two.col)
+    )
+      continue;
+    if (!one && !two && /\n[ \t>]*\r?\n/.test(text.slice(a.to, b.from))) continue;
+    return false;
+  }
+  return true;
+}
+
 /** Whether `changes`, a fine format write, leave every other person's mark of `text` outside and
  * standing, and read right in every order (`besideTheirs`). */
 function holdsBesideTheirs(
@@ -3352,7 +3407,17 @@ export function trackedFormatRanges(
         error,
         text,
         () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
-        (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
+        (cause) => {
+          const heard = widenedSoFar();
+          const done = widenedCellFormat(text, ranges, op, recorded.replay(), cause);
+          // Whole cells, as one cell (#2488): never a replacement that holds their change.
+          if (!inlineFormat(op) || !holdsTheirs(text, done, ctx)) return done;
+          forgetWidenings(heard);
+          // Each cell's own format, their change left outside it, where that reads right (#2527).
+          const beside = besideTheirsIn(text, ranges, op, recorded.replay, ctx);
+          if (beside) return beside;
+          throw theirsInTheWay(text, ranges, op, ctx, done);
+        },
       );
     }
   });

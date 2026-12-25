@@ -4,7 +4,14 @@
 // with Track Changes on and off, every order of decisions reads alike (the script harness holds each
 // row to it), and what is refused leaves the file as it was.
 import { forceParsing } from '@codemirror/language';
-import { acceptAll, applyChanges, newestView, originalView, rejectAll } from '@redlines/format';
+import {
+  acceptAll,
+  applyChanges,
+  newestView,
+  originalView,
+  rejectAll,
+  THEIRS_FIRST,
+} from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Script, scriptRows, type Step } from '../blocks/script.ts';
 import { createFormatting } from '../../../../plugins/formatting/src/index.ts';
@@ -24,13 +31,6 @@ const SELECTED = rows(
   R2,
   '| 31 | 32 | 33<!--del p7qd  x-->] |',
 );
-
-/** The selection after a replacement of the table stays where the change mapped it, in the old text
- * (a gap of the editor's key plans, which place it from the format's caret: lane R2's issue). */
-const WIDENED_CARET: Script['skip'] = {
-  'hidden-caret':
-    'a tracked format over cells is a replacement of the table (R2): the selection maps into its old text',
-};
 
 interface Row {
   name: string;
@@ -74,11 +74,11 @@ describe('keys over a rectangle with another person’s marks, across their inse
     both(
       [
         {
-          name: '⌘B is refused (written as a replacement of the table when tracked)',
+          name: '⌘B is refused (asked about their change when tracked, #2527)',
           keys: ['Mod-b'],
         },
         {
-          name: '⌘I is refused (written as a replacement of the table when tracked)',
+          name: '⌘I is refused (asked about their change when tracked, #2527)',
           keys: ['Mod-i'],
         },
       ],
@@ -86,9 +86,11 @@ describe('keys over a rectangle with another person’s marks, across their inse
         refusal:
           "Bo Chen's deletion is in the cell in row 3, column 3. Accept or reject it first, then format the cell.",
       },
-      // Tracked, it is a replacement of the table with their changes in its old text.
-      {},
-      WIDENED_CARET,
+      // Tracked, the replacement of the table would hold their changes in its old text: the person
+      // is asked, and nothing is written (#2527). (The bold in cell 12 is split at Bo's opener and
+      // reads otherwise, #2591; the rest is more marks than are read, #2589.) With no question to
+      // ask, as here, the refusal is said; the formatting plugin asks it.
+      { refusal: THEIRS_FIRST },
     ),
   );
 });
@@ -104,15 +106,24 @@ describe('formatting over a rectangle that crosses Bo’s inserted row', () => {
   scriptRows(
     both(
       [
-        { name: '⌘B is refused (widened when tracked)', keys: ['Mod-b'], doc: crossing },
-        { name: '⌘I is refused (widened when tracked)', keys: ['Mod-i'], doc: crossing },
+        {
+          name: '⌘B is refused (asked about their change when tracked, #2527)',
+          keys: ['Mod-b'],
+          doc: crossing,
+        },
+        {
+          name: '⌘I is refused (asked about their change when tracked, #2527)',
+          keys: ['Mod-i'],
+          doc: crossing,
+        },
       ] satisfies Row[],
       {
         refusal:
           "Bo Chen's insertion is in the cell in row 2, column 3. Accept or reject it first, then format the cell.",
       },
-      {},
-      WIDENED_CARET,
+      // Each cell's own bold is sound by the oracle: only the bound asks (#2589). With no question
+      // to ask, as here, the refusal is said; the formatting plugin asks it.
+      { refusal: THEIRS_FIRST },
     ),
   );
 

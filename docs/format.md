@@ -402,8 +402,9 @@ beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
 message "Accept or reject the changes in this paragraph first." (`no-legal-placement`), unless the
 format's own marks stand beside theirs. An inline format (bold, italic, strikethrough, code,
-subscript, superscript, a link, or clearing them) on a selection in one paragraph or cell is
-written as its fine form there (#2488). Its
+subscript, superscript, a link, or clearing them) on a selection in one paragraph or cell, or on
+whole cells of a table, is written as its fine form there (#2488): on whole cells, each cell's own
+format mark (#2527). Its
 markers and syntax take out or replace nothing of theirs. In their marks it only puts in its own
 marks: no deletion or replacement that holds theirs. Every mark of the file stands after it, and
 micromark reads the file as its newest view. Every order of deciding the marks of its paragraphs

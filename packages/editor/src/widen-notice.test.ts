@@ -3,6 +3,7 @@
 // says so once, quietly, through `onNotice` (#1188); an edit written as it was made says nothing.
 import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
+import { THEIRS_FIRST } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFormatting } from '../../../plugins/formatting/src/index.ts';
 import { createEditor, type Editor } from './index.ts';
@@ -13,7 +14,7 @@ const LEDGER = (marks: string) =>
 const BO = (id: string) => `  ${id}: {by: bo, at: 2026-11-01T10:00Z}\n`;
 
 /** Bo's inserted row crosses the rectangle that ⌘B formats: the format library can't write the bold
- * finely, and the table is replaced. */
+ * finely, and the replacement of the table would hold his row: refused (#2527). */
 const CROSSING = `| a | b | c |
 | - | - | - |
 | 11 | 12 | 13 |
@@ -87,12 +88,27 @@ describe('the notice of a widened edit (#1188)', () => {
   });
 
   it('is shown once when a format over a table is written as a replacement of the table', () => {
+    // (A table whose rows have no leading pipe takes a format of its cells only so.)
+    const bare = `a | b\n--- | ---\none | alpha\ntwo | beta${LEDGER(BO('m2bd'))}`;
+    const editor = load(bare, true);
+    editor.view.dispatch({
+      selection: { anchor: bare.indexOf('one'), head: bare.indexOf('beta') + 4 },
+    });
+    boldKey(editor);
+    expect(editor.getDoc()).not.toBe(bare);
+    expect(widened()).toEqual([widenedNotice(['table'])]);
+  });
+
+  it('is not shown where the replacement would hold another person’s change: it is refused, and says why (#2527)', () => {
     const editor = load(CROSSING, true);
     const from = CROSSING.indexOf('12');
     editor.view.dispatch({ selection: { anchor: from, head: CROSSING.indexOf('33') + 2 } });
     boldKey(editor);
-    expect(editor.getDoc()).not.toBe(CROSSING);
-    expect(widened()).toEqual([widenedNotice(['table'])]);
+    expect(editor.getDoc()).toBe(CROSSING);
+    expect(widened()).toEqual([]);
+    // Not silent: with no question to ask, as here, the refusal is said; the formatting plugin asks
+    // it. (Each cell's own bold is sound: only the bound asks, #2589.)
+    expect(notices).toContain(THEIRS_FIRST);
   });
 
   it('is shown once for a delimiter typed in a table cell beside another person’s bold', () => {
