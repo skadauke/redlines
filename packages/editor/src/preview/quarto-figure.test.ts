@@ -8,7 +8,7 @@
 // its first attribute; a press on it opens just the braces, as source at the body's size, with the
 // picture and the caption still drawn.
 
-import { forceParsing } from '@codemirror/language';
+import { forceParsing, syntaxTreeAvailable } from '@codemirror/language';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, type IncludeHost } from '../index.ts';
@@ -167,6 +167,11 @@ describe('a figure with an id', () => {
       const editor = editorOf(DOC, { tracking });
       editor.view.dispatch({ selection: { anchor: DOC.indexOf('50%}') + 1 } });
       editor.view.dispatch(editor.view.state.replaceSelection('0'), { userEvent: 'input.type' });
+      // The edit's parse has a budget of time (CodeMirror's 20 ms): on a busy machine it can stop
+      // short of the figure's attributes, which the view then draws once the rest of the parse is
+      // done in the background (#2619). The row reads the view after that parse, as `editorOf`
+      // does after the first.
+      forceParsing(editor.view, editor.view.state.doc.length, 10_000);
       expect(editor.getDoc(), `tracking ${tracking}`).toContain(
         '![A pencil sketch of the red caret](sketch.png){#fig-sketch width=500%}',
       );
@@ -176,6 +181,26 @@ describe('a figure with an id', () => {
       expect(line?.querySelector('.rl-image img')).not.toBeNull();
       expect(line?.querySelector('.rl-attr-source')?.textContent).toBe('{#fig-sketch width=500%}');
     }
+  });
+
+  it('draws the attributes edited as text once a parse cut short is done (#2619)', () => {
+    const editor = editorOf(DOC, { tracking: true });
+    editor.view.dispatch({ selection: { anchor: DOC.indexOf('50%}') + 1 } });
+    // The edit's parse runs out of its time at once, as on a machine too busy to give it 20 ms.
+    const real = Date.now.bind(Date);
+    let skew = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + (skew += 30));
+    try {
+      editor.view.dispatch(editor.view.state.replaceSelection('0'), { userEvent: 'input.type' });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(syntaxTreeAvailable(editor.view.state, editor.view.state.doc.length)).toBe(false);
+    // The rest of the parse, as the view's background work does it: the attributes are drawn.
+    forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+    const line = figures(editor).find((each) => each.textContent?.includes('A pencil'));
+    expect(line?.querySelector('.rl-image img')).not.toBeNull();
+    expect(line?.querySelector('.rl-attr-source')?.textContent).toBe('{#fig-sketch width=500%}');
   });
 
   it('has no caption where it has no id, or is not on a line of its own, or is Markdown', () => {
