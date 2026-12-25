@@ -350,6 +350,10 @@ repo root.
   plugins the embed bundles (its workspace dependencies and theirs, which
   `apps/website-embed/src/workflows.test.ts` holds the lists to), the lockfile or the workflow
   itself.
+- `website-system-packages.yml`: saves the one shared copy of the browsers' system packages
+  (`.github/actions/browser-system-packages`), which `website.yml`'s pull requests restore and
+  never save (#2195): on pushes to main and `epic/**` that change Playwright's version or how the
+  packages are installed, every Monday for the runner's new image, and by hand.
 - `release.yml`: on a published release tagged `v<version>`, builds the universal Mac app, signs,
   notarizes and staples it and its disk image, attaches them with the update and its manifest
   (`latest.json`, written and checked by `apps/desktop/scripts/update-manifest.ts`) to the release,

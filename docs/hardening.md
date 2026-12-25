@@ -600,6 +600,22 @@ its case; each is a bug. The list is what has been found, not a count of what is
   byte); and files that already hold an opener at the left edge between two items, or another
   person's widened replacement with an empty item under the text, which new edits no longer write,
   are not checked (both #2277).
+- Keys beside another person's pending change that Epic #2199's reviews found and left, each an
+  open issue. Their mark folded into the author's change, or a file that reads otherwise in some
+  order of decisions: at an item's text start or in an item that holds only their change (Return,
+  Shift-Return, a letter or a space after their mark or their empty insertion, a task's box typed
+  there; #2602, #2595, #2557, #2556, #2549, #2546, #2566, #2567, #2569, #2544), in a quote (a
+  space, a letter on a blank line, a raw break and prefix typed mid-line, lines pasted into their
+  bullet; #2576, #2554, #2578, #2518), at a setext heading or a hard break (#2513, #2583, #2535),
+  a selection's deletion or Bold over their insertion, their whole move or their cells (#2579,
+  #2591, #2592, #2527, #2531), code items pasted beside them (#2545), a space then a Tab that
+  makes indented code (#2543), and a number their insertion splits (#2524). With Track Changes
+  off, a letter at their deletion of a whole paragraph still joins it to some blocks after it
+  (#2565), a letter after their empty insertion that is all of an item's text is refused (#2570),
+  and a few keys still ask about their change (#2536). Found earlier and still open: a
+  comment carried into a replacement's new text (#2129), table-align-random at seeds 7 and 31
+  (#2130), their split beside a sized image (#2104), a comment's point after rows are rejected
+  (#2044), and sizing an image whose line ends in their comment's opener (#2022).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
@@ -648,6 +664,19 @@ Also not held:
   heading is one character off in rare numbered joins.
 - A widened table cell format leaves the selection in the old text (`hidden-caret`, skipped in
   `cells-marks.test.ts` with the reason; #657).
+- Asks and refusals where a sound tracked write exists, found by Epic #2199's reviews: the
+  every-order check reads at most four nearby marks and then asks (`MOST_NEAR_MARKS`, #2589); a
+  quote level changed with Track Changes on (#2533); a key on a lazy line that looks like a
+  block's start (#2606); a replacement of an item's first line up to their mark (#2575); a break
+  beside a hard break, by a comment on the first word, a lone CR or inline syntax (#2538). Costs:
+  the stretch that `readsOtherMicromark` and widening read gives up on a fence inside a container
+  and on a CRLF file, and reads the whole file (#2561, #2553), and leaves out an insertion's opener
+  alone on its line under a list (#2615). Keys that do nothing and say nothing: spaces at the
+  start of an item's first line (#2577), Shift-Tab on a top-level item (#2620). In the editor:
+  Undo after Return in the paragraph ⌘↩ opened in an item leaves a stray line (#2584), Return in
+  the paragraph Shift-Return opened under a callout's head takes the callout's text out (#2585),
+  a deleted empty heading is drawn inline (#2506), and the website's demo, which can't ask, shows
+  a question as a refusal (#2594).
 
 `refusals.ts` says which of the refusals in the sources is widened, asked about, disabled or kept,
 and the test that holds it fails on a new one. What is not held of the engine itself: a replacement
