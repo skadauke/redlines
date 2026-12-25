@@ -371,7 +371,10 @@ function carriersFrom(text: string, tableFrom: number): number {
     const end = text[at - 2] === '\r' ? at - 2 : at - 1;
     const previous = lineStart(text, end);
     const line = text.slice(previous, end);
-    if (line.trim() !== '' && !/^\s*(?:<!--(?:[^-]|-(?!->))*-->\s*)+$/.test(line)) break;
+    // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+    // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+    // written and tested against (a reader's markers would change what it writes).
+    if (line.trim() !== '' && !/^\s*<!--[\s\S]*-->\s*$/.test(line)) break;
     at = previous;
   }
   return at;

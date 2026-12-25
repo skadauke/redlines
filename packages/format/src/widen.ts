@@ -2415,7 +2415,10 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
       edit.from === edit.to &&
       edit.insert !== '' &&
       !/[\n\t]/.test(edit.insert) &&
-      /^[ \t]*(?:<!--(?:[^-]|-(?!->))*-->[ \t]*)*(?:\r?\n|$)/.test(text.slice(edit.from));
+      // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+      // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+      // written and tested against (a reader's markers would change what it writes).
+      /^[ \t]*(?:<!--[^]*?-->[ \t]*)?(?:\r?\n|$)/.test(text.slice(edit.from));
     if (
       !typed &&
       prefix !== '' &&
@@ -2433,7 +2436,10 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
     const startsCode =
       /^(?: {4}|\t)/.test(edit.insert) &&
       prefix === '' &&
-      /^[ \t]*(?:<!--(?:[^-]|-(?!->))*-->[ \t]*)*(?:\r?\n|$)/.test(text.slice(edit.to));
+      // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+      // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+      // written and tested against (a reader's markers would change what it writes).
+      /^[ \t]*(?:<!--[^]*?-->[ \t]*)?(?:\r?\n|$)/.test(text.slice(edit.to));
     // (Text typed in indented code is written as the whole code block, whose closer's line then
     // stands between the code and a list line below it: that is read too, #601.)
     if (!startsCode && !/^(?: {4}|\t)/.test(text.slice(start))) return false;

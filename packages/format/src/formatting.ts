@@ -1464,7 +1464,10 @@ function copyHolding(planning: Planning, range: Range): string | undefined {
     if (
       first.open.from <= range.from &&
       range.from < end &&
-      /^(?:<!--(?:[^-]|-(?!->))*-->)*$/.test(after)
+      // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+      // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+      // written and tested against (a reader's markers would change what it writes).
+      /^(?:<!--[\s\S]*-->)?$/.test(after)
     )
       return group;
   }

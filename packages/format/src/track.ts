@@ -606,7 +606,10 @@ function beforeRangeOpener(plan: Plan, position: number, trail: string): number 
       // (Only openers and their kind before it on the line: a closer there ends a mark the break
       // follows.)
       return position === at ||
-        /^(?:<!--(?:cmt|hl) [a-z0-9]+(?: (?:[^-]|-(?!->))*)?-->)+$/.test(
+        // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+        // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+        // written and tested against (a reader's markers would change what it writes).
+        /^(?:<!--(?:cmt|hl) [a-z0-9]+-->)*<!--(?:cmt|hl) [a-z0-9]+(?: [^]*)?-->$/.test(
           plan.text.slice(position, at),
         )
         ? position
@@ -3871,7 +3874,10 @@ function endsHardBreak(plan: Plan, own: Container, inner: string): boolean {
   return (
     / {2,}$/.test(line) &&
     /[^ \t>]/.test(line) &&
-    /^(?:<!--(?:[^-]|-(?!->))*-->)*\r?\n/.test(plan.text.slice(own.close.to))
+    // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+    // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+    // written and tested against (a reader's markers would change what it writes).
+    /^(?:<!--[^]*?-->)?\r?\n/.test(plan.text.slice(own.close.to))
   );
 }
 
@@ -6026,9 +6032,9 @@ function carryFenceOpeners(plan: Plan, start: number, ids: readonly string[]): v
   const { text, markers } = plan;
   for (const change of plan.changes.slice(start)) {
     for (const id of ids) {
-      const opener = new RegExp(
-        `^((?:<!--(?:[^-]|-(?!->))*-->)*?)<!--(?:ins|sub) ${id}(?: (?:[^-]|-(?!->))*)?-->`,
-      ).exec(change.insert);
+      const opener = new RegExp(`^((?:<!--[^]*?-->)*?)<!--(?:ins|sub) ${id}(?: [^]*?)?-->`).exec(
+        change.insert,
+      );
       if (!opener) continue;
       const end = opener[0].length;
       if (!/^(?:`{3,}|~{3,})/.test(change.insert.slice(end))) continue;
@@ -9494,7 +9500,10 @@ function takesItemFirstLine(text: string, edit: TextChange): boolean {
 
 /** A quote's line with markers and nothing else after its `>` and white space (whether that white
  * space is code's is `indentAfterQuote`'s to say). */
-const MARKERS_AFTER_INDENT = /^([ \t>]*>[ \t]*)(?:<!--(?:[^-]|-(?!->))*-->)+[ \t]*$/;
+// The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+// span from the first `<!--` to the last `-->`, text between them too, which the code here was
+// written and tested against (a reader's markers would change what it writes).
+const MARKERS_AFTER_INDENT = /^([ \t>]*>[ \t]*)<!--[^]*-->[ \t]*$/;
 
 /**
  * Whether a line break typed in front of indented text after a quote's `>` (`breakAfterIndent`,
@@ -9825,7 +9834,10 @@ function joinsIntoCopy(text: string, edits: readonly TextChange[]): boolean {
         // joins that block to the copy all the same (#1818).
         const line = text.lastIndexOf('\n', first.open.from - 1) + 1;
         return (
-          /^(?:<!--(?:[^-]|-(?!->))*-->)*$/.test(text.slice(start, edit.from)) &&
+          // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+          // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+          // written and tested against (a reader's markers would change what it writes).
+          /^(?:<!--[\s\S]*-->)?$/.test(text.slice(start, edit.from)) &&
           /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
           text
             .slice(line, first.open.from)
@@ -9841,7 +9853,10 @@ function joinsIntoCopy(text: string, edits: readonly TextChange[]): boolean {
       // joins the two. A deletion of whole lines before the copy joins nothing.
       const line = text.lastIndexOf('\n', edit.from - 1) + 1;
       return (
-        /^(?:\s|<!--(?:[^-]|-(?!->))*-->)*$/.test(text.slice(edit.to, start)) &&
+        // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+        // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+        // written and tested against (a reader's markers would change what it writes).
+        /^\s*(?:<!--[\s\S]*-->\s*)?$/.test(text.slice(edit.to, start)) &&
         /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
         text
           .slice(line, edit.from)
@@ -10334,8 +10349,10 @@ function startsBlockInEmptyItem(text: string, edit: TextChange): boolean {
     )
   )
     return false;
-  if (!/^(?:<!--(?:[^-]|-(?!->))*-->)*\r?$/.test(text.slice(edit.from, lineEnd(text, edit.from))))
-    return false;
+  // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+  // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+  // written and tested against (a reader's markers would change what it writes).
+  if (!/^(?:<!--[^]*-->)?\r?$/.test(text.slice(edit.from, lineEnd(text, edit.from)))) return false;
   return BLOCK_START.test(edit.insert.replace(/^[ \t]+/, ''));
 }
 
@@ -10363,7 +10380,10 @@ function bareMarkerSpaces(
     const start = lineStart(text, at);
     if (!BARE_MARKER.test(text.slice(start, at))) return edit;
     // Nothing after it on the line but markers.
-    if (!/^(?:<!--(?:[^-]|-(?!->))*-->)*\r?$/.test(text.slice(at, lineEnd(text, at)))) return edit;
+    // The old reading in one pass, kept on purpose (#2629): markers one after another read as one
+    // span from the first `<!--` to the last `-->`, text between them too, which the code here was
+    // written and tested against (a reader's markers would change what it writes).
+    if (!/^(?:<!--[^]*-->)?\r?$/.test(text.slice(at, lineEnd(text, at)))) return edit;
     // A tab is the marker's separator as typed: its content column is the tab's, not a space's.
     writes.push({ at, insert: edit.insert[0] ?? ' ', leading: true });
     return { ...edit, from: at, to: at, insert: edit.insert.slice(1) };

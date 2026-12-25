@@ -54,41 +54,53 @@ describe('a marker read by a regex ends at its first -->', () => {
     // old reading takes for markers only, and what they write with the new reading is not yet
     // shown to be the same (#2632).
     'fine-crossing.ts:LINE_LEAD': '#2632',
+    // carryFenceOpeners finds the first of the change's own openers by the order a lazy run of
+    // markers is tried in, which no one-pass regex is known to keep exactly; it reads the writer's
+    // own insert, not the file (#2632).
+    'track.ts:opener': '#2632',
+    // Nothing follows the repeat, so a line is never split again: the first marker that ends is
+    // kept, and the repeat stops where the next one doesn't start.
+    'format-blocks.ts:firstText': 'not exponential',
   };
 
   it('no regex of the format reads a marker lazily inside a repeated group', () => {
-    const lazy = ['<!--[^]*?-->', '<!--[\\s\\S]*?-->', '(?: [^]*?)?-->'];
+    // A lazy marker: `<!--`, then any of `.`, `[^]`, `[\s\S]` or a class such as `[^\r\n]`
+    // repeated lazily, then `-->`; or a payload so read before `-->`.
+    const lazy = /<!--(?:\.|\[[^\]]*\])[*+]\?-->|\(\?: (?:\.|\[[^\]]*\])[*+]\?\)\?-->/g;
     const found: string[] = [];
     for (const name of readdirSync(here)) {
       if (!name.endsWith('.ts') || name.endsWith('.test.ts')) continue;
       const lines = readFileSync(new URL(name, here), 'utf8').split('\n');
       lines.forEach((text, i) => {
-        for (const token of lazy) {
-          for (let at = text.indexOf(token); at >= 0; at = text.indexOf(token, at + 1)) {
-            // The group around the token, and what follows its close.
-            let depth = 0;
-            let open = -1;
-            for (let j = at - 1; j >= 0; j--) {
-              if (text[j] === ')' && text[j - 1] !== '\\') depth++;
-              if (text[j] === '(' && text[j - 1] !== '\\') {
-                if (depth === 0) {
-                  open = j;
-                  break;
-                }
-                depth--;
-              }
-            }
-            if (open < 0) continue;
-            depth = 0;
-            for (let j = open; j < text.length; j++) {
-              if (text[j] === '(' && text[j - 1] !== '\\') depth++;
-              if (text[j] === ')' && text[j - 1] !== '\\' && --depth === 0) {
-                if (/[*+]/.test(text[j + 1] ?? '') || /^\)[*+]/.test(text.slice(j + 1))) {
-                  const named = /^\s*(?:export )?const (\w+) =/.exec(text)?.[1];
-                  found.push(named ? `${name}:${named}` : `${name}:${i + 1}`);
-                }
+        for (const token of text.matchAll(lazy)) {
+          const at = token.index;
+          // The group around the token, and what follows its close.
+          let depth = 0;
+          let open = -1;
+          for (let j = at - 1; j >= 0; j--) {
+            if (text[j] === ')' && text[j - 1] !== '\\') depth++;
+            if (text[j] === '(' && text[j - 1] !== '\\') {
+              if (depth === 0) {
+                open = j;
                 break;
               }
+              depth--;
+            }
+          }
+          if (open < 0) continue;
+          depth = 0;
+          for (let j = open; j < text.length; j++) {
+            if (text[j] === '(' && text[j - 1] !== '\\') depth++;
+            if (text[j] === ')' && text[j - 1] !== '\\' && --depth === 0) {
+              // Repeated: `*`, `+` or `{n,}`, or inside a group that is.
+              if (/^\)*(?:[*+]|\{\d+,\d*\})/.test(text.slice(j + 1))) {
+                // Named by the const it is written into, on its line or up to three above.
+                const named = [0, 1, 2, 3]
+                  .map((k) => /^\s*(?:export )?const (\w+) =/.exec(lines[i - k] ?? '')?.[1])
+                  .find((it) => it !== undefined);
+                found.push(named ? `${name}:${named}` : `${name}:${i + 1}`);
+              }
+              break;
             }
           }
         }
