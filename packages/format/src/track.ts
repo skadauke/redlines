@@ -135,7 +135,7 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
+import { TAKES_IN, THEIRS_FIRST, THEIRS_TAKEN_IN } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
 import { reject, rejectAll } from './decide.ts';
 import { trackedFormat } from './formatting.ts';
@@ -180,6 +180,8 @@ import {
   readAlike,
   readsOtherAsIs,
   theirItemFront,
+  theirsTakenInMessage,
+  theirsTakenInSoFar,
   widenedSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
@@ -1130,6 +1132,34 @@ const THEIR_BREAK_CHANGED =
  */
 const theirsInTheWay = new WeakSet<EditError>();
 
+/** Whether `changes` take a pending mark of anyone but `ctx`'s author out of the file's marks: into
+ * a replacement's old text, where it is no longer read (#2445). */
+function foldsTheirs(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  ctx: EditContext,
+): boolean {
+  // (A change the edit itself runs into is the edit's to hold, as a replacement of a selection
+  // holds one in its old text; a comment has nothing to decide, and is never the edit's.)
+  const touched = (mark: MarkRange) =>
+    mark.kind !== 'cmt' &&
+    edits.some((edit) =>
+      mark.segments.some(
+        (segment) =>
+          edit.from <= (segment.close ?? segment.open).to && segment.open.from <= edit.to,
+      ),
+    );
+  const theirs = parse(text).marks.filter(
+    (mark) => mark.entry.by !== ctx.author.handle && !touched(mark),
+  );
+  if (theirs.length === 0) return false;
+  const after = parse(applyChanges(text, changes));
+  const kept = new Set(after.marks.map((mark) => mark.id));
+  for (const { mark } of payloadMarksOf(after)) kept.delete(mark.id);
+  return theirs.some((mark) => !kept.has(mark.id));
+}
+
 /**
  * Whether `error` refused an edit on a definition's lines because another person's pending change is
  * in every unit that holds it (#1997). The editor asks to make the edit untracked first; where that
@@ -1149,6 +1179,7 @@ export function theirsInTheWayOf(error: EditError): boolean {
 export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
+    error.message === THEIRS_TAKEN_IN ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
     error.message === GRID_THEIRS ||
@@ -6648,6 +6679,31 @@ export function trackedEdits(
       underlineClampUsed = false;
     }
   };
+  const taken = theirsTakenInSoFar();
+  // Another person's mark was in the way of a write on a lazy line: another writer's write, or its
+  // refusal, is not the answer: their change is theirs to accept, or their comment kept by an edit
+  // without tracking, as where no writer makes one (#2445).
+  // Only where the file's write folds another person's mark: another writer's write that keeps it
+  // stands.
+  const theirsInTheWay = (made: TrackedEdits) => {
+    if (theirsTakenInSoFar() === taken) return;
+    if (!foldsTheirs(text, edits, made.changes, ctx)) return;
+    if (theirsTakenInMessage() !== TAKES_IN) {
+      throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    }
+    // Only their comments are in the way, and the edit without tracking would hide them in code
+    // too: that is the refusal, which names whose comments they are (#2465's review).
+    if (edits.length === 1) {
+      try {
+        untrackedEdit(text, edits[0]!, { dialect: ctx.dialect });
+      } catch (error) {
+        if (error instanceof EditError && error.code === 'would-hide-marks' && error.marks) {
+          throw error;
+        }
+      }
+    }
+    throw new EditError(TAKES_IN, 'no-legal-placement');
+  };
   return withDialect(ctx.dialect, () => {
     const narrow = breakAfterHardBreak(text, edits, ctx);
     if (narrow) return narrow;
@@ -6676,7 +6732,7 @@ export function trackedEdits(
         if (!outside) throw error;
       }
     }
-    return besideGrid(
+    const made = besideGrid(
       text,
       ctx,
       lead ?? outside ?? kept() ?? written,
@@ -6684,6 +6740,8 @@ export function trackedEdits(
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
+    theirsInTheWay(made);
+    return made;
   });
 }
 
