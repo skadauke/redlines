@@ -135,7 +135,7 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
+import { TAKES_IN, THEIRS_FIRST, THEIRS_TAKEN_IN } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
 import { reject, rejectAll } from './decide.ts';
 import { trackedFormat } from './formatting.ts';
@@ -180,6 +180,8 @@ import {
   readAlike,
   readsOtherAsIs,
   theirItemFront,
+  theirsTakenInMessage,
+  theirsTakenInSoFar,
   widenedSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
@@ -643,6 +645,31 @@ function beforeTheirsAtItemStart(plan: Plan, position: number, trail: string): n
   // Back over their openers that end at the caret (with the carrier, where they have one), then
   // forward over those that start there.
   let start = position;
+  // In a task, whose box starts the item's text, a line joined again behind markers there with
+  // white space between them and the text reads otherwise (#2586): where the break was moved past
+  // that white space (`pastItemPrefixSpace`), it goes back over it too, and the white space and the
+  // text after it go down with their change, as typed.
+  const box = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+$/;
+  const space = /[ \t]+$/.exec(plan.text.slice(lineStart(plan.text, position), position))?.[0];
+  if (
+    spaceMoved &&
+    space &&
+    box.test(withoutMarkers(plan.text.slice(lineStart(plan.text, position), position)))
+  ) {
+    // Back over the white space, and the closer of their empty change (`<!--ins cq29--><!--/cq29-->`)
+    // that stands right behind its opener: to the opener's end, where the steps below start.
+    let back = position - space.length;
+    const empty = plan.markers.find(
+      (m) =>
+        m.to === back &&
+        m.role === 'close' &&
+        plan.markers.some(
+          (o) => o.mark === m.mark && o.to === m.from && segmentOf(o) !== undefined,
+        ),
+    );
+    if (empty) back = empty.from;
+    if (plan.markers.some((m) => m.to === back && segmentOf(m) !== undefined)) start = back;
+  }
   for (let step = 0; step < plan.markers.length; step++) {
     const marker = plan.markers.find((m) => m.to === start && segmentOf(m) !== undefined);
     if (!marker) break;
@@ -1105,6 +1132,34 @@ const THEIR_BREAK_CHANGED =
  */
 const theirsInTheWay = new WeakSet<EditError>();
 
+/** Whether `changes` take a pending mark of anyone but `ctx`'s author out of the file's marks: into
+ * a replacement's old text, where it is no longer read (#2445). */
+function foldsTheirs(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  ctx: EditContext,
+): boolean {
+  // (A change the edit itself runs into is the edit's to hold, as a replacement of a selection
+  // holds one in its old text; a comment has nothing to decide, and is never the edit's.)
+  const touched = (mark: MarkRange) =>
+    mark.kind !== 'cmt' &&
+    edits.some((edit) =>
+      mark.segments.some(
+        (segment) =>
+          edit.from <= (segment.close ?? segment.open).to && segment.open.from <= edit.to,
+      ),
+    );
+  const theirs = parse(text).marks.filter(
+    (mark) => mark.entry.by !== ctx.author.handle && !touched(mark),
+  );
+  if (theirs.length === 0) return false;
+  const after = parse(applyChanges(text, changes));
+  const kept = new Set(after.marks.map((mark) => mark.id));
+  for (const { mark } of payloadMarksOf(after)) kept.delete(mark.id);
+  return theirs.some((mark) => !kept.has(mark.id));
+}
+
 /**
  * Whether `error` refused an edit on a definition's lines because another person's pending change is
  * in every unit that holds it (#1997). The editor asks to make the edit untracked first; where that
@@ -1124,6 +1179,7 @@ export function theirsInTheWayOf(error: EditError): boolean {
 export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
+    error.message === THEIRS_TAKEN_IN ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
     error.message === GRID_THEIRS ||
@@ -3720,6 +3776,9 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
     if (open.kind === 'refuse') {
       if (coversTable(plan, where, from, to)) {
         // No marker stands in front of it.
+      } else if (splitInPrefix === where && from === to && content === '') {
+        // A line break alone, typed inside a task's spaces after another person's markers (#2595):
+        // its split ends the line, and the spaces after it go down with the new item.
       } else {
         // Right after a backslash at the end of a line, which would escape the opener: the change
         // takes the backslash in and starts in front of it (format §3.1).
@@ -6620,6 +6679,31 @@ export function trackedEdits(
       underlineClampUsed = false;
     }
   };
+  const taken = theirsTakenInSoFar();
+  // Another person's mark was in the way of a write on a lazy line: another writer's write, or its
+  // refusal, is not the answer: their change is theirs to accept, or their comment kept by an edit
+  // without tracking, as where no writer makes one (#2445).
+  // Only where the file's write folds another person's mark: another writer's write that keeps it
+  // stands.
+  const theirsInTheWay = (made: TrackedEdits) => {
+    if (theirsTakenInSoFar() === taken) return;
+    if (!foldsTheirs(text, edits, made.changes, ctx)) return;
+    if (theirsTakenInMessage() !== TAKES_IN) {
+      throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+    }
+    // Only their comments are in the way, and the edit without tracking would hide them in code
+    // too: that is the refusal, which names whose comments they are (#2465's review).
+    if (edits.length === 1) {
+      try {
+        untrackedEdit(text, edits[0]!, { dialect: ctx.dialect });
+      } catch (error) {
+        if (error instanceof EditError && error.code === 'would-hide-marks' && error.marks) {
+          throw error;
+        }
+      }
+    }
+    throw new EditError(TAKES_IN, 'no-legal-placement');
+  };
   return withDialect(ctx.dialect, () => {
     const narrow = breakAfterHardBreak(text, edits, ctx);
     if (narrow) return narrow;
@@ -6648,7 +6732,7 @@ export function trackedEdits(
         if (!outside) throw error;
       }
     }
-    return besideGrid(
+    const made = besideGrid(
       text,
       ctx,
       lead ?? outside ?? kept() ?? written,
@@ -6656,6 +6740,8 @@ export function trackedEdits(
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
+    theirsInTheWay(made);
+    return made;
   });
 }
 
@@ -7240,6 +7326,71 @@ export function fineEdit(text: string, edit: TextChange, ctx: EditContext): Text
  * paragraph of its own, below the deleted blocks, where the editor draws them (#470); before it the
  * text shares the marker's line and the deleted table is drawn as source. Otherwise `at`.
  */
+/** Whether the break being written was moved past white space at an item's text start (#2586). */
+let spaceMoved = false;
+
+/** Where a line break typed inside a task's spaces after another person's markers is written as
+ * typed, its split there, though the newest view reads those spaces as the prefix (#2595). */
+let splitInPrefix: number | undefined;
+
+/** A marker: `<!--`, then anything but `-->`, then `-->` (it never runs on into the text after it). */
+const MARKER = '<!--(?:(?!-->)[^])*-->';
+const MARKERS_AT_END = new RegExp(`(?:${MARKER})+$`);
+const MARKERS_THEN_SPACES = new RegExp(`^((?:${MARKER})*)( +)`);
+
+/** The task's box: what stands in front of a task's text (its marker, white space, the box). */
+const TASK_PREFIX = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+$/;
+
+/**
+ * A line break typed among another person's markers alone at an item's text start, spaces after
+ * them (`- <!--del cq29 pw-->‸ more`, `- ‸<!--del cq29 pw-->  `), moved past the markers after it
+ * and the spaces (#2586): `{ edits, typed: false }`. In a task, with the caret inside those spaces
+ * (`- [ ] <!--del cq29 pw--> ‸ more`), after their deletion, the break stays where it was typed:
+ * `{ edits, typed: true }`.
+ * Outside a task only deletions stand there: another mark there (an empty insertion) leaves a line
+ * that rejecting the split can't join again. Undefined for any other edit: a tab (code in a quote's
+ * item), or a marker of someone's that holds text.
+ */
+function pastItemPrefixSpace(
+  text: string,
+  edits: readonly TextChange[],
+): { edits: TextChange[]; typed: boolean } | undefined {
+  const edit = edits.length === 1 ? edits[0]! : undefined;
+  if (!edit || edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return undefined;
+  const before = text.slice(lineStart(text, edit.from), edit.from);
+  const bare = before.replace(new RegExp(MARKER, 'g'), '');
+  const task = TASK_PREFIX.test(bare);
+  // One marker of theirs, a deletion or (in a task, one space after it) an empty insertion; after
+  // the spaces, text that is no marker, or the line's end. Two of their marks there, or another
+  // after the spaces, are written as without this rule.
+  const lone = (markers: string, spaces: string, rest: string) => {
+    const found = [...markers.matchAll(new RegExp(MARKER, 'g'))].map((m) => m[0]);
+    if (found.length !== 1 && !(found.length === 2 && found[1]!.startsWith('<!--/'))) return false;
+    if (rest.startsWith('<!--')) return false;
+    if (found[0]!.startsWith('<!--del ')) return true;
+    return task && spaces === ' ' && found.length === 2 && /^<!--ins /.test(found[0]!);
+  };
+  const lineRest = text.slice(edit.from, lineEnd(text, edit.from));
+  // The caret inside the spaces after their marker.
+  const inside = /^(.*?-->)( +)$/.exec(before);
+  if (inside && task && MARKERS_AT_END.test(inside[1]!)) {
+    const mine = MARKERS_AT_END.exec(inside[1]!)![0];
+    const after = /^( *)(.*)$/.exec(lineRest)!;
+    // Their deletion only: after their empty insertion no write here reads alike (#2595).
+    if (!/\S/.test(after[2]!) || !lone(mine, ' ', after[2]!) || !mine.startsWith('<!--del '))
+      return undefined;
+    return { edits: [{ ...edit }], typed: true };
+  }
+  if (!ITEM_PREFIX_ALONE.test(bare)) return undefined;
+  const run = MARKERS_THEN_SPACES.exec(text.slice(edit.from));
+  if (!run || (run[1] === '' && !before.includes('<!--'))) return undefined;
+  const markers = `${MARKERS_AT_END.exec(before)?.[0] ?? ''}${run[1]}`;
+  if (!lone(markers, run[2]!, text.slice(edit.from + run[0].length))) return undefined;
+  if (!task && !markers.startsWith('<!--del ')) return undefined;
+  const at = edit.from + run[0].length;
+  return { edits: [{ ...edit, from: at, to: at }], typed: false };
+}
+
 function pastLoneDeletion(text: string, at: number): number {
   const parsed = parse(text);
   const [only] = parsed.marks;
@@ -8345,6 +8496,26 @@ function editsWideningIn(
   // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12),
   // but where that replacement was already found to take in another person's change (#2291).
   if (!widening || takesInAsked.has(error as Error)) throw error;
+  // Return right behind another person's markers at an item's text start, with spaces after them
+  // (#2586): the newest view reads those spaces as the item's prefix, where no marker stands, and
+  // the unit's replacement would take their marks into its old text. The break goes past the
+  // spaces instead, which reads alike (an item's text starts at its first character that isn't
+  // white space), and their marks stay where they are; in a task, typed inside the spaces, it is
+  // written where it was typed (`splitInPrefix`). After the questions above: an ask stays one.
+  const past = error instanceof EditError ? pastItemPrefixSpace(text, edits) : undefined;
+  if (past) {
+    const was = [spaceMoved, splitInPrefix] as const;
+    if (past.typed) splitInPrefix = past.edits[0]!.from;
+    else spaceMoved = true;
+    try {
+      const done = editsWideningIn(text, past.edits, again(), widening);
+      if (!takesOthers(text, done.changes, ctx.author.handle)) return done;
+    } catch (thrown) {
+      if (!(thrown instanceof EditError)) throw thrown;
+    } finally {
+      [spaceMoved, splitInPrefix] = was;
+    }
+  }
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     // A list marker typed in an item's text (#2410) is tried first as the item alone, their marks
     // kept out, which is what the guard below writes where the unit's replacement holds their

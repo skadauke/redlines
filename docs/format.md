@@ -1149,6 +1149,12 @@ away.
   a paragraph they inserted or deleted in front of it, can bring it to the new item's column in one
   decision while the text as it stands keeps it apart. A line right under a paragraph's text goes on
   with it in every decision, as a lazy line does, and is no block after it.
+- An edit on a lazy line that looks like the start of a block (`1.`, `-`, `#`, `>` four columns
+  into an item, `2.` under a paragraph) is written as the narrowest replacement that reads alike:
+  the line alone where that does, else its paragraph, else the replacement it had before. A
+  replacement never takes another person's pending mark in there: where each would hold one in its
+  old text, their change is in the edit's way, and the editor asks whether to accept it and make
+  the edit (#2445).
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
   except where a numbered item after it and the lines under it would then be read into it. Where
   its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
@@ -2530,7 +2536,7 @@ caret before the opener or after the carrier, the split goes in front of the ope
 after the carrier is the same place to the eye, and the edit is made and judged there. Where that
 write would take another person's mark in (a callout's first item), the edit is written as before,
 and refused. A task's caret after the carrier is still asked about, since the new item's box with
-nothing after it reads otherwise (#2500).
+nothing after it reads otherwise (#2500). Where their deletion is all of the item's text, with nothing after it but markers, the split goes after it, and the deletion stays in its item (#2539). Where only spaces stand between their deletions and the item's text (`- <!--del k3x9 pw-->‸ more`), the newest view reads those spaces as the item's prefix, where no marker stands. The split goes past the spaces, behind their deletion, which stays in its item: `- <!--del k3x9 pw--> <!--split m2bd-->`⏎`- more`. That is the same place to the eye. Only their deletions may stand there, and only spaces, not a tab. With a tab, or with another kind of change of theirs there, this rule does not apply, and the break is written as without it. In a task, whose box starts the item's text, a line can't be joined again behind their markers. So the split goes in front of their opener, as above, with the spaces and the text going down with their change. Typed inside the spaces, the split stands where it was typed: `- [ ] <!--del k3x9 pw--> <!--split m2bd-->`⏎`- [ ]  more` (#2586, #2595).
 
 **A blank line and an item in an item's text.** An empty item can't start a list under a line of
 text, so Return at the start of the first item of a list that stands under the text of its own

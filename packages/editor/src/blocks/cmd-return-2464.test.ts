@@ -23,7 +23,8 @@ describe('an opener in the older form gets its line, its text kept (format §3.3
     ['⌘↩', ['Mod-Enter'], true, '- <ins>⏎  One</ins><split>⏎- ⏎- Next'],
     ['⌘↩', ['Mod-Enter'], false, '- <ins>⏎  One</ins>⏎- ⏎- Next'],
     ['Return', ['Enter'], true, '- <ins>⏎  One</ins><split>⏎- ⏎- Next'],
-    ['⇧↩ ↩ ⌘Z', ['Shift-Enter', 'Enter', 'Mod-z'], false, '- <ins>⏎  One</ins>⏎- Next'],
+    // Undo back to the file as it was opened gives back its bytes, the older form included (#2572).
+    ['⇧↩ ↩ ⌘Z', ['Shift-Enter', 'Enter', 'Mod-z'], false, '- <ins>One</ins>⏎- Next'],
   ];
   for (const [keys, steps, tc, file] of ROWS)
     for (const crlf of [false, true]) {
