@@ -144,6 +144,25 @@ describe('a list marker typed at a sub-item’s text start, Bo’s insertion bes
       '[ ] ',
       `- pw ${BO}\r\n  - [ ] <!--fmt ID was=ul-->\r\n    sw<!--/ID-->\r\n`,
     ],
+    // A numbered sub-item keeps its number, and its lines its width (#2470).
+    [
+      '`[ ] `, a numbered sub-item',
+      `- pw ${BO}\n  1. sw\n`,
+      '[ ] ',
+      `- pw ${BO}\n  1. [ ] <!--fmt ID was=ol-->\n     sw<!--/ID-->\n`,
+    ],
+    [
+      '`[ ] x`, a numbered sub-item',
+      `- pw ${BO}\n  1. sw\n`,
+      '[ ] x',
+      `- pw ${BO}\n  1. [ ] <!--ins ID-->\n     x<!--/ID--><!--fmt ID was=ol-->sw<!--/ID-->\n`,
+    ],
+    [
+      '`[x] `, a numbered sub-item with `)`, CRLF',
+      `- pw ${BO}\r\n  1) sw\r\n`,
+      '[x] ',
+      `- pw ${BO}\r\n  1) [x] <!--fmt ID was=ol=1)\\x20-->\r\n     sw<!--/ID-->\r\n`,
+    ],
   ];
   for (const [what, body, keys, after] of BOXES) {
     it(`a task’s box, ${what}: the item’s change of type, Bo’s insertion outside it, nothing asked`, async () => {
@@ -151,6 +170,9 @@ describe('a list marker typed at a sub-item’s text start, Bo’s insertion bes
       await typeKeys(editor, keys);
       expect(asked).toEqual([]);
       expect(bodyOf(editor)).toBe(after);
+      // The file reads a box, as its newest view does: the box and a space after the marker, no
+      // marker of a change between (#2470).
+      expect(bodyOf(editor)).toMatch(/^[ \t>]*(?:[-*+]|\d{1,9}[.)]) \[[ xX]\] /m);
     });
   }
 
@@ -177,6 +199,32 @@ describe('a list marker typed at a sub-item’s text start, Bo’s insertion bes
       await typeKeys(editor, keys);
       expect(asked).toEqual([ASKED]);
       expect(bodyOf(editor)).toBe(after);
+    });
+  }
+
+  // Make Edit on the box in a quote (#2470): the box the person typed, all in their own pending
+  // insertion, and the space are the item's text, Bo's insertion live and his. A box in a mark is no
+  // box to any reader, and the space after its closer would follow `<`.
+  // [what, the body, the keys, the body after Make Edit]
+  const MADE: [string, string, string, string][] = [
+    ['`[ ] `', `> - pw ${BO}\n>   - sw\n`, '[ ] ', `> - pw ${BO}\n>   - [ ] sw\n`],
+    [
+      '`[ ] x`, the letter after the box tracked',
+      `> - pw ${BO}\n>   - sw\n`,
+      '[ ] x',
+      `> - pw ${BO}\n>   - [ ] <!--ins ID-->\n>     x<!--/ID-->sw\n`,
+    ],
+    ['`[x] `', `> - pw ${BO}\n>   - sw\n`, '[x] ', `> - pw ${BO}\n>   - [x] sw\n`],
+    ['`[ ] `, CRLF', `> - pw ${BO}\r\n>   - sw\r\n`, '[ ] ', `> - pw ${BO}\r\n>   - [ ] sw\r\n`],
+  ];
+  for (const [what, body, keys, after] of MADE) {
+    it(`a task’s box in a quote, ${what}: asked, and Make Edit writes a box that reads as one`, async () => {
+      const { editor, asked } = load(body, 'make');
+      await typeKeys(editor, keys);
+      expect(asked).toEqual([ASKED]);
+      expect(bodyOf(editor)).toBe(after);
+      expect(bodyOf(editor)).toMatch(/^> {3}- \[[ xX]\] /m);
+      expect(editor.getDoc()).toContain('zbb9: {by: bo');
     });
   }
 

@@ -10536,7 +10536,8 @@ function boxAsTask(
   const mark = parsed.marks.find((m) => m.id === id);
   if (!mark || mark.kind !== 'ins' || mark.entry.by !== ctx.author.handle) return undefined;
   const marker = lead[0].trimEnd().replace(/^[ \t>]*/, '');
-  if (!/^[-*+]$/.test(marker)) return undefined;
+  const numbered = /^\d{1,9}[.)]$/.test(marker);
+  if (!/^[-*+]$/.test(marker) && !numbered) return undefined;
   try {
     const base = applyChanges(text, reject(text, id));
     const at = start;
@@ -10544,6 +10545,23 @@ function boxAsTask(
     const range = { from: at, to: end < 0 ? base.length : end };
     const made = trackedFormat(base, range, { kind: 'block', to: 'task' }, ctx);
     let out = applyChanges(base, made.changes);
+    // A numbered item keeps its number, as typing the box in it does (`1. [ ] sw`, #2470): the Task
+    // command's bullet is the item's marker again, and the lines under it take its width.
+    if (numbered) {
+      const fmt = made.markIds[0];
+      const bullet = out.slice(from).match(/^([ \t>]*)([-*+]) \[ \] /);
+      const closer = fmt === undefined ? -1 : out.indexOf(`<!--/${fmt}-->`, from);
+      if (!fmt || !bullet || closer < 0) return undefined;
+      const wider = ' '.repeat(marker.length - bullet[2]!.length);
+      const head = from + bullet[1]!.length;
+      const lines = out
+        .slice(head + 1, closer)
+        .replace(/\n([ \t>]*)/g, (_, indent: string) => `\n${indent}${wider}`);
+      out = out.slice(0, head) + marker + lines + out.slice(closer);
+      // Rejected, the item as it was, its number too.
+      const body = (t: string) => t.slice(0, parse(t).ledgerRange?.from ?? t.length);
+      if (body(applyChanges(out, reject(out, fmt))) !== body(base)) return undefined;
+    }
     // A checked box (`[x]`, `[X]`): the task's new syntax checked, in the same format change, whose
     // rejection writes the bullet back whatever the box.
     const check = own[2]?.[1] ?? ' ';

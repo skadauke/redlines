@@ -662,6 +662,18 @@ refused ("This item's text is a heading, read so from the line under it: a box i
 be tracked."), and the editor offers to make it with Track Changes off, which writes the box as the
 heading's text (#2027).
 
+A task's box typed at the start of a nested item's text, beside another person's pending change in
+the item it is nested in or in a sibling, is the item's change of type, as the Task command writes
+it, their change outside it (`- pw <!--ins…-->bo<!--/…-->⏎  - [ ] <!--fmt k3x9 was=ul-->⏎    sw<!--/k3x9-->`,
+#2439). A numbered item keeps its number, and the lines under it its width (`1. [ ] <!--fmt k3x9
+was=ol-->⏎     sw<!--/k3x9-->`); rejected, the item is as it was (#2470). In a quote no change of
+type is written, and the edit is asked about. With Track Changes off, the space that completes a
+box all in the author's own pending insertion at an item's text start (`- <!--ins a-->⏎  [ ]<!--/a-->‸sw`)
+writes the box and the space as the item's text, the insertion taken in: a box in a mark is no box
+to any reader, and the space after its closer would follow `<` (#2470). Tested:
+`item-box-theirs.test.ts` of `packages/format`, `item-marker-theirs.test.ts` of
+`packages/editor/src/tracked`.
+
 An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
 list (#1601): its marker is all there is to change, and it is written as the list's other items are
 (`- a⏎- ⏎- c` to `1. a⏎1. ⏎1. c`; a bare `-` gets its space). Only where Markdown reads it as an item
