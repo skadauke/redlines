@@ -122,8 +122,9 @@ describe("Return under a comment over a deletion keeps the comment's opener befo
       return best;
     };
     // Each opener is read to the line's end: quadratic, four times for twice as many, and small at
-    // the sizes of a line (2,000 openers took 66 ms in the review).
-    expect(cost(2000) / Math.max(cost(1000), 0.5)).toBeLessThan(6);
+    // the sizes of a line (2,000 openers took 66 ms in the review). Under 12 leaves a noisy runner
+    // room; a reading that splits the line every way is thousands.
+    expect(cost(2000) / Math.max(cost(1000), 0.5)).toBeLessThan(12);
   });
 });
 

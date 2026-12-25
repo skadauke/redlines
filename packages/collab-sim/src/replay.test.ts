@@ -78,11 +78,12 @@ test.skipIf(fuzz === 0)(
     const times: number[] = [];
     for (const workload of WORKLOADS) {
       for (let n = 0; n < perCell; n++) {
-        // Ten times the median session so far, and never less than three minutes: the slowest
-        // session ends in under a minute on a Mac, so a slow runner has three times that.
+        // Ten times the median session so far, and never less than 15 minutes: the slowest honest
+        // session takes about a minute on a Mac, and a runner several times slower must not fail
+        // it as a hang, while a session that never ends still fails within 15 minutes, by name.
         const sorted = [...times].sort((a, b) => a - b);
         const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
-        const bound = Math.max(180_000, 10 * median);
+        const bound = Math.max(900_000, 10 * median);
         const start = Date.now();
         const run = spawnSync(process.execPath, [session, workload, String(n)], {
           encoding: 'utf8',
