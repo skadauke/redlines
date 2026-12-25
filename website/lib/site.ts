@@ -71,7 +71,7 @@ export const aiDocs = {
   body: `Plans, specs and reports from agents arrive as \`.md\` files, and most apps show them as code. ${name} shows a formatted document you can edit.`,
   points: [
     'Open any `.md` file and read it formatted, with tables, images, task lists and syntax-colored code. HTML that GitHub draws, such as inline tags and collapsible sections, is drawn the same way.',
-    'Edit it like a document: a toolbar you summon with the wrench, for formatting, tables, lists and images, with every command in a searchable palette, find and replace, a file sidebar. Move a block with ⌥↑ and ⌥↓, or drag it to a drop line.',
+    'Edit it like a document: a toolbar you summon with a right-click or ⇧⌘P, for formatting, tables, lists and images, with every command in a searchable palette, find and replace, a file sidebar. Move a block with ⌥↑ and ⌥↓, or drag it by the handle beside it to a drop line.',
     'Drop images from Finder, align them, crop them to a copy in your images folder, and let an agent write their alt text. Their sizes are known before they load, so the page doesn’t jump. Save As and Move To take them along.',
     'Open a Word or Google Docs `.docx` with its tracked changes, comments and pictures, or export to Word with real tracked changes and comments. Copy out to either keeps headings, lists, checklists, tables with their alignment, code and pictures. Pasted in, headings, lists, tables and code arrive as clean Markdown.',
     'Print, or Export as PDF: the document as it reads, set for paper.',
@@ -295,6 +295,10 @@ export const sound = {
       {
         title: 'Grid tables',
         body: 'In `.qmd` and `.Rmd` files, a few shapes of grid table in a list item or a quote are not recognized, and an edit in one can break the table.',
+      },
+      {
+        title: 'Keys right beside a co-author’s change',
+        body: 'Some keys typed right beside another person’s pending change, at the start of a list item, in a quote, at a hard break or over a selection, can fold their change into yours, or read differently in some order of decisions. Others are asked about where a sound tracked change exists. Each is an open issue.',
       },
       {
         title: 'Large edits',
