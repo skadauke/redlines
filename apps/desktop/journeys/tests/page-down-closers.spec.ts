@@ -24,6 +24,32 @@ const SHAPES: Record<string, (tail: string) => string> = {
     `${FILLER(40)}\n\nb${tail}\n\n- [ ] item after the short row\n\nAfter.\n`,
 };
 
+/**
+ * Scrolls the editor so that the top of the caret's row stands at `share` of the window's height
+ * (or as near as the scroll goes), and waits for the editor to draw it there.
+ */
+async function standCaretAt(j: Journey, share: number): Promise<void> {
+  await j.page.evaluate((share) => {
+    const { view } = window.__redlines!.editor;
+    const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
+    const caret = view.coordsAtPos(view.state.selection.main.head, 1);
+    if (!caret) throw new Error('the caret is not drawn');
+    const top = scroller.getBoundingClientRect().top;
+    scroller.scrollTop += caret.top - top - share * scroller.clientHeight;
+  }, share);
+  await j.settle();
+}
+
+/**
+ * Where the caret's row stands when ⇟ is pressed, as a share of the window's height. Where ⇟ lands
+ * depends on it (#2636): with the caret low in the window, a page that ends on the nested item's row
+ * lands a column short of the goal, or is taken back to the short row, in both documents. Left to
+ * the place's scroll, the standing was what the load made it, and the comparison failed now and
+ * then; set here, high in the window where ⇟ lands on the goal in every look, the landings of both
+ * documents are measured from the same standing. `the caret low in the window` pins the fault.
+ */
+const HIGH = 0.1;
+
 /** The line and column each ⇟ from the start of each filler line lands on. */
 async function landings(j: Journey, column: number): Promise<string[]> {
   const text = await j.cmText();
@@ -31,9 +57,9 @@ async function landings(j: Journey, column: number): Promise<string[]> {
   for (let i = 1; i <= 40; i++) {
     const at = text.indexOf(`Filler line ${i} `) + column;
     await j.place(at);
-    // Scrolled to the caret first: a page is measured from where the view stands, and the place's
-    // scroll is drawn a frame later (a ⇟ sent before it landed at column 0, once, under load).
-    await j.settle();
+    // A page is measured from where the view stands: the caret's row high in the window, and
+    // drawn there, before the press (a ⇟ sent before the place's scroll landed at column 0, once).
+    await standCaretAt(j, HIGH);
     await j.press('PageDown');
     const caret = await j.caret();
     // The short row is the one whose hidden closers the move may be taken back to.
@@ -78,6 +104,45 @@ for (const [name, shape] of Object.entries(SHAPES)) {
     });
   }
 }
+
+/**
+ * Wrong at the Epic's head (#2636): in a document just opened, with the caret's row low in the
+ * window, ⇟ from the filler line whose page ends on the nested item's row lands at column 4, the
+ * start of the item's text, where the same ⇟ from high in the window lands at column 5, under the
+ * goal. Held as an expected failure until #2636 is fixed. Low is the caret's row at 80% of the
+ * window's height: past the band where the move is taken back to the short row, at 100% and at 200%.
+ * The line is found in one window, and pressed from in another just opened: once a ⇟ from high in
+ * the window has drawn the lines below, the same ⇟ from low lands under the goal.
+ */
+const LOW = 0.8;
+
+test('⇟ with the caret low in the window lands under the goal on a nested item, goal column 6 (#2636)', async ({
+  start,
+}) => {
+  test.fail(true, '#2636');
+  const j = await start({ doc: SHAPES['a nested item']!('x'), tracking: false, view: 'clean' });
+  const text = await j.cmText();
+  const column = 6;
+  // The filler line whose page ends on the item's row, found from high in the window.
+  let from = 0;
+  for (let i = 1; i <= 40 && !from; i++) {
+    await j.place(text.indexOf(`Filler line ${i} `) + column);
+    await standCaretAt(j, HIGH);
+    await j.press('PageDown');
+    const caret = await j.caret();
+    if (caret.lineText.startsWith('  - item after')) {
+      expect(caret.column, 'from high in the window').toBe(5);
+      from = i;
+    }
+  }
+  expect(from, 'a page from a filler line ends on the item row').toBeGreaterThan(0);
+  const low = await start({ doc: SHAPES['a nested item']!('x'), tracking: false, view: 'clean' });
+  await low.place(text.indexOf(`Filler line ${from} `) + column);
+  await standCaretAt(low, LOW);
+  await low.press('PageDown');
+  const caret = await low.caret();
+  expect([caret.lineText, caret.column]).toEqual(['  - item after the short row', 5]);
+});
 
 // #650, found in WebKit: the band of goal columns where a point in an item's indent resolves to the
 // start of the item's line, the far edge of the hidden range before it, lies right of a short row's
