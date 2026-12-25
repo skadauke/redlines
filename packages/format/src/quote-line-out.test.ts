@@ -9,7 +9,7 @@ import { trackedFormat, untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, expectEachLineOldOrNew, file } from './test-helpers.ts';
 import { newestView } from './views.ts';
 
 const OFF: FormatOp = { kind: 'quote', on: false };
@@ -18,7 +18,8 @@ const IDS = ['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc'];
 interface Shape {
   name: string;
   body: string;
-  /** Whether Track Changes off takes the paragraph out (or refuses, as a caret on the line does). */
+  /** Whether Track Changes off takes the paragraph out (or refuses, as a caret on the line does).
+   * The callouts were refused until #2423 mapped a range's end through a decision (`commutes`). */
   written: boolean;
 }
 
@@ -30,16 +31,16 @@ for (const who of ['ada', 'bo'] as const) {
     { name: 'deletion', body: '> w <!--del g6q2-->a\n> x<!--/g6q2--> y', written: true },
     {
       // Rejected, the replacement leaves `beta` in the callout's paragraph, where accepted it
-      // leaves two lines: the paragraph can't leave the callout the same way in both.
+      // leaves two lines: the callout leaves as a whole, alike in both (#2423).
       name: 'replacement in a callout',
       body: '> [!NOTE]\n> w <!--sub g6q2 beta-->alpha\n> x<!--/g6q2-->',
-      written: false,
+      written: true,
     },
     {
       // Seed 275 of quote-level.test.ts at 300 draws, step 3, the callout alone.
       name: 'seed 275',
       body: '> [!CAUTION]\n> 😀 <!--sub g6q2 beta delta-->alpha\n> x<!--/g6q2--> a-b\n> éclair\n> 42',
-      written: false,
+      written: true,
     },
   ];
   for (const shape of shapes) SHAPES.push({ ...shape, name: `${who}'s ${shape.name}`, who });
@@ -92,6 +93,7 @@ describe('Quote off on a line a change reaches into (#2254)', () => {
             return;
           }
           expectSound(label, applyChanges(doc, changes));
+          expectEachLineOldOrNew(label, doc, applyChanges(doc, changes));
         });
       }
     }

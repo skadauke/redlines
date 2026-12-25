@@ -194,7 +194,8 @@ export const MENUS: readonly MenuSpec[] = [
       one({ command: 'block.ul', icon: 'bullets', caption: 'List' }),
       one({ command: 'block.ol', icon: 'numbers' }),
       one({ command: 'block.task', icon: 'checkboxes' }),
-      // Where they can run: a checklist's item, an item of a list.
+      // Where they can run: Check on a checklist's item; Indent and Outdent in an item of a list,
+      // and in a quote's own block, where they change its level (#2388).
       one({ command: 'block.check', icon: 'check', onlyWhenOn: true }),
       [
         { command: 'block.indent', icon: 'indent', label: 'Indent', onlyWhenOn: true },

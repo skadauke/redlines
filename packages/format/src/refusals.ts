@@ -1530,6 +1530,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a notice that tells, or shows an error that has its own tier',
   ],
   [
+    'plugins/formatting/src/index.ts',
+    'QUOTE_DEEPEST',
+    'disable',
+    'Tab at six quote levels does nothing and says why, as Indent is grayed with the same words (#2423)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'QUOTE_ALERT_TYPE',
+    'disable',
+    "Tab on an alert's type line does nothing and says why, as Indent is grayed with the same words (#2423)",
+  ],
+  [
     'plugins/review/src/index.ts',
     'NO_CHANGE',
     'disable',

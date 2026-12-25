@@ -39,6 +39,8 @@ import {
   prefixLength,
   scaffold,
 } from './blocks.ts';
+import { blankAfter, blankBefore } from './blank-lines.ts';
+import { excerptOf, type Excerpt } from './excerpt.ts';
 import { leadKept } from './lead-kept.ts';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
@@ -46,6 +48,7 @@ import { readHtml } from './micromark-read.ts';
 import {
   addPerson,
   assertNoMarkup,
+  changesBetween,
   commitEdit,
   eolOf,
   inEol,
@@ -78,7 +81,6 @@ import { unitsOf } from './widen-units.ts';
 import type { Unit } from './widen-units.ts';
 import { foldsOwn, refusedFor, widenedCellFormat } from './table-widen.ts';
 import { THEIRS_FIRST } from './takes-in.ts';
-import { changesBetween } from './edit-support.ts';
 import {
   heardAsTables,
   ordersDifferNear,
@@ -86,6 +88,7 @@ import {
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   forgetWidenings,
+  readsOtherExactly,
   forgetWideningsBetween,
   Untrackable,
   widen,
@@ -136,7 +139,7 @@ import {
 import type { Place } from './inline.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { markerRanges } from './markers.ts';
-import { serializeLedger } from './ledger-write.ts';
+import { serializeLedger, setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
 import { scan } from './scan.ts';
 import { fineEdits as trackedEdits, type TrackedEdits } from './track.ts';
@@ -153,6 +156,7 @@ import type {
   TextChange,
 } from './types.ts';
 import { nameOf, untrackedEdit } from './untracked.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { newestView, originalView, originalViewOfText } from './views.ts';
 import type { UntrackedContext } from './untracked.ts';
 
@@ -2495,7 +2499,7 @@ export function trackedFormat(
 ): TrackedEdits {
   return withDialect(ctx.dialect, () =>
     op.kind === 'quote'
-      ? quoteTracked(text, range, op.on, ctx)
+      ? quoteTracked(text, range, op.on, ctx, op.deeper)
       : // Beside a grid table, never another person's change in the old text (#2289).
         besideGrid(
           text,
@@ -3305,7 +3309,7 @@ export function fineFormat(
 ): TrackedEdits {
   return withDialect(ctx.dialect, () =>
     op.kind === 'quote'
-      ? quoteTracked(text, range, op.on, ctx)
+      ? quoteTracked(text, range, op.on, ctx, op.deeper)
       : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
   );
 }
@@ -3331,7 +3335,7 @@ export function trackedFormatRanges(
     if (op.kind === 'quote') {
       const [range, ...more] = ranges;
       if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
-      return quoteTracked(text, range, op.on, ctx);
+      return quoteTracked(text, range, op.on, ctx, op.deeper);
     }
     const recorded = recordIds(ctx);
     try {
@@ -3374,18 +3378,157 @@ const PLAIN_LINES = /^(?! {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[-*_][ \t]*){3,}$|=+[ \t]
  *
  * @throws EditError where no unit holds the blocks: the editor asks to make it without tracking.
  */
-function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext): TrackedEdits {
+function quoteTracked(
+  text: string,
+  range: Range,
+  on: boolean,
+  ctx: EditContext,
+  deeper = false,
+): TrackedEdits {
   assertInText(text, range);
+  // In a long file, written and checked on the blocks around the range alone, with a ledger of
+  // their own marks: every check reads the file many times over, and the quote's write never
+  // reaches past its blocks (#2423's round 3: a key in a 0.5 MB file took 2.5 s, Shift-Tab 14 s).
+  const parsed = parse(text);
+  const part = excerpts
+    ? excerptOf(text, parsed, [{ ...range, insert: '' }], { blocks: 3 })
+    : undefined;
+  if (!part) return quoteTrackedIn(text, range, on, ctx, deeper);
+  const own = parse(part.text);
+  const small = smallOf(part, own);
+  const done = quoteTrackedIn(
+    small,
+    { from: part.toExcerpt(range.from), to: part.toExcerpt(range.to) },
+    on,
+    ctx,
+    deeper,
+  );
+  if (done.changes.length === 0) return done;
+  // The ids it drew are new in the whole file too; else the file is written whole.
+  const ids = new Set(Object.keys(parsed.ledger.marks));
+  if (done.markIds.some((id) => ids.has(id) && !own.ledger.marks[id])) {
+    return quoteTrackedIn(text, range, on, ctx, deeper);
+  }
+  // The blocks' change: the excerpt's blocks before and after the write, to the line breaks in
+  // front of the ledger, which the file's own ledger write sets (the writer can give the end of
+  // the body and the new ledger as one change).
+  const after = applyChanges(small, done.changes);
+  const body = blocksChange(part, small, after);
+  // The file's ledger, with the entries the write gave its new and changed marks (and people).
+  const written = parse(after).ledger;
+  const marks = { ...parsed.ledger.marks };
+  for (const id of [...done.markIds, ...done.extendedIds]) {
+    const entry = written.marks[id];
+    if (entry) marks[id] = entry;
+  }
+  const known = new Set(parsed.ledger.people.map((person) => person.handle));
+  const people = [
+    ...parsed.ledger.people,
+    ...written.people.filter((person) => !known.has(person.handle)),
+  ];
+  const bodyAfter = applyChanges(text, body);
+  let delta = 0;
+  for (const change of body) delta += change.insert.length - (change.to - change.from);
+  const ledgerChanges = setLedger(
+    bodyAfter,
+    normalizeLedger(bodyAfter, { ...parsed.ledger, people, marks }),
+  ).map((change) => ({ ...change, from: change.from - delta, to: change.to - delta }));
+  return { ...done, changes: [...body, ...ledgerChanges] };
+}
+
+/**
+ * The change of an excerpt's blocks that a write on its short file (`small`, giving `after`) makes,
+ * in the whole file's offsets: the blocks before and after, each to the line breaks in front of its
+ * ledger, their common start and end left out. None where they are the same.
+ */
+function blocksChange(part: Excerpt, small: string, after: string): TextChange[] {
+  const end = (t: string) => blocksEndOf(t, parse(t).ledgerRange?.from ?? t.length);
+  const a = small.slice(0, end(small));
+  const b = after.slice(0, end(after));
+  let lo = 0;
+  while (lo < a.length && lo < b.length && a[lo] === b[lo]) lo++;
+  let hi = 0;
+  while (
+    hi < a.length - lo &&
+    hi < b.length - lo &&
+    a[a.length - 1 - hi] === b[b.length - 1 - hi]
+  ) {
+    hi++;
+  }
+  if (lo === a.length - hi && lo === b.length - hi) return [];
+  return [
+    {
+      from: part.toFile(lo),
+      to: part.toFile(a.length - hi),
+      insert: b.slice(lo, b.length - hi),
+    },
+  ];
+}
+
+/**
+ * An excerpt with a ledger of its own marks only. Where it keeps none, its blocks and one line
+ * break, with no ledger, as a short file of them is: a ledger with no entries is taken out, and the
+ * line breaks it leaves would be the end of the body that a write takes in.
+ */
+function smallOf(part: Excerpt, own: Parsed): string {
+  const ledger = normalizeLedger(part.text, own.ledger);
+  const eol = part.text.includes('\r\n') ? '\r\n' : '\n';
+  if (Object.keys(ledger.marks).length === 0 && ledger.comments.length === 0) {
+    return part.text.slice(0, blocksEndOf(part.text, part.ledgerAt)) + eol;
+  }
+  return applyChanges(part.text, setLedger(part.text, ledger));
+}
+
+/** Where an excerpt's blocks end: before the line breaks in front of its ledger at `ledgerAt`. */
+function blocksEndOf(text: string, ledgerAt: number): number {
+  let end = ledgerAt;
+  while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
+  return end;
+}
+
+/** Whether a quote level in a long file is written on the blocks around the range alone. */
+let excerpts = true;
+
+/** `run` with every quote level written on the whole file, until what it returns settles: for the
+ * tests that hold the two alike (#2423's round 3). */
+export function withoutQuoteExcerpts<T>(run: () => T): T {
+  const was = excerpts;
+  excerpts = false;
+  let result: T;
+  try {
+    result = run();
+  } catch (error) {
+    excerpts = was;
+    throw error;
+  }
+  if (result instanceof Promise) {
+    return result.finally(() => {
+      excerpts = was;
+    }) as T;
+  }
+  excerpts = was;
+  return result;
+}
+
+/** `quoteTracked` on the file as it is given. */
+function quoteTrackedIn(
+  text: string,
+  range: Range,
+  on: boolean,
+  ctx: EditContext,
+  deeper: boolean,
+): TrackedEdits {
   const none: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
   const view = newestView(text);
   const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
   const read = parse(view.text);
-  const level = quoteLevel(view.text, read, at, on);
+  const level = quoteLevel(view.text, read, at, on, deeper);
   if (!level) return none;
   const edits = level.changes;
   const parsed = parse(text);
   const recorded = recordIds(ctx);
-  const apart = kindsApart(view.text, read, at, on);
+  // A deeper quote is in a quote, where no change of kind can say it.
+  const apart = deeper ? null : kindsApart(view.text, read, at, on);
   if (apart !== null) {
     try {
       const kinds = formatOrWidened(
@@ -3397,7 +3540,21 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
       // The same lines, but for a blank line the mark writes (under a thematic break, rule 2).
       const lines = (of: string) => of.replace(/\n{2,}/g, '\n');
       const written = applyChanges(text, kinds.changes);
-      if (kinds.changes.length > 0 && lines(newestView(written).text) === lines(apart)) {
+      // Never where it takes another person's mark into a payload (a quote taken off writes its
+      // blocks apart from their marks below, #2423).
+      const folds = !on && foldsOthers(parsed, written, ctx);
+      // Nor where its unit reaches past the quote's lines, into the block before it (a `>` with no
+      // space after it, whose light mark can't give the space back, #2423).
+      const from = view.map.toSource(level.lines.from, -1);
+      const past =
+        !on &&
+        kinds.changes.some((change) => change.from < from && !onlyMarkers(text, change, from));
+      if (
+        kinds.changes.length > 0 &&
+        !folds &&
+        !past &&
+        lines(newestView(written).text) === lines(apart)
+      ) {
         return kinds;
       }
     } catch (error) {
@@ -3406,6 +3563,18 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
   }
   try {
     const heardBefore = widenedSoFar();
+    const inner = deeper
+      ? innerWrite(text, edits, level.inner, recorded.replay(), parsed, ctx)
+      : null;
+    if (inner) return inner;
+    // A deeper level, or a quote taken off, never folds a pending mark into the quote's
+    // replacement (#2423): written apart from the marks first, then the unit that leaves other
+    // people's out, then asked about.
+    const keepsMarks = deeper || !on;
+    if (keepsMarks) {
+      const around = aroundMarks(text, view, edits, recorded.replay);
+      if (around) return around;
+    }
     // The ids it draws are drawn again by a write that leaves other people's marks out (below).
     const drawing = recordIds(recorded.replay());
     const done = widen(text, edits, drawing.ctx, true, level.lines);
@@ -3416,18 +3585,35 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
     // Quote alone would lose it (#2186). Refused as a block command's is, and asked about.
     if (foldsOwn(parsed, done.changes, ctx)) {
       forgetWidenings(heardBefore);
-      throw refusedFor(text, parsed, [range], { kind: 'quote', on }, ctx, done.changes);
+      throw refusedFor(
+        text,
+        parsed,
+        [range],
+        { kind: 'quote', on, ...(deeper ? { deeper } : {}) },
+        ctx,
+        done.changes,
+      );
     }
     // Where its old text holds another person's pending change, the write of the unit alone that
     // leaves theirs out is written, if one reads right (#2411); else this one stands, and the card
     // of the change says what it holds (#2325). The unit told of is the one written.
     const heardFirst = widenedSoFar();
     const kept = theirsKeptOut(text, edits, drawing.replay(true), done, level.lines);
-    if (kept && !foldsOwn(parsed, kept.changes, ctx)) {
+    // A deeper quote's write reads as its newest view line for line, as the oracle reads it, where
+    // the file did before: the replacement of an item's text, its opener on the marker's line, can
+    // stand where micromark reads no item, and a line break there shows (#2388).
+    const unsound = (changes: readonly TextChange[]) => deeper && readsOtherAfter(text, changes);
+    if (kept && !foldsOwn(parsed, kept.changes, ctx) && !unsound(kept.changes)) {
       forgetWideningsBetween(heardBefore, heardFirst);
       return kept;
     }
     forgetWidenings(heardFirst);
+    if (unsound(done.changes)) throw new Untrackable('no-unit', '');
+    // Asked about, where another person's mark would go into the old text: the editor names whose.
+    if (keepsMarks && othersHeld(parsed, done.held, ctx)) {
+      forgetWidenings(heardBefore);
+      throw new Untrackable('no-unit', '');
+    }
     // Inside another person's new text, the lines the unit begins with that stay as they were stay
     // theirs, in front of the replacement (#2002).
     return (
@@ -3439,6 +3625,260 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
     );
   } catch (error) {
     if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);
+    throw error;
+  }
+}
+
+/**
+ * A change of quote level written apart from every pending mark in its blocks (#2423): the lines
+ * between the marks replaced at the grain of the edit, so that each replacement ends before a mark
+ * and opens again after it where the blocks go on, and every mark stays outside a payload, live and
+ * its author's. `edits` are the changes of the newest view. Kept only where every mark of the file
+ * stands as it did, micromark reads the file as its newest view, every order of deciding the marks
+ * near it reads alike, accepting the new marks gives the newest view the level asks for, and
+ * rejecting them gives the file back; else null.
+ */
+export function aroundMarks(
+  text: string,
+  view: ReturnType<typeof newestView>,
+  edits: readonly TextChange[],
+  ctx: () => EditContext,
+): TrackedEdits | null {
+  return (
+    aroundMarksAt(text, view, edits, ctx(), false) ?? aroundMarksAt(text, view, edits, ctx(), true)
+  );
+}
+
+/**
+ * The most lines of the blocks a change of quote level is in, for the write parted around their
+ * marks (`aroundMarks`): every order of deciding the parts' marks is read over the blocks, 27
+ * readings for three marks. Tab in a one-paragraph quote of 39 lines took 105 ms (110 in CRLF) in a
+ * slot run at load 30, a third of 300 ms (#2423's round 3: 177 s for a quote of 2,000 lines, before
+ * its splits were taken out at once). Longer blocks are written as they were before the parted
+ * write, and never with another person's mark folded in; they are #2533's.
+ */
+export const PARTED_MOST_LINES = 40;
+
+/** `aroundMarks`, its parts as the edits reach, or (`whole`) each run on to its line's end. */
+function aroundMarksAt(
+  text: string,
+  view: ReturnType<typeof newestView>,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  whole: boolean,
+): TrackedEdits | null {
+  const parsed = parse(text);
+  const end = parsed.ledgerRange?.from ?? text.length;
+  const spans = parsed.marks
+    .flatMap((mark) =>
+      mark.segments.map((s) => ({ from: s.open.from, to: (s.close ?? s.open).to })),
+    )
+    .filter((span) => span.to <= end)
+    .toSorted((a, b) => a.from - b.from);
+  if (spans.length === 0) return null;
+  // The edits in the file: none of them may fall in a mark.
+  const placed: TextChange[] = [];
+  for (const edit of edits) {
+    const from = view.map.toSource(edit.from, -1);
+    const to = edit.to === edit.from ? from : view.map.toSource(edit.to, 1);
+    if (spans.some((span) => span.from < to && from < span.to)) return null;
+    if (spans.some((span) => span.from < from && from < span.to)) return null;
+    placed.push({ from, to, insert: edit.insert });
+  }
+  placed.sort((a, b) => a.from - b.from);
+  const first = placed[0];
+  const last = placed.at(-1);
+  if (!first || !last) return null;
+  // Blocks of more lines than PARTED_MOST_LINES are written as before #2423 (asked, or the unit's
+  // write that keeps their marks out): checking every order of the parts' marks reads the whole
+  // stretch a few dozen times, a few ms a line.
+  const blockFrom = blankBefore(text, Math.max(0, first.from - 2))?.from ?? 0;
+  const blockTo = blankAfter(text, last.to)?.from ?? end;
+  let lines = 0;
+  for (
+    let at = text.indexOf('\n', blockFrom);
+    at >= 0 && at < blockTo;
+    at = text.indexOf('\n', at + 1)
+  ) {
+    if (++lines > PARTED_MOST_LINES) return null;
+  }
+  // Only a mark in the edits' blocks parts them. With none there, the blocks are written as before
+  // the parted write, wherever else the file has marks: as in a file of those blocks alone, which
+  // the write in a long file is made on (#2423's round 3, found by the differential of the row
+  // grid with another person's marks fifty blocks away).
+  if (!spans.some((span) => span.from < blockTo && span.to > blockFrom)) return null;
+  // The stretch of the edits, parted at the marks in it: one replacement for each part with edits.
+  const cuts: Range[] = [];
+  let at = first.from;
+  for (const span of spans) {
+    if (span.to <= at || span.from >= last.to) continue;
+    if (span.from > at) cuts.push({ from: at, to: span.from });
+    at = Math.max(at, span.to);
+  }
+  if (at <= last.to) cuts.push({ from: at, to: last.to });
+  // A part runs on to the end of its line, short of a mark: an edit at a line's start alone would
+  // be a marker there (format §3.3), and the line's text takes the mark's place.
+  for (const cut of whole ? cuts : []) {
+    const stop = spans.find((span) => span.from >= cut.to)?.from ?? end;
+    const eol = text.indexOf('\n', cut.to);
+    const lineTo = eol < 0 ? end : text[eol - 1] === '\r' ? eol - 1 : eol;
+    cut.to = Math.max(cut.to, Math.min(lineTo, stop));
+  }
+  const parts: TextChange[] = [];
+  for (const cut of cuts) {
+    const inside = placed.filter((edit) => edit.from >= cut.from && edit.to <= cut.to);
+    if (inside.length === 0) continue;
+    const shifted = inside.map((edit) => ({
+      ...edit,
+      from: edit.from - cut.from,
+      to: edit.to - cut.from,
+    }));
+    parts.push({ ...cut, insert: applyChanges(text.slice(cut.from, cut.to), shifted) });
+  }
+  // An edit that a mark parts (one across a mark's edge) has no part to go in.
+  const counted = parts.reduce(
+    (n, part) => n + placed.filter((e) => e.from >= part.from && e.to <= part.to).length,
+    0,
+  );
+  if (counted !== placed.length) return null;
+  let done: TrackedEdits;
+  try {
+    done = trackedEdits(text, parts, ctx);
+  } catch (error) {
+    if (error instanceof EditError || error instanceof Untrackable) return null;
+    throw error;
+  }
+  // No split inside a paragraph: the line break the writer marks there is no block break, and the
+  // old text has it, so a split decided alone would join the two lines' words, which neither
+  // version has (#2423's round 2). The replacement holds both lines; its split is left out.
+  const written = withoutOwnSplits(text, done, parsed);
+  if (!written) return null;
+  done = written;
+  const after = applyChanges(text, done.changes);
+  const read = parse(after);
+  // Every mark of the file stands as it did, outside every payload.
+  const standing = new Set(read.marks.map((mark) => mark.id));
+  if (!parsed.marks.every((mark) => standing.has(mark.id))) return null;
+  const inPayload = new Set(payloadMarksOf(read).map((found) => found.mark.id));
+  if (parsed.marks.some((mark) => inPayload.has(mark.id))) return null;
+  const known = new Set(parsed.marks.map((mark) => mark.id));
+  const ids = read.marks.filter((mark) => !known.has(mark.id)).map((mark) => mark.id);
+  if (ids.length === 0) return null;
+  if (readsOtherMicromark(text, done.changes)) return null;
+  try {
+    // A split is decided with the replacement it parts.
+    const decided = read.marks.filter((mark) => !known.has(mark.id) && mark.kind !== 'split');
+    const deciding = decided.map((mark) => mark.id);
+    const accepted = applyChanges(after, acceptMarks(after, deciding));
+    const wanted = applyChanges(view.text, edits);
+    const got = newestView(accepted).text;
+    // A replacement that ends after a fence closes on a line of its own (§3.3), which accepted is a
+    // bare line of the quote at its end: the same quote, read alike.
+    const endless = (quoted: string) => quoted.replace(/^(?:> ?)+[ \t]*\r?\n(?=\r?\n|$)/gm, '');
+    if (got !== wanted && (endless(got) !== wanted || readHtml(got) !== readHtml(wanted))) {
+      return null;
+    }
+    const rejected = applyChanges(after, rejectMarks(after, deciding));
+    if (bodyText(rejected) !== bodyText(text)) return null;
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+  // From the blank line before the stretch to the one after it, in the file after the change.
+  let moved = last.to;
+  for (const change of done.changes) {
+    if (change.to <= last.to) moved += change.insert.length - (change.to - change.from);
+  }
+  const stop = read.ledgerRange?.from ?? after.length;
+  // (Blank lines as the format reads them, CRLF's too; a quote's blank `>` line is none.)
+  const next = blankAfter(after, moved)?.from;
+  const from = blankBefore(after, Math.max(0, first.from - 2))?.from ?? 0;
+  if (ordersReadNear(after, from, next === undefined ? stop : Math.min(next, stop)) !== 'alike') {
+    return null;
+  }
+  return { changes: done.changes, markIds: ids, extendedIds: [] };
+}
+
+/**
+ * `done` without the splits it writes, each taken out as accepting it does (the marker and its
+ * entry go, the line break stays), so that the replacement around them holds the line break as its
+ * old and new text both do. Null where accepting one fails.
+ */
+function withoutOwnSplits(text: string, done: TrackedEdits, parsed: Parsed): TrackedEdits | null {
+  const known = new Set(parsed.marks.map((mark) => mark.id));
+  let after = applyChanges(text, done.changes);
+  const splits = parse(after)
+    .marks.filter((mark) => mark.kind === 'split' && !known.has(mark.id))
+    .map((mark) => mark.id);
+  if (splits.length === 0) return done;
+  // All at once: one reading of the file, not one for each split, which a long quote has one of on
+  // every line (#2423's round 3: Tab in a quote of 2,000 lines took minutes).
+  try {
+    after = applyChanges(after, acceptMarks(after, splits));
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+  return {
+    changes: changesBetween(text, after),
+    markIds: done.markIds.filter((id) => !splits.includes(id)),
+    extendedIds: done.extendedIds,
+  };
+}
+
+/** Whether `change`, before `from`, is only the lines a mark's opener stands on (§3.3). */
+function onlyMarkers(text: string, change: TextChange, from: number): boolean {
+  return change.to <= from && /^(?:\r?\n)*$/.test(text.slice(change.from, change.to));
+}
+
+/** Whether `written` holds another person's mark of `parsed` in a payload. */
+function foldsOthers(parsed: Parsed, written: string, ctx: EditContext): boolean {
+  const inPayload = new Set(payloadMarksOf(parse(written)).map((found) => found.mark.id));
+  return parsed.marks.some((mark) => inPayload.has(mark.id) && mark.entry.by !== ctx.author.handle);
+}
+
+/** Whether `held`, the marks a replacement takes in, has another person's. */
+function othersHeld(parsed: Parsed, held: readonly string[], ctx: EditContext): boolean {
+  const ids = new Set(held);
+  return parsed.marks.some((mark) => ids.has(mark.id) && mark.entry.by !== ctx.author.handle);
+}
+
+/** A file's text before its ledger. */
+function bodyText(text: string): string {
+  const range = parse(text).ledgerRange;
+  return range ? text.slice(0, range.from).trimEnd() : text.trimEnd();
+}
+
+/** Whether `changes` leave a file that reads otherwise than its newest view, line for line, where
+ * `text` read as its own. */
+function readsOtherAfter(text: string, changes: readonly TextChange[]): boolean {
+  return !readsOtherExactly(text) && readsOtherExactly(applyChanges(text, changes));
+}
+
+/**
+ * A deeper quote written as the replacement of its own blocks, the quote around them left outside
+ * (#2388): the opener stands on a line of the quote of its own above them (format §3.3), so that
+ * another person's change in another block of the quote stays out of the old text. Kept only where
+ * it holds nobody else's change, none touches it at its edge, and it folds none of the author's own;
+ * else null, and the quote's write is made (§3.12).
+ */
+function innerWrite(
+  text: string,
+  edits: readonly TextChange[],
+  inner: Range | undefined,
+  by: EditContext,
+  parsed: Parsed,
+  ctx: EditContext,
+): TrackedEdits | null {
+  if (!inner) return null;
+  try {
+    const done = widen(text, edits, by, false, inner);
+    if (done.held.length > 0 || done.touchingOthers.length > 0) return null;
+    if (readsOtherAfter(text, done.changes)) return null;
+    if (done.folded.length > 0 || foldsOwn(parsed, done.changes, ctx)) return null;
+    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+  } catch (error) {
+    if (error instanceof Untrackable) return null;
     throw error;
   }
 }
@@ -4291,6 +4731,19 @@ function positionAfter(changes: readonly TextChange[], position: number): number
   return position + delta;
 }
 
+/** `position` after `changes`; one inside a change's span goes to its start (`assoc` -1) or its end. */
+function positionThrough(changes: readonly TextChange[], position: number, assoc: -1 | 1): number {
+  let delta = 0;
+  for (const change of changes) {
+    if (change.from >= position) break;
+    if (change.to > position) {
+      return change.from + delta + (assoc > 0 ? change.insert.length : 0);
+    }
+    delta += change.insert.length - (change.to - change.from);
+  }
+  return position + delta;
+}
+
 /**
  * The same change made directly: each piece of syntax goes through `untrackedEdit`'s rules, as typed
  * or deleted text, so that it stays outside pending insertions, and makes no mark. It refuses what
@@ -4305,6 +4758,36 @@ export function untrackedFormat(
   op: FormatOp,
   ctx: UntrackedContext = {},
 ): TextChange[] {
+  // A quote level in a long file: made on the blocks around the range alone, as `quoteTracked`
+  // writes it (#2423's round 3), with the file's ledger kept but for the entries of marks it ends.
+  if (op.kind === 'quote' && excerpts) {
+    const parsed = parse(text);
+    const part = excerptOf(text, parsed, [{ ...range, insert: '' }], { blocks: 3 });
+    if (part) {
+      const small = smallOf(part, parse(part.text));
+      const made = untrackedFormat(
+        small,
+        { from: part.toExcerpt(range.from), to: part.toExcerpt(range.to) },
+        op,
+        ctx,
+      );
+      const after = applyChanges(small, made);
+      const body = blocksChange(part, small, after);
+      // The ledger is written again only where the edit changed the excerpt's (a mark it ends).
+      const ledgerOf = (t: string) => {
+        const range = parse(t).ledgerRange;
+        return range ? t.slice(range.from) : '';
+      };
+      if (ledgerOf(small) === ledgerOf(after)) return body;
+      const bodyAfter = applyChanges(text, body);
+      let delta = 0;
+      for (const change of body) delta += change.insert.length - (change.to - change.from);
+      const ledgerChanges = setLedger(bodyAfter, normalizeLedger(bodyAfter, parsed.ledger)).map(
+        (change) => ({ ...change, from: change.from - delta, to: change.to - delta }),
+      );
+      return [...body, ...ledgerChanges];
+    }
+  }
   const grid = withDialect(ctx.dialect, () =>
     gridFormatted(text, range, op, (part) =>
       formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
@@ -4407,10 +4890,11 @@ function quotePlan(
   range: Range,
   on: boolean,
   author: Person | undefined,
+  deeper = false,
 ): { blocks: Block[] } {
   assertInText(text, range);
   const parsed = parse(text);
-  const changes = quoteLevelEdits(text, parsed, range, on);
+  const changes = quoteLevelEdits(text, parsed, range, on, deeper);
   const first = changes[0];
   const last = changes.at(-1);
   if (!first || !last) return { blocks: [] };
@@ -4433,7 +4917,7 @@ function quotePlan(
   const block: Block = { steps: [step], region, typing: false };
   if (
     !text.slice(lines.from, lines.to).includes('<!--') ||
-    commutes(text, parsed, range, on, changes)
+    commutes(text, parsed, range, on, changes, deeper)
   ) {
     block.plain = changes;
   }
@@ -4453,6 +4937,7 @@ function commutes(
   range: Range,
   on: boolean,
   changes: readonly TextChange[],
+  deeper = false,
 ): boolean {
   const first = changes[0];
   const last = changes.at(-1);
@@ -4479,8 +4964,16 @@ function commutes(
       try {
         const decided = applyChanges(text, decide(text, mark.id));
         const moved = decide(text, mark.id);
-        const at = { from: positionAfter(moved, range.from), to: positionAfter(moved, range.to) };
-        const then = applyChanges(decided, quoteLevelEdits(decided, parse(decided), at, on));
+        // An end in the text the decision takes away goes to where that text stood (#2423): the
+        // range still touches the blocks it touched.
+        const at = {
+          from: positionThrough(moved, range.from, -1),
+          to: positionThrough(moved, range.to, 1),
+        };
+        const then = applyChanges(
+          decided,
+          quoteLevelEdits(decided, parse(decided), at, on, deeper),
+        );
         const now = applyChanges(quoted, decide(quoted, mark.id));
         if (newestView(now).text !== newestView(then).text) return false;
         if (parse(now).warnings.length > warnings) return false;
@@ -4672,7 +5165,7 @@ function formatUntrackedOnce(
   if (folded) return folded;
   const { blocks } =
     op.kind === 'quote'
-      ? quotePlan(text, range, op.on, ctx.author)
+      ? quotePlan(text, range, op.on, ctx.author, op.deeper)
       : planFormat(text, range, op, false, ctx.author);
   // Blocks that hold no marker have no decision to read: the lines are written as they are.
   const [quote] = op.kind === 'quote' ? blocks : [];

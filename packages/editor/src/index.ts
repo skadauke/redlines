@@ -264,7 +264,7 @@ export {
   type DocumentViewKind,
 } from './clipboard/document-html.ts';
 export { indentItems } from './blocks/keys.ts';
-export { indentReason } from './blocks/tab.ts';
+export { indentReason, QUOTE_ALERT_TYPE, QUOTE_DEEPEST, quoteTabAt } from './blocks/tab.ts';
 export {
   askingAhead,
   commandsSettled,

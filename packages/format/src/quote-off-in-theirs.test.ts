@@ -102,13 +102,6 @@ describe('where no lead is kept, the whole unit’s write stands, byte for byte'
       '<!--sub b9xx Old text.-->\n\n> [a]: http://x.org\n>\n> u002 u003 [a]<!--/b9xx-->\n',
       'u003',
     ],
-    // Bo's insertion holds the quote with a paragraph above it: Quote off widens to his whole
-    // insertion before any lead could be kept, as it did (#2002 keeps its step 3 for #2252).
-    [
-      'Bo’s insertion holding a paragraph and the quote',
-      'Intro.\n\n<!--ins b9xx-->Added para.\n\n> # u000 eb000 u001\n>\n> u002 u003<!--/b9xx-->\n',
-      'u003',
-    ],
     ['a quote that is nobody else’s new text', '> # Head word\n>\n> Body text.\n', 'Body'],
   ];
   for (const [name, body, caret] of SAME) {
@@ -118,4 +111,22 @@ describe('where no lead is kept, the whole unit’s write stands, byte for byte'
       expect(after).toBe(whole);
     });
   }
+
+  // Bo's insertion holds the quote with a paragraph above it: the whole unit's write was Bo's
+  // whole insertion in the old text of Ada's replacement, Bo's mark folded. A quote level never
+  // writes a replacement that holds another person's pending mark (#2423): it asks, kept lead or
+  // not (#2002 keeps its step 3 for #2252). Bo's opener stands alone on its line (§3.3), so that the
+  // file is well-formed. A narrower write holds here (Ada's opener at the end of the kept heading
+  // line, inside his insertion): it is #2533's, a row there.
+  it('Bo’s insertion holding a paragraph and the quote: asked, kept lead or not', () => {
+    const body =
+      'Intro.\n\n<!--ins b9xx-->\nAdded para.\n\n> # u000 eb000 u001\n>\n> u002 u003<!--/b9xx-->\n';
+    for (const eol of ['\n', '\r\n']) {
+      expect(parse(file(body, { b9xx: 'bo' }).replaceAll('\n', eol)).warnings).toEqual([]);
+      expect(() => quoteOff(body, 'u003', eol)).toThrow(/can't be taken out of their quote/);
+      expect(() => withoutLeadKept(() => quoteOff(body, 'u003', eol))).toThrow(
+        /can't be taken out of their quote/,
+      );
+    }
+  });
 });

@@ -14,14 +14,25 @@ import { QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
+import { readHtml } from './micromark-read.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
 import { scan } from './scan.ts';
 import { fuzzCount, fuzzTimeout, listDocument, randomDocument, seeded } from './random-docs.ts';
-import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
+import { ada, bodyOf, context, expectEachLineOldOrNew, file, thread } from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
-const IDS = ['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc'];
+/** Ids enough for a write that tries several forms (#2423): a level deeper parted around three marks
+ * of a paragraph tries its parts as the edits reach, then to the lines' ends, then the unit, and
+ * draws twelve before it asks (seed of the 300-draw run, a callout with three marks in one block). */
+const IDS = [
+  ...['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc', 'q4wn', 'z8tk', 'f3hm', 'j6ry', 'b9dx'],
+  ...Array.from(
+    { length: 30 },
+    (_, i) => `w${'bcdfghjkmn'[i % 10]}${'23456789'[Math.floor(i / 10)]}t`,
+  ),
+];
 const ON: FormatOp = { kind: 'quote', on: true };
 const OFF: FormatOp = { kind: 'quote', on: false };
 
@@ -218,6 +229,8 @@ function expectHolds(label: string, before: string, changes: TextChange[]): void
   }
   if (soundBefore) expectEveryOrderRead(label, after);
   else expect(readAs(bodyOf(after)), label).toBe(readAs(newestView(after).text));
+  // Each new mark decided alone, then the rest: every line its old or its new text (#2423).
+  if (soundBefore) expectEachLineOldOrNew(label, before, after);
   const read = parse(before);
   const known = new Set(Object.keys(read.ledger.marks));
   const live = new Set(parse(after).marks.map((mark) => mark.id));
@@ -631,7 +644,7 @@ function quoteDraw({
   label: string;
 }): 'none' | 'written' | 'asked' {
   if (op.kind !== 'quote') throw new TypeError('A quote level is drawn.');
-  const wanted = applyChanges(doc, quoteLevelEdits(doc, parse(doc), range, op.on));
+  const wanted = applyChanges(doc, quoteLevelEdits(doc, parse(doc), range, op.on, op.deeper));
   // Track Changes off writes the lines.
   const untracked = untrackedFormat(doc, range, op, { author: ada });
   expect(applyChanges(doc, untracked), label).toBe(wanted);
@@ -646,7 +659,7 @@ function quoteDraw({
     return 'asked';
   }
   const after = applyChanges(doc, changes);
-  const apart = op.on ? quotesApart(doc, doc, untracked, after) : undefined;
+  const apart = op.on && !op.deeper ? quotesApart(doc, doc, untracked, after) : undefined;
   expect(shown(newestView(after).text), label).toBe(shown(apart ?? wanted));
   expectHolds(label, doc, changes);
   return 'written';
@@ -809,4 +822,538 @@ describe('a quote level over random documents', () => {
     },
     fuzzTimeout(600_000, 60),
   );
+});
+
+// A quote one level deeper (#2388, Tab in a quote): the blocks of the innermost quote that the range
+// touches get one more `>` there, and the quote is parted around them.
+const DEEPER: FormatOp = { kind: 'quote', on: true, deeper: true };
+
+const DEEPENED: Shape[] = [
+  [
+    'a paragraph after a blank line of the quote',
+    '> The keeper wrote:\n>\n> Cotton wicks.\n',
+    'Cotton',
+    undefined,
+    '> The keeper wrote:\n>\n> > Cotton wicks.\n',
+  ],
+  [
+    'a paragraph between two others',
+    '> One.\n>\n> Two.\n>\n> Three.\n',
+    'Two',
+    undefined,
+    '> One.\n>\n> > Two.\n>\n> Three.\n',
+  ],
+  [
+    'a paragraph right before a list of the quote',
+    '> Needs:\n> - wicks\n> - oil\n',
+    'Needs',
+    undefined,
+    '> > Needs:\n>\n> - wicks\n> - oil\n',
+  ],
+  [
+    'a paragraph and a list, selected',
+    '> Needs:\n>\n> - wicks\n> - oil\n',
+    'Needs',
+    'oil',
+    '> > Needs:\n> >\n> > - wicks\n> > - oil\n',
+  ],
+  [
+    'a quote in a list item: the quote, never the item',
+    '- > Cotton wicks.\n- oil\n',
+    'Cotton',
+    undefined,
+    '- > > Cotton wicks.\n- oil\n',
+  ],
+  [
+    'a quote under an item, in a quote',
+    '> x\n>\n> - item\n>   > inner\n',
+    'inner',
+    undefined,
+    '> x\n>\n> - item\n>   > > inner\n',
+  ],
+  [
+    'a second level to a third',
+    '> One.\n>\n> > Two.\n',
+    'Two',
+    undefined,
+    '> One.\n>\n> > > Two.\n',
+  ],
+  [
+    'fenced code, its tabs kept',
+    '> a\n>\n> ```\n> \tcode\n> ```\n',
+    'code',
+    undefined,
+    '> a\n>\n> > ```\n> > \tcode\n> > ```\n',
+  ],
+  [
+    'an alert: its text deeper under its type line, which stays (#2423)',
+    '> [!NOTE]\n> Cotton wicks\n',
+    'Cotton',
+    undefined,
+    '> [!NOTE]\n>\n> > Cotton wicks\n',
+  ],
+  [
+    // The tab's first column is the quote's optional space (#2423's review, C1): two spaces of code.
+    'indented code after `>` and two tabs',
+    '>\t\tcode wicks\n',
+    'code',
+    undefined,
+    '> >       code wicks\n',
+  ],
+  [
+    'a paragraph after `>` and a tab',
+    '>\tCotton wicks\n',
+    'Cotton',
+    undefined,
+    '> >   Cotton wicks\n',
+  ],
+  [
+    'a paragraph with a line under it of the quote',
+    '> One.\n> > Two.\n>\n> Three.\n',
+    'Three',
+    undefined,
+    '> One.\n> > Two.\n>\n> > Three.\n',
+  ],
+];
+
+describe('a quote one level deeper (#2388)', () => {
+  it.each(DEEPENED)('Track Changes off: %s', (_name, doc, from, to, wanted) => {
+    expect(
+      applyChanges(doc, untrackedFormat(doc, at(doc, from, to), DEEPER, { author: ada })),
+    ).toBe(wanted);
+  });
+
+  it('reads a tab after `>` as it did, one level deeper', () => {
+    for (const doc of ['>\t\tcode wicks\n', '>\tCotton wicks\n', '> \t\tcode\n', '>\t- item\n']) {
+      const i = doc.search(/[a-z]/);
+      const after = applyChanges(
+        doc,
+        untrackedFormat(doc, at(doc, doc.slice(i, i + 3), undefined), DEEPER, { author: ada }),
+      );
+      expect(readHtml(after), doc).toBe(`<blockquote>${readHtml(doc)}</blockquote>`);
+    }
+  });
+
+  it('does nothing where no quote holds the range, or six quotes hold it', () => {
+    for (const doc of ['One.\n', '- a\n- b\n', '> > > > > > six\n']) {
+      const range = { from: doc.length - 3, to: doc.length - 3 };
+      expect(untrackedFormat(doc, range, DEEPER, { author: ada }), doc).toEqual([]);
+    }
+    // Five quotes take a sixth.
+    const five = '> > > > > five\n';
+    expect(
+      applyChanges(five, untrackedFormat(five, { from: 11, to: 11 }, DEEPER, { author: ada })),
+    ).toBe('> > > > > > five\n');
+  });
+
+  it.each(DEEPENED)(
+    'Track Changes on: %s, shown as a quote level, every order alike',
+    (name, doc, from, to, wanted) => {
+      const changes = trackedFormat(doc, at(doc, from, to), DEEPER, context(ada, IDS)).changes;
+      const written = applyChanges(doc, changes);
+      expect(shown(newestView(written).text), name).toBe(shown(wanted));
+      expectWidened(name, doc, changes, 'ada');
+      expectSound(name, written);
+      const read = parse(written);
+      const [mark] = read.marks;
+      // (Where a tab after `>` is written as spaces, the change is more than a level: its card
+      // shows the replacement.)
+      if (!/>\t/.test(doc)) expect(mark && quoteLevelChange(read, mark), name).toBe('on');
+    },
+    60_000,
+  );
+
+  describe('never folds a pending mark into its replacement (#2423)', () => {
+    const SHALLOWER: FormatOp = { kind: 'quote', on: false };
+    /** The ids of `doc`'s marks that are in a payload of `after`. */
+    const folded = (doc: string, after: string) => {
+      const ids = new Set(parse(doc).marks.map((mark) => mark.id));
+      return payloadMarksOf(parse(after))
+        .map((found) => found.mark.id)
+        .filter((id) => ids.has(id));
+    };
+    it.each([
+      [
+        "Bo's insertion in the block",
+        file(
+          '> Cotton wicks\n> burn <!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.\n',
+          {
+            m2bd: 'bo',
+          },
+        ),
+        '> > Cotton wicks\n> > burn slow today.\n>\n> Oil lamps glow.',
+      ],
+      [
+        "the person's own insertion in the block",
+        file('> Cotton wicks\n> burn <!--ins n5pd-->slow<!--/n5pd--> today.\n', { n5pd: 'ada' }),
+        '> > Cotton wicks\n> > burn slow today.',
+      ],
+    ])(
+      'Tab, %s: written apart from it, which stays live and its author’s',
+      (_name, doc, wanted) => {
+        const changes = trackedFormat(doc, at(doc, 'today'), DEEPER, context(ada, IDS)).changes;
+        const written = applyChanges(doc, changes);
+        expect(newestView(written).text.trimEnd()).toBe(wanted);
+        expect(folded(doc, written)).toEqual([]);
+        expect(parse(written).marks.map((mark) => mark.id)).toEqual(
+          expect.arrayContaining(parse(doc).marks.map((mark) => mark.id)),
+        );
+        expectSound('apart', written);
+        // Rejecting the new marks gives the file back.
+        const known = new Set(parse(doc).marks.map((mark) => mark.id));
+        let back = written;
+        for (const mark of parse(written).marks) {
+          if (known.has(mark.id) || !parse(back).marks.some((m) => m.id === mark.id)) continue;
+          back = applyChanges(back, reject(back, mark.id));
+        }
+        expect(bodyOf(back).trimEnd()).toBe(bodyOf(doc).trimEnd());
+      },
+    );
+
+    it.each([
+      [
+        "Tab, Bo's change in a list above the block",
+        file('> - a <!--ins m2bd-->b<!--/m2bd-->\n>\n> Closing words.\n', { m2bd: 'bo' }),
+        'Closing',
+        DEEPER,
+      ],
+      [
+        "Shift-Tab, Bo's change in another paragraph of the quote",
+        file(
+          '> Cotton wicks\n> burn slow today.\n>\n> Oil <!--ins m2bd-->lamps<!--/m2bd--> glow.\n',
+          {
+            m2bd: 'bo',
+          },
+        ),
+        'today',
+        SHALLOWER,
+      ],
+      [
+        "Tab, Bo's insertion across two lines of the block",
+        file('> Cotton <!--ins m2bd-->wicks\n> burn<!--/m2bd--> slow today.\n', { m2bd: 'bo' }),
+        'today',
+        DEEPER,
+      ],
+    ])('%s: no write keeps it apart, and it is asked about', (_name, doc, word, op) => {
+      let error: unknown;
+      try {
+        trackedFormat(doc, at(doc, word), op, context(ada, IDS));
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(EditError);
+      expect(untrackedWhat((error as EditError).message)).toBeDefined();
+    });
+  });
+
+  it("another person's change outside the quote stays outside, and theirs", () => {
+    const doc = file('Intro <!--ins m2bd-->new <!--/m2bd-->word.\n\n> One.\n>\n> Two.\n', {
+      m2bd: 'bo',
+    });
+    const changes = trackedFormat(doc, at(doc, 'Two'), DEEPER, context(ada, IDS)).changes;
+    const written = applyChanges(doc, changes);
+    expect(newestView(written).text.trimEnd()).toBe('Intro new word.\n\n> One.\n>\n> > Two.');
+    expect(bodyOf(written)).toContain('Intro <!--ins m2bd-->new <!--/m2bd-->word.');
+    expectWidened('their change beside', doc, changes, 'ada');
+  });
+
+  it("another person's change in another block of the quote: left out, the block's own write", () => {
+    // Only the block's lines are replaced, the opener on a line of the quote of its own above it
+    // (format §3.3): Bo's paragraph is no part of the change, and his insertion stays his alone.
+    const doc = file('> One <!--ins m2bd-->new <!--/m2bd-->word.\n>\n> Two.\n', { m2bd: 'bo' });
+    const changes = trackedFormat(doc, at(doc, 'Two'), DEEPER, context(ada, IDS)).changes;
+    const written = applyChanges(doc, changes);
+    expect(bodyOf(written).trimEnd()).toBe(
+      '> One <!--ins m2bd-->new <!--/m2bd-->word.\n>\n> <!--sub k3x9 Two.-->\n>\n> > Two.<!--/k3x9-->',
+    );
+    expect(newestView(written).text.trimEnd()).toBe('> One new word.\n>\n> > Two.');
+    const read = parse(written);
+    expect(
+      quoteLevelChange(
+        read,
+        read.marks.find((m) => m.id === 'k3x9')!,
+      ),
+    ).toBe('on');
+    expectWidened('their change in the quote', doc, changes, 'ada');
+    expectHolds('their change in the quote', doc, changes);
+    expectSound('their change in the quote', written);
+    // Each of the four outcomes with Bo's change, in either order, is the text it says.
+    const decide = (text: string, id: string, take: boolean) =>
+      applyChanges(text, (take ? accept : reject)(text, id));
+    for (const ada of [true, false]) {
+      for (const bo of [true, false]) {
+        const one = decide(decide(written, 'k3x9', ada), 'm2bd', bo);
+        const two = decide(decide(written, 'm2bd', bo), 'k3x9', ada);
+        expect(bodyOf(one), `ada ${ada} bo ${bo}`).toBe(bodyOf(two));
+        expect(bodyOf(one).trimEnd()).toBe(
+          `> One ${bo ? 'new ' : ''}word.\n>\n> ${ada ? '> ' : ''}Two.`,
+        );
+      }
+    }
+  });
+
+  it("another person's change in the block: in the old text, theirs again on reject", () => {
+    const doc = file('> One.\n>\n> Two <!--ins m2bd-->new <!--/m2bd-->word.\n', { m2bd: 'bo' });
+    const changes = trackedFormat(doc, at(doc, 'Two'), DEEPER, context(ada, IDS)).changes;
+    const written = applyChanges(doc, changes);
+    expect(newestView(written).text.trimEnd()).toBe('> One.\n>\n> > Two new word.');
+    expectWidened('their change inside', doc, changes, 'ada');
+    expectHolds('their change inside', doc, changes);
+  });
+
+  it(
+    'random documents, plain and with other people’s changes: written both ways, and they agree',
+    () => {
+      let written = 0;
+      for (let seed = 1; seed <= fuzzCount(60); seed++) {
+        for (const draw of quoteDraws(seed)) {
+          const done = quoteDraw({ ...draw, op: DEEPER, label: `${draw.label} deeper` });
+          if (done === 'written') written++;
+        }
+        const random = seeded(seed * 23 + 11);
+        const doc = randomDocument(random);
+        const read = parse(doc);
+        if (read.warnings.length > 0 || read.marks.length > 5 || doc.startsWith('---')) continue;
+        if (read.marks.some((m) => m.kind === 'hl' && read.ledger.marks[m.id]?.by === 'ada')) {
+          continue;
+        }
+        const view = newestView(doc);
+        const places = starts(view.text);
+        for (let step = 0; step < 6 && places.length > 0; step++) {
+          const seen = places[Math.floor(random() * places.length)] ?? 0;
+          const range = { from: view.map.toSource(seen, 1), to: view.map.toSource(seen, 1) };
+          const edits = quoteLevelEdits(
+            view.text,
+            parse(view.text),
+            { from: seen, to: seen },
+            true,
+            true,
+          );
+          if (edits.length === 0) continue;
+          const label = `seed ${seed} step ${step} ${seen} deeper, with marks`;
+          let changes;
+          try {
+            changes = trackedFormat(doc, range, DEEPER, context(ada, IDS)).changes;
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            if (error.message === QUOTE_PENDING) continue;
+            expect(untrackedWhat(error.message), `${label}: ${error.message}`).toBeDefined();
+            continue;
+          }
+          written++;
+          expect(shown(newestView(applyChanges(doc, changes)).text), label).toBe(
+            shown(applyChanges(view.text, edits)),
+          );
+          expectHolds(label, doc, changes);
+        }
+      }
+      expect(written, 'tracked changes written').toBeGreaterThan(0);
+    },
+    fuzzTimeout(600_000, 60),
+  );
+});
+
+describe("#2423's round 3: no split in a paragraph, a `>` with no space, CRLF", () => {
+  /** The body, LF, the id of the new replacement read as `k3x9` (the writer draws ids for the
+   * forms it tries first). */
+  const named = (after: string) => {
+    const body = bodyOf(after).replaceAll('\r\n', '\n');
+    const id = /<!--sub ([a-z0-9]{4}) (?:Cotton|>)/.exec(body)?.[1];
+    return id ? body.replaceAll(id, 'k3x9') : body;
+  };
+  const cotton = (bo: boolean) =>
+    `> Cotton wicks\n> burn ${bo ? '<!--ins m2bd-->slow<!--/m2bd-->' : 'slow'} today.\n>\n> Oil lamps glow.\n`;
+  it("the check of each mark decided alone finds round 2's split, and passes the one replacement", () => {
+    const before = file(cotton(true), { m2bd: 'bo' });
+    const split = file(
+      '> <!--sub wf2t Cotton wicks\\n> burn -->\n>\n> > Cotton wicks<!--split wg2t-->\n> > burn <!--/wf2t--><!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.\n',
+      { m2bd: 'bo', wf2t: 'ada', wg2t: 'ada' },
+    );
+    // Rejected alone, the split joins `Cotton wicksburn`, which neither version has.
+    expect(() => expectEachLineOldOrNew('the split', before, split)).toThrow(/neither old nor new/);
+    const one = file(
+      '> <!--sub wf2t Cotton wicks\\n> burn -->\n>\n> > Cotton wicks\n> > burn <!--/wf2t--><!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.\n',
+      { m2bd: 'bo', wf2t: 'ada' },
+    );
+    expectEachLineOldOrNew('one replacement', before, one);
+  });
+  // Three wrong writes that a check of each line against all the file's lines passes (#2423's
+  // round 3): each line is checked at its place, and with the text the edit asks for, both ends.
+  it('the check of each line fails a swap, a dropped line and a doubled one', () => {
+    const before = file('> Same words.\n>\n> Other words.\n');
+    const wanted = newestView(before).text;
+    // Rejected, the second paragraph reads the first one's words.
+    const swap = file('> Same words.\n>\n> <!--sub k3x9 Same words.-->Other words.<!--/k3x9-->\n', {
+      k3x9: 'ada',
+    });
+    expect(() => expectEachLineOldOrNew('swap', before, swap)).toThrow(/rejected/);
+    // Accepted, `Other words.` is gone.
+    const drop = file(
+      '> <!--sub k3x9 Same words.\\n>\\n> Other words.-->Same words.<!--/k3x9-->\n',
+      {
+        k3x9: 'ada',
+      },
+    );
+    expect(() => expectEachLineOldOrNew('drop', before, drop, wanted)).toThrow(/accepted/);
+    // Accepted, `Same words.` twice.
+    const twice = file(
+      '> Same words.\n>\n> <!--sub k3x9 Other words.-->Same words.<!--/k3x9-->\n',
+      {
+        k3x9: 'ada',
+      },
+    );
+    expect(() => expectEachLineOldOrNew('twice', before, twice, wanted)).toThrow(/accepted/);
+    // In the middle of the text, where both ends are right: two marks, the second's old text the
+    // first line's, so that rejecting it alone puts `Same words.` in the second place twice over.
+    const before3 = file('> Same words.\n>\n> Other words.\n>\n> Last words.\n');
+    const middle = file(
+      '> <!--sub k3x9 Same words.-->New words.<!--/k3x9-->\n>\n> <!--sub m2b4 Same words.-->Other words.<!--/m2b4-->\n>\n> Last words.\n',
+      { k3x9: 'ada', m2b4: 'ada' },
+    );
+    expect(() => expectEachLineOldOrNew('middle', before3, middle)).toThrow(/rejected/);
+    // Two lines' own replacements, one accepted and one rejected, read one line twice, rightly.
+    const two = file(
+      '> <!--sub k3x9 Same words.-->Other words.<!--/k3x9-->\n>\n> <!--sub m2b4 Other words.-->Same words.<!--/m2b4-->\n',
+      { k3x9: 'ada', m2b4: 'ada' },
+    );
+    expectEachLineOldOrNew(
+      'two',
+      before,
+      two,
+      newestView(file('> Other words.\n>\n> Same words.\n')).text,
+    );
+  });
+  for (const eol of ['\n', '\r\n']) {
+    const crlf = eol === '\n' ? '' : ', CRLF';
+    const of = (body: string, marks: Record<string, string> = { m2bd: 'bo' }) =>
+      file(body, marks).replaceAll('\n', eol);
+    it(`a level deeper beside another person's insertion: one replacement, no split${crlf}`, () => {
+      const doc = of(cotton(true));
+      const changes = trackedFormat(doc, at(doc, 'today'), DEEPER, context(ada, IDS)).changes;
+      const after = applyChanges(doc, changes);
+      expect(named(after).trimEnd()).toBe(
+        '> <!--sub k3x9 Cotton wicks\\n> burn -->\n>\n> > Cotton wicks\n> > burn <!--/k3x9--><!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.',
+      );
+      expect(after).not.toMatch(/<!--split /);
+      expectHolds(`deeper${crlf}`, doc, changes);
+    });
+    it(`a level deeper with another person's marks elsewhere in the file${crlf}`, () => {
+      const lead = Array.from(
+        { length: 2 },
+        (_, k) => `Para ${k} has <!--ins m${'bcdf'[k]}3d-->new<!--/m${'bcdf'[k]}3d--> words.\n\n`,
+      ).join('');
+      const marks = { m2bd: 'bo', mb3d: 'bo', mc3d: 'bo' };
+      const doc = of(lead + cotton(true), marks);
+      const changes = trackedFormat(doc, at(doc, 'today'), DEEPER, context(ada, IDS)).changes;
+      const after = applyChanges(doc, changes);
+      expect(named(after)).toContain(
+        '> <!--sub k3x9 Cotton wicks\\n> burn -->\n>\n> > Cotton wicks\n> > burn <!--/k3x9--><!--ins m2bd-->',
+      );
+      expectHolds(`marks elsewhere${crlf}`, doc, changes);
+      // (Every order of three marks: room for a busy machine.)
+    }, 120_000);
+    for (const space of [' ', '']) {
+      const quote = (bo: boolean) =>
+        `Intro text here.\n\n>${space}Cotton wicks\n>${space}burn ${bo ? '<!--ins m2bd-->slow<!--/m2bd-->' : 'slow'} today.\n\nAfter text here.\n`;
+      const name = space ? '`> `' : '`>` with no space';
+      it(`Quote off (Shift-Tab, Outdent), ${name}, another person's insertion: asked, nothing folded${crlf}`, () => {
+        const doc = of(quote(true));
+        expect(refusal(() => trackedFormat(doc, at(doc, 'today'), OFF, context(ada, IDS)))).toMatch(
+          /can't be taken out of their quote as a tracked change/,
+        );
+      });
+      it(`Quote off, ${name}, no mark: the quote's own lines, never the paragraph before${crlf}`, () => {
+        const doc = of(quote(false), {});
+        const changes = trackedFormat(doc, at(doc, 'today'), OFF, context(ada, IDS)).changes;
+        const after = applyChanges(doc, changes);
+        const body = named(after);
+        expect(body.startsWith('Intro text here.\n\n')).toBe(true);
+        expect(newestView(after).text.replaceAll('\r\n', '\n').trimEnd()).toBe(
+          'Intro text here.\n\nCotton wicks\nburn slow today.\n\nAfter text here.',
+        );
+        expect(body).toBe(
+          space
+            ? 'Intro text here.\n\n<!--fmt k3x9 was=quote-->\n\nCotton wicks\nburn slow today.<!--/k3x9-->\n\nAfter text here.\n'
+            : 'Intro text here.\n\n<!--sub k3x9 >Cotton wicks\\n>burn slow today.-->\n\nCotton wicks\nburn slow today.<!--/k3x9-->\n\nAfter text here.\n',
+        );
+        expectHolds(`off ${name}${crlf}`, doc, changes);
+      });
+    }
+  }
+});
+
+describe("a quote level beside another person's insertion and grid tables (#2423, #2289's rows)", () => {
+  // The shapes where the parted write, for Quote on, left a mark of theirs that couldn't be
+  // decided, or a split at the end of a table's line: Tab deeper and Shift-Tab on a quoted
+  // paragraph inside Bo's insertion, and on a quote that holds a grid table or stands beside one.
+  // Written or asked, never a mark of theirs stuck, never a split, never a table's line changed.
+  const shapes: [string, string][] = [
+    [
+      'a quote inside their insertion',
+      'Intro.\n\n<!--ins b8wz-->New words.\n\n> Cotton wicks\n> burn slow today.\n\nMore new.<!--/b8wz-->\n\nEnd.\n',
+    ],
+    [
+      'their insertion is the quote',
+      '<!--ins b8wz-->> Cotton wicks\n> burn slow today.\n>\n> Oil lamps glow.<!--/b8wz-->\n\nEnd.\n',
+    ],
+    [
+      'their insertion across the quote’s paragraphs',
+      '> Cotton <!--ins b8wz-->wicks\n> burn\n>\n> Oil<!--/b8wz--> lamps glow.\n\nEnd.\n',
+    ],
+    [
+      'a quote that holds a grid table',
+      '> Cotton wicks burn <!--ins b8wz-->slow<!--/b8wz--> today.\n>\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n\nEnd.\n',
+    ],
+    [
+      'a quote whose grid table holds their insertion',
+      '> Cotton wicks burn today.\n>\n> | a | b |\n> | - | - |\n> | 1 | <!--ins b8wz-->2<!--/b8wz--> |\n\nEnd.\n',
+    ],
+    [
+      'a quote between grid tables',
+      '| a | b |\n| - | - |\n| 1 | <!--ins b8wz-->2<!--/b8wz--> |\n\n> Cotton wicks\n> burn <!--ins b9wz-->slow<!--/b9wz--> today.\n\n| c | d |\n| - | - |\n| 3 | 4 |\n',
+    ],
+    [
+      'two tables in the quote',
+      '> | a | b |\n> | - | - |\n> | 1 | <!--ins b8wz-->2<!--/b8wz--> |\n>\n> Mid <!--ins b9wz-->text<!--/b9wz--> here.\n>\n> | c | d |\n> | - | - |\n> | 3 | 4 |\n',
+    ],
+  ];
+  for (const [name, body] of shapes) {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [key, op] of [
+        ['Tab (deeper)', DEEPER],
+        ['Shift-Tab (off)', OFF],
+      ] as const) {
+        const label = `${name}, ${key}${eol === '\n' ? '' : ', CRLF'}`;
+        it(label, () => {
+          const doc = file(body, { b8wz: 'bo', b9wz: 'bo' }).replaceAll('\n', eol);
+          const tableLines = (text: string) =>
+            newestView(text)
+              .text.split(/\r?\n/)
+              .filter((line) => line.includes('|'))
+              .map((line) => line.replace(/^[> ]*/, ''));
+          for (const word of ['wicks', 'today', 'Mid', '1 |']) {
+            const at = doc.indexOf(word);
+            if (at < 0) continue;
+            let changes;
+            try {
+              changes = trackedFormat(doc, { from: at, to: at }, op, context(ada, IDS)).changes;
+            } catch (error) {
+              if (!(error instanceof EditError)) throw error;
+              expect(untrackedWhat(error.message), `${label} @${word}`).toBeDefined();
+              continue;
+            }
+            const after = applyChanges(doc, changes);
+            expect(bodyOf(after), `${label} @${word}`).not.toMatch(/<!--split /);
+            expect(tableLines(after), `${label} @${word}`).toEqual(tableLines(doc));
+            for (const mark of parse(after).marks) {
+              if (parse(after).ledger.marks[mark.id]?.by !== 'bo') continue;
+              applyChanges(after, accept(after, mark.id));
+              applyChanges(after, reject(after, mark.id));
+            }
+            expectHolds(`${label} @${word}`, doc, changes);
+          }
+        });
+      }
+    }
+  }
 });
