@@ -1176,6 +1176,16 @@ function joinedDeleted(
 
 const joinableUserEvent = /^(input\.type|delete)($|\.)/;
 
+/** Whether a step, given as its way back (`changes`), only took text away: its way back only
+ * writes. */
+function tookOnly(changes: ChangeSet | undefined): boolean {
+  let only = !!changes && !changes.empty;
+  changes?.iterChanges((fromA, toA) => {
+    if (toA > fromA) only = false;
+  });
+  return only;
+}
+
 class HistoryState {
   static empty: HistoryState;
   readonly done: Branch;
@@ -1414,8 +1424,19 @@ class HistoryState {
     const branch = side === DONE ? this.done : this.undone;
     if (branch.length === 0) return null;
     const event = branch[branch.length - 1]!;
+    // Redlines: an Undo of the step the text is still at (nothing since, from here or elsewhere)
+    // keeps the selection the step left for its Redo, which the start, mapped over the step, can't
+    // give where the step wrote more than one place (#2572: the caret after ⌘↩ in the paragraph it
+    // opened, not past the ledger it wrote).
+    // (not for a step that only took text away: Undo of a Backspace that closed an open paragraph
+    // keeps the caret mapped into it, for its Redo, and for the Undo after that, to open it again)
+    const left =
+      side === DONE && (!event.mapped || event.mapped.empty) && !tookOnly(event.changes)
+        ? state.selection
+        : null;
     const selection =
       event.selectionsAfter[0] ||
+      left ||
       (event.startSelection
         ? event.startSelection.map(event.changes!.invertedDesc, 1)
         : state.selection);
