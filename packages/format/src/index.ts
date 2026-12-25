@@ -79,6 +79,7 @@ export {
 } from './format-blocks.ts';
 export { THEIRS_FIRST } from './takes-in.ts';
 export { parseFormatOps } from './format-ops.ts';
+export { THEIRS_TAKEN_IN } from './takes-in.ts';
 export { ALERT_LINE, GITHUB_TYPES, calloutWord, typeOfWord } from './callout.ts';
 export { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
 export type {

@@ -343,6 +343,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'info',
     'shows an error or a refusal that has its own tier',
   ],
+  [
+    'packages/editor/src/tracked/typing.ts',
+    'refusalWords(tr.startState, error)',
+    'info',
+    "shows a refusal that has its own tier, naming whose comments an edit would hide in code (#2465's review)",
+  ],
   ['packages/format/src/agent.ts', 'INSERTION_STUCK', 'widen', 'inventory #190'],
   ['packages/format/src/agent.ts', 'JOIN_REFUSED', 'widen', 'inventory #189'],
   ['packages/format/src/agent.ts', 'NO_MATCH', 'keep', 'inventory #187'],
@@ -746,6 +752,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "Decide ${name ?? phantom.by}'s ${what} next to i",
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
+  ],
+  [
+    'packages/format/src/track.ts',
+    'THEIRS_TAKEN_IN',
+    'widen',
+    "#2445: an edit on a lazy line that looks like a block's start (`1.`, `#` four columns into an item, `2.` under a paragraph), whose write would hold another person's pending mark in its old text, where the line alone and its paragraph would too: it folded the mark before; it is theirs to accept, and the editor asks whether to accept it and make the edit (`pendingInTheWay`, #1601); where only their comments would be held, it asks to make the edit without tracking (`TAKES_IN`), which keeps them",
   ],
   [
     'packages/format/src/takes-in.ts',

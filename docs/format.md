@@ -1149,6 +1149,12 @@ away.
   a paragraph they inserted or deleted in front of it, can bring it to the new item's column in one
   decision while the text as it stands keeps it apart. A line right under a paragraph's text goes on
   with it in every decision, as a lazy line does, and is no block after it.
+- An edit on a lazy line that looks like the start of a block (`1.`, `-`, `#`, `>` four columns
+  into an item, `2.` under a paragraph) is written as the narrowest replacement that reads alike:
+  the line alone where that does, else its paragraph, else the replacement it had before. A
+  replacement never takes another person's pending mark in there: where each would hold one in its
+  old text, their change is in the edit's way, and the editor asks whether to accept it and make
+  the edit (#2445).
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
   except where a numbered item after it and the lines under it would then be read into it. Where
   its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under

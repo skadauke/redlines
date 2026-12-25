@@ -83,7 +83,9 @@ import {
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
+  TAKES_IN,
   TAKES_THEIRS,
+  THEIRS_TAKEN_IN,
   theirsInTheWayOf,
   standsWhole,
   tierOfCode,
@@ -1111,7 +1113,27 @@ function rewritten(
  * which is left out unsaid, as if it hadn't been offered.
  */
 function refused(tr: Transaction, error: EditError): TransactionSpec {
-  return tr.isUserEvent(AUTOCORRECTION) ? {} : { effects: refusedEditEffect.of(error.message) };
+  return tr.isUserEvent(AUTOCORRECTION)
+    ? {}
+    : { effects: refusedEditEffect.of(refusalWords(tr.startState, error)) };
+}
+
+/**
+ * The words of a refusal for people. An edit that would hide only other people's comments in code
+ * names whose comments they are: a comment has nothing to accept, and no question fits (#2465's
+ * review). Any other refusal in its own words.
+ */
+function refusalWords(state: EditorState, error: EditError): string {
+  if (error.code !== 'would-hide-marks' || !error.marks?.length) return error.message;
+  const parsed = state.field(parsedField);
+  const me = state.facet(authorFacet)?.handle;
+  const marks = parsed.marks.filter((mark) => error.marks!.includes(mark.id));
+  if (marks.length === 0 || marks.some((mark) => mark.kind !== 'cmt' || mark.entry.by === me)) {
+    return error.message;
+  }
+  const who = ownersOf(state, parsed, marks);
+  const one = marks.length === 1;
+  return `This edit would hide ${who} ${one ? 'comment' : 'comments'} in code, where ${one ? 'it' : 'they'} would no longer be read. Edit the source in Plain with Track Changes off instead.`;
 }
 
 /**
@@ -2197,6 +2219,12 @@ function trackedSpec(
       ) {
         const asked = acceptedTracked(tr, edits, backward, error);
         if (asked) return asked;
+        // On a lazy line, where the edit can't be tracked after their change is accepted either:
+        // asked to be made without tracking, which keeps their change as it is (#2445).
+        if (error.message === THEIRS_TAKEN_IN) {
+          const untracked = askedUntrackable(tr, plain, backward, TAKES_IN);
+          if (untracked) return untracked;
+        }
       }
       return refused(tr, error);
     }
@@ -2398,8 +2426,9 @@ function acceptWords(
     };
   }
   // Their change around the edit, which its only tracked write would take into the author's
-  // (#2472): accepted first, the edit is tracked as it is anywhere else.
-  if (why?.message.startsWith(TAKES_THEIRS) && !group) {
+  // (#2472), or a write on a lazy line that every unit would take their change into (#2445):
+  // accepted first, the edit is tracked as it is anywhere else.
+  if ((why?.message === THEIRS_TAKEN_IN || why?.message.startsWith(TAKES_THEIRS)) && !group) {
     const changes = n === 1 ? 'pending change' : `${n} pending changes`;
     const them = n === 1 ? 'it' : 'them';
     return {
