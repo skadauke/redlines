@@ -371,7 +371,7 @@ function carriersFrom(text: string, tableFrom: number): number {
     const end = text[at - 2] === '\r' ? at - 2 : at - 1;
     const previous = lineStart(text, end);
     const line = text.slice(previous, end);
-    if (line.trim() !== '' && !/^\s*(?:<!--[\s\S]*?-->\s*)+$/.test(line)) break;
+    if (line.trim() !== '' && !/^\s*(?:<!--(?:[^-]|-(?!->))*-->\s*)+$/.test(line)) break;
     at = previous;
   }
   return at;

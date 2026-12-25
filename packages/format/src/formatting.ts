@@ -1461,7 +1461,11 @@ function copyHolding(planning: Planning, range: Range): string | undefined {
     // The block's text in the copy: what is on its line after the copy's last closer is markers
     // only (the move's split).
     const after = planning.text.slice(end, Math.max(end, range.to));
-    if (first.open.from <= range.from && range.from < end && /^(?:<!--[\s\S]*?-->)*$/.test(after))
+    if (
+      first.open.from <= range.from &&
+      range.from < end &&
+      /^(?:<!--(?:[^-]|-(?!->))*-->)*$/.test(after)
+    )
       return group;
   }
   return undefined;

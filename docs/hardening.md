@@ -428,6 +428,15 @@ yardstick of another kind tracks the timing less well on CI: a key in code varie
 to run against the markdown parse and by 11 % against a key in a paragraph. These run only with
 `REDLINES_COST=check` (AGENTS.md says when CI sets it).
 
+A regex that reads markers reads each to its first `-->`, as a reader does (#2629): read lazily
+inside a repeated group, a marker could also end at any later `-->`, and a line the regex didn't
+match was tried in every way of splitting it, twice the work for each marker touching the one
+before it; a replay session of four people never ended on one such line. `marker-runs.test.ts`
+fails on such a regex anywhere in `packages/format/src`, and holds the rule of #1570, whose regex it
+was, to twice the work for twice the markers (always, not only with `REDLINES_COST`). Not yet
+changed: `LINE_LEAD` in `fine-crossing.ts` (#2632, listed in the test) and seven regexes in
+`packages/editor` (#2630).
+
 ### The system WKWebView checks: `apps/desktop/src/*-check.ts`
 
 happy-dom lays out nothing, and the app's page is drawn by WKWebView. The block keys, the tables,
