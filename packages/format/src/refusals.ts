@@ -1077,6 +1077,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/track.ts', 'BREAK_AT_TEXT_END', 'widen', 'inventory #51'],
   [
     'packages/format/src/track.ts',
+    "This deletion can't be tracked without joining t",
+    'widen',
+    "a deletion from a heading's text whose blocks form can't be decided alone and whose pieces join two blocks (#2555): widened to a replacement of its unit (format §3.12), and asked about, naming whose change, where no unit holds it",
+  ],
+  [
+    'packages/format/src/track.ts',
     '${TAKES_THEIRS} ${whose} ${changes} into yours.',
     'alert',
     "a deletion at a line's text start inside another person's pending insertion or replacement (their first word deleted in front of their closer), whose fine write takes their change into the author's old text and whose narrower write (the break and the word deleted inside their text, a split after their closer) reads otherwise: the editor asks to accept only the changes it names first, in words that name whose they are and what the edit would do to them (#2472). It replaces a silent fold",
