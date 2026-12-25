@@ -7,9 +7,10 @@ import { EditError } from './errors.ts';
 import { serializeLedger, setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
-import { REFUSALS, ada, bo, context } from './test-helpers.ts';
-import { trackedEdit } from './track.ts';
+import { REFUSALS, ada, bo, context, file } from './test-helpers.ts';
+import { trackedEdit, trackedEdits } from './track.ts';
 import type { EditContext, Ledger, Range, TextChange } from './types.ts';
+import { untrackedEdit } from './untracked.ts';
 import { newestView, originalView } from './views.ts';
 
 const fixture = readFileSync(new URL('./fixtures/launch-plan.md', import.meta.url), 'utf8');
@@ -457,6 +458,26 @@ describe('setLedger', () => {
       expect(() => setLedger('Text <!-- never closed\n', ledger)).toThrow(EditError);
       // A file that does not end in either is fine.
       expect(() => setLedger('Text `with a backtick\n', ledger)).not.toThrow();
+    });
+
+    it('records no change in a file whose ledger an open fence swallows (backslash-keys seed 207)', () => {
+      // Bo's insertion, then a fence that never closes: the ledger after it reads as code, so the
+      // file has no ledger and Bo's mark no entry, before any edit.
+      const text = file('Hello <!--ins b2zz-->yy<!--/b2zz--> there.\n\n```\ncode', { b2zz: 'bo' });
+      expect(parse(text).ledgerRange).toBeNull();
+      expect(parse(text).marks.map((mark) => mark.id)).toEqual(['b2zz']);
+      const edit = { from: 3, to: 3, insert: 'x' };
+      // Tracked, the change would need an entry where no reader finds one: refused, in these words.
+      expect(() => trackedEdits(text, [edit], context(ada, ['zbb9', 'zcb9']))).toThrow(
+        "This file ends inside an unclosed code block or comment, so changes can't be recorded. Close it, then try again.",
+      );
+      // With Track Changes off, a letter writes no change and no ledger: it is typed, and the
+      // swallowed ledger stays as it was, byte for byte.
+      const after = applyChanges(text, untrackedEdit(text, edit, context(ada, [])));
+      expect(after).toBe(`${text.slice(0, 3)}x${text.slice(3)}`);
+      expect(after.slice(after.indexOf('<!-- redlines'))).toBe(
+        text.slice(text.indexOf('<!-- redlines')),
+      );
     });
   });
 

@@ -38,6 +38,18 @@ function places(body: string): number[] {
   return out;
 }
 
+const FIRST = 'bcdfghjkmnpqrstvwxz';
+const REST = `${FIRST}23456789`;
+
+/** Forty ids of their own for the `k`th edit, so that a write that draws many (a widened one) never
+ * runs out: 19 × 27³ ids in all, and 300 documents of six edits take 72,000. */
+function idsFor(k: number): string[] {
+  return Array.from({ length: 40 }, (_, i) => {
+    const j = k * 40 + i;
+    return `${FIRST[j % 19]}${REST[Math.floor(j / 19) % 27]}${REST[Math.floor(j / 513) % 27]}${REST[Math.floor(j / 13851) % 27]}`;
+  });
+}
+
 describe('spaces at a block text’s start beside another person’s mark, on random documents', () => {
   const runs = fuzzCount(40);
   const makers = [randomDocument, listDocument, adjacentListsDocument] as const;
@@ -60,7 +72,7 @@ describe('spaces at a block text’s start beside another person’s mark, on ra
           const label = `seed ${seed} at ${at} ${JSON.stringify(insert)} ${JSON.stringify(body.slice(Math.max(0, at - 40), at + 40))}`;
           let changes;
           try {
-            changes = trackedEdits(text, [edit], context(ada, ['m2bd', 'n8fx', 'p3qz'])).changes;
+            changes = trackedEdits(text, [edit], context(ada, idsFor(seed * 6 + n))).changes;
           } catch (error) {
             if (error instanceof EditError) continue;
             throw error;

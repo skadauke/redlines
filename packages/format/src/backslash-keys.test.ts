@@ -9,10 +9,19 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
-import { escapedMarker, expectSound, readsAsNewest } from './oracle.ts';
+import { escapedMarker, expectSound, missingEntries, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
-import { ada, bo, bodyOf, context, dropEmptyBlocks, file, squash } from './test-helpers.ts';
+import {
+  ada,
+  bo,
+  bodyOf,
+  context,
+  dropEmptyBlocks,
+  file,
+  problemsOf,
+  squash,
+} from './test-helpers.ts';
 import { fineEdits as trackedEdits, trackedEdits as widenedEdits } from './track.ts';
 import type { Person } from './types.ts';
 import { newestView, originalView } from './views.ts';
@@ -699,12 +708,16 @@ describe('random keys next to backslashes read as micromark reads them (#223, #2
         // Half of the documents have a pending mark of Bo's in a line, a word in or a deletion of one,
         // which the keys and every order of decisions meet next to the caret and the ends.
         let body = randomText(random);
+        // Bo's mark goes outside code, where a reader reads it as a mark (not after a fence's opener).
+        const outsideFence = (i: number) =>
+          (body.slice(0, i).match(/^```/gm)?.length ?? 0) % 2 === 0;
         const marks: Record<string, string> = {};
         if (below(2) === 0) {
           const spots = [...body.matchAll(/(?<=[a-z] )(?=[A-Za-z])/g)]
             .map((m) => m.index)
             .filter(
               (i) =>
+                outsideFence(i) &&
                 (body.slice(body.lastIndexOf('\n', i) + 1, i).match(/`/g)?.length ?? 0) % 2 === 0,
             );
           const at = spots[below(spots.length)];
@@ -717,8 +730,8 @@ describe('random keys next to backslashes read as micromark reads them (#223, #2
         // A quarter more have Bo's pending deletion of a backslash, or of the break between two blocks
         // (a join), which a change that takes in the text after a backslash can go on over (#265).
         if (marks['b2zz'] === undefined && below(4) === 0) {
-          const slashes = [...body.matchAll(/\\/g)].map((m) => m.index);
-          const breaks = [...body.matchAll(/\n\n/g)].map((m) => m.index);
+          const slashes = [...body.matchAll(/\\/g)].map((m) => m.index).filter(outsideFence);
+          const breaks = [...body.matchAll(/\n\n/g)].map((m) => m.index).filter(outsideFence);
           if (below(2) === 0 && slashes.length > 0) {
             const at = slashes[below(slashes.length)] as number;
             body = `${body.slice(0, at)}<!--del b2zz \\\\-->${body.slice(at + 1)}`;
@@ -729,8 +742,16 @@ describe('random keys next to backslashes read as micromark reads them (#223, #2
             marks['b2zz'] = 'bo';
           }
         }
+        // A fence opened and never closed would swallow the ledger after the body, which no
+        // Redlines write makes (a write into such a file is refused): close it before the ledger.
+        if (marks['b2zz'] !== undefined && (body.match(/^```/gm)?.length ?? 0) % 2 === 1) {
+          body = `${body}\n\`\`\``;
+        }
         let text = file(body, marks);
         if (!readsAsNewest(text)) continue;
+        // The fixture is a file Redlines could have written: a problem here is the generator's.
+        expect(missingEntries(text), `fixture, seed ${seed}`).toEqual([]);
+        expect(problemsOf(parse(text)), `fixture, seed ${seed}`).toEqual([]);
         for (let step = 0; step < 4; step++) {
           const original = originalView(text).text;
           const view = newestView(text);
