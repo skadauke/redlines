@@ -1,3 +1,4 @@
+// @whole-tree: reads every source of packages/format/src for a lazy marker in a repeated group
 // A marker read by a regex ends at the first `-->` after its `<!--`, as a reader reads it (format
 // §2.1, §2.5: a payload never holds `--`). Read with a lazy `[^]*?` inside a repeated group, a
 // marker can also end at any later `-->`, and a line of many markers that the regex does not

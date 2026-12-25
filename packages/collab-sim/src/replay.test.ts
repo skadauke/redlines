@@ -1,3 +1,4 @@
+// @not-whole-tree: the fuzz row's process runs replay-session.ts, which imports what this file imports; and the row runs only in the deep run, on every suite
 // The no-host replay merge: replicas that know the same intents have the same text, whatever order
 // they heard them in.
 
