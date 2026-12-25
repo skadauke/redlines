@@ -463,7 +463,8 @@ function onFenceLine(text: string, edit: TextChange): boolean {
 /** An error of `commitEdit`, in the words of an edit with Track Changes off; `near` is the mark
  * next to the edit, `name` how to call it. */
 function untrackedError(error: EditError, near: MarkRange | undefined, name: string): EditError {
-  if (error.code === 'would-hide-marks') return new EditError(HIDES, error.code);
+  // (with the ids of the comments it would hide, where only comments would be: #2465's review)
+  if (error.code === 'would-hide-marks') return new EditError(HIDES, error.code, error.marks);
   if (error.code !== 'no-legal-placement') return error;
   return new EditError(
     `This edit can't be made with Track Changes off: it would leave a hidden mark of ${name} at the start of a line or alone on it, where Markdown would read it as text. ${wayAround(near)}`,

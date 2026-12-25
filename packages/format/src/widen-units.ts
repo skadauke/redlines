@@ -39,6 +39,10 @@ interface Line {
   contentFrom: number;
   to: number;
   text: string;
+  /** A lazy line of a paragraph in a list item, as the item's list read it with its whole
+   * indentation: in the item, with that indentation taken off, it still goes on the paragraph, and
+   * starts no block (`  1. a⏎      + b⏎    3. c`: `3. c` goes on `b`, #2445). */
+  lazy?: true;
 }
 
 const BULLET = /^( {0,3})([-*+]|\d{1,9}[.)])( +|$)/;
@@ -69,8 +73,73 @@ const glueOpen = (line: Line) =>
 /** A line with closers and nothing else: it goes with the block before it. */
 const glueClose = (line: Line) => !blank(line) && CLOSER_ONLY.test(line.text.trim());
 
+/** Whether a lazy line of an item's paragraph is read as one inside the item, as its list reads it
+ * (#2445); not in a write that `asBeforeLazyItemLines` makes. */
+let lazyItemLines = true;
+
+/** `run`, with a lazy line of an item's paragraph read as before #2445: where it looks like the
+ * start of a block once the item's indentation is taken off, it is one (format §3.12). */
+export function asBeforeLazyItemLines<T>(run: () => T): T {
+  const was = lazyItemLines;
+  lazyItemLines = false;
+  try {
+    return run();
+  } finally {
+    lazyItemLines = was;
+  }
+}
+
+/** A lazy line that looks like the start of a block (a bullet, a number, a `#`, a `>`, a fence, a
+ * tag) once its indentation is taken off. */
+/** A line that ends no paragraph a lazy line could go on: a table's row, a heading, after its
+ * container's bullets. */
+const NO_LAZY_AFTER = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:#{1,6}(?:[ \t]|$)|\|)/;
+
+const LOOKS_LIKE_A_START =
+  /^[ \t]*(?:\d{1,9}[.)]|[-*+](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>|`{3}|~{3}|<)/;
+
+/** The lines the last `unitsOf` read as lazy lines of a paragraph that look like the start of a
+ * block (`LOOKS_LIKE_A_START`), in the source. */
+let lazyStarts: Range[] = [];
+
+/** Every lazy line the last `unitsOf` read, in the source. */
+let lazyAny: Range[] = [];
+
+/** The lines the last `unitsOf` read as lazy lines only for the flag of #2445 (`Line.lazy`): read
+ * with the units before it, they start a block. */
+let lazyDecided: Range[] = [];
+
+function noteLazy(line: Line, decided = false): void {
+  lazyAny.push({ from: line.lineFrom, to: line.to });
+  if (LOOKS_LIKE_A_START.test(line.text)) lazyStarts.push({ from: line.lineFrom, to: line.to });
+  if (decided) lazyDecided.push({ from: line.lineFrom, to: line.to });
+}
+
+/** Whether the last `unitsOf` read a line between `from` and `to` as a lazy line only for the flag
+ * of #2445, where the units before it read a block. */
+export function lazyDecidedIn(from: number, to: number): boolean {
+  return lazyDecided.some((line) => line.from <= to && from <= line.to);
+}
+
+/** Whether the last `unitsOf` read a lazy line of a paragraph between `from` and `to`. */
+export function lazyLineIn(from: number, to: number): boolean {
+  return lazyAny.some((line) => line.from <= to && from <= line.to);
+}
+
+/** Whether `line` looks like the start of a block (`LOOKS_LIKE_A_START`). */
+export const looksLikeAStart = (line: string): boolean => LOOKS_LIKE_A_START.test(line);
+
+/** Whether the last `unitsOf` read a lazy line that looks like the start of a block between `from`
+ * and `to` (in the source), ends included. */
+export function lazyStartIn(from: number, to: number): boolean {
+  return lazyStarts.some((line) => line.from <= to && from <= line.to);
+}
+
 /** The units of the body of a file: its top-level blocks, with the containers in them. */
 export function unitsOf(text: string, parsed: Parsed, region?: Range): Unit[] {
+  lazyStarts = [];
+  lazyAny = [];
+  lazyDecided = [];
   const stop = region?.to ?? parsed.ledgerRange?.from ?? text.length;
   const lines: Line[] = [];
   for (let at = region?.from ?? bodyStart(text); at <= stop;) {
@@ -233,11 +302,12 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
             end = k;
           } else if (
             !blank(line) &&
-            !startsBlock(line.text) &&
+            ((lazyItemLines && line.lazy) || !startsBlock(line.text)) &&
             k === end + 1 &&
             !blank(lines[k - 1]!)
           ) {
             // A lazy line: it goes on the paragraph above.
+            noteLazy(line, startsBlock(line.text));
             inner.push(line);
             end = k;
           } else break;
@@ -268,9 +338,10 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
             lines[end + 1] &&
             !blank(lines[end + 1]!) &&
             !glueClose(lines[end + 1]!) &&
-            !startsBlock(lines[end + 1]!.text)
+            ((lazyItemLines && lines[end + 1]!.lazy) || !startsBlock(lines[end + 1]!.text))
           ) {
             end++;
+            noteLazy(lines[end]!, startsBlock(lines[end]!.text));
           }
           // A line of dashes and nothing else right under the paragraph is its underline, a setext
           // heading, as `===` is, and no rule (`a⏎---`; `- - -` stays a rule): one unit, which a
@@ -356,6 +427,8 @@ function readList(
     head.contentFrom + (first[1]?.length ?? 0),
   );
   const items: { first: number; last: number; width: number; marker: string }[] = [];
+  /** The lines that go on a paragraph of an item as lazy lines. */
+  const lazy = new Set<number>();
   let k = at;
   while (k < lines.length) {
     const line = lines[k]!;
@@ -391,11 +464,18 @@ function readList(
       // A lazy line goes on the paragraph above, unless it starts a block.
       // (Not after a line of the item's own indented code, which no paragraph goes on from.)
       if (
-        !startsBlock(next.text) &&
-        !blank(lines[j - 1]!) &&
-        !BULLET.test(next.text) &&
-        !inOwnCode(lines, j - 1, k, width)
+        (lazyItemLines && next.lazy) ||
+        (!startsBlock(next.text) &&
+          !blank(lines[j - 1]!) &&
+          !BULLET.test(next.text) &&
+          !inOwnCode(lines, j - 1, k, width))
       ) {
+        // (Only under a paragraph: a table's row or a heading takes no lazy line, and the line is
+        // read in the item as before.)
+        if (!NO_LAZY_AFTER.test(lines[j - 1]!.text)) {
+          lazy.add(j);
+          noteLazy(next);
+        }
         last = j;
         continue;
       }
@@ -428,7 +508,12 @@ function readList(
     for (let j = item.first; j <= item.last; j++) {
       const line = lines[j]!;
       const strip = j === item.first ? content : Math.min(indentOf(line.text), item.width);
-      inner.push({ ...line, contentFrom: line.contentFrom + strip, text: line.text.slice(strip) });
+      inner.push({
+        ...line,
+        contentFrom: line.contentFrom + strip,
+        text: line.text.slice(strip),
+        ...(lazy.has(j) ? { lazy: true as const } : {}),
+      });
     }
     element.children = read(inner, element, false);
     for (let c = 1; c < element.children.length; c++) {
