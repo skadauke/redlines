@@ -2976,7 +2976,10 @@ syntax Markdown needs, and never shows them.
   front of the hidden opener of a pending change that starts the item's text (where Backspace of
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
-  Tab (#1515). Shift-Tab on indented code's last line, or over lines that run through it, outdents
+  Tab (#1515). With Track Changes on, Shift-Tab where the list's replacement would take another
+  person's pending change in the item's text into its old text asks to accept or reject the changes
+  in the paragraph first and writes nothing, as it does on a list's first item (#2610); Tab still
+  writes the replacement (#2613). Shift-Tab on indented code's last line, or over lines that run through it, outdents
   them to a paragraph, and where a line stands right under the code (an item, or text), which would
   else join the paragraph, it puts a blank line under the code with the move (#1601). On the first
   or a middle line it does nothing, since a code block's lines stay code: out of the code, the line
