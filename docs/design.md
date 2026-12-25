@@ -387,7 +387,8 @@ The window, on the desktop:
   either selects the field's text and keeps the focus there; with a button, a checkbox, a radio
   button or a list in front, outside the document, neither does anything (#2193). In a
   Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
-- **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
+- **File menu.** New, Open, Open Recent (the last ten files, which the Dock icon's menu lists too,
+  #2369), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -779,7 +780,9 @@ The window, on the desktop:
   nothing and tries again later. The app holds the download, not a window, so closing a window loses
   nothing, and a window opened later shows that the update is ready. When it is, a small card in the
   lower-right corner of each window offers Restart to update, which reopens the documents in the new
-  version, or Later, which puts the card away in every window. There is no dialog. Redlines ›
+  version, or Later, which puts the card away in every window. There is no dialog. An install over
+  the app, from its disk image or a copy dragged in, does the same: the first launch of another
+  build opens the files that were open when the old one quit, the front one in front (#2372). Redlines ›
   Check for Updates… checks at once, and Redlines › Preferences › General › Check for updates
   automatically turns the checks off. The version and build are in About Redlines, and nowhere else
   in the window.
@@ -3542,8 +3545,12 @@ one session on one Mac, with no network, no account and no invitation.
   windows (`session-tracking`), never through the text.
 - **Undo is each window's own.** A step knows whose it is, and a change that came from another window
   is never undone by this one (§5.13): a tracked step is taken back by rejecting its own marks, and
-  an untracked step that the other window changed since is left alone, with the name of the window
-  that did.
+  an untracked step of typing or deleting that the other window changed since is taken back by its
+  text alone, keeping what the other window typed and joining again a mark of theirs that the step
+  parted (#2490, #2541). Where their edit or decision took all of the step, Undo goes on to the
+  step below, and where nothing below changes the text either it says "Nothing of that step is left
+  to undo: another person’s edit or decision took it." (Redo likewise): a press is never a silent
+  no-op.
 - **Tabs of a browser are windows too.** With no app to say who leads, the tabs of a document do it
   with what a browser has: a Web Lock held by the leader, a BroadcastChannel between them, and
   IndexedDB for the epoch and the log (`apps/desktop/src/session-tabs.ts`). The leader says it is
