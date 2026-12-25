@@ -2886,8 +2886,9 @@ syntax Markdown needs, and never shows them.
   line break, where Return or Shift-Return opens an empty line, is left as typed at either end, and
   so is one under a setext heading's underline or a rule. The paragraph has blank `>` lines around
   it and is written after the nearest block above; after an item whose paragraphs go on below the
-  blank line, at the item's content column, so that the list goes on around it. Where another
-  person's change ends the line it would be written after, or a format change of theirs is on it,
+  blank line, at the item's content column, so that the list goes on around it; under an empty
+  item, in front of the block below, since no change may start at the end of an item with nothing
+  after its marker. Where another person's change ends the line it would be written after, or a format change of theirs is on it,
   it is written in front of the block below instead, their change left as it is. Typed on the blank
   line itself it would join the blocks around it. Inside another person's pending change that
   spans the blocks around the blank line, the paragraph is written after the change's closer where
