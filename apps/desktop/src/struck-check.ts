@@ -83,6 +83,41 @@ Last paragraph.
 
 After the replaced table.
 
+<!--del n2n2 A paragraph moved away.\\n\\n-->
+
+Between the old places.
+
+<!--del r5r5 \\| Moved \\| Table \\|\\n\\| - \\| - \\|\\n\\| a \\| b \\|\\n\\n-->
+
+Between the old places again.
+
+<!--del s6s6 ![A moved picture](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAARElEQVR42u3PQQ0AAAgEoIttHOMYyxZ+ZKMAqZ5XIiwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsfGsB2ipxWgk/Pp4AAAAASUVORK5CYII=)\\n\\n-->
+
+The new places, below.
+
+<!--ins p3p3-->
+
+A paragraph moved away.<!--/p3p3--><!--split q4q4-->
+
+<!--ins t7t7-->
+
+| Moved | Table |
+| - | - |
+| a | b |<!--/t7t7--><!--split v8v8-->
+
+<!--ins w9w9-->
+
+![A moved picture](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAARElEQVR42u3PQQ0AAAgEoIttHOMYyxZ+ZKMAqZ5XIiwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsfGsB2ipxWgk/Pp4AAAAASUVORK5CYII=)<!--/w9w9--><!--split x2x2-->
+
+After the new places.
+
+Before the replaced list.
+
+<!--sub x3x3 - Mooring list\\n- Tide table-->
+The mooring list and the tide table.<!--/x3x3-->
+
+After the replaced list.
+
 ${filler(15, 8)}
 
 <!-- redlines
@@ -101,6 +136,16 @@ marks:
   j8j8: {by: bo, at: 2026-10-31T09:36Z}
   k9k9: {by: ada, at: 2026-10-31T09:37Z}
   m2m2: {by: bo, at: 2026-10-31T09:38Z}
+  n2n2: {by: bo, at: 2026-10-31T09:39Z, group: z2z2, move: p3p3}
+  p3p3: {by: bo, at: 2026-10-31T09:39Z, group: z2z2, move: n2n2}
+  q4q4: {by: bo, at: 2026-10-31T09:39Z, group: z2z2}
+  r5r5: {by: bo, at: 2026-10-31T09:40Z, group: z3z3, move: t7t7}
+  t7t7: {by: bo, at: 2026-10-31T09:40Z, group: z3z3, move: r5r5}
+  v8v8: {by: bo, at: 2026-10-31T09:40Z, group: z3z3}
+  s6s6: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: w9w9}
+  w9w9: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: s6s6}
+  x2x2: {by: bo, at: 2026-10-31T09:41Z, group: z4z4}
+  x3x3: {by: ada, at: 2026-10-31T09:42Z}
 -->
 `;
 
@@ -300,6 +345,52 @@ const drawing: Check[] = [
         problems['neighborsBar'] = true;
       }
       return problemsOf(problems);
+    },
+  },
+  {
+    // #2235: the old place of a move is struck with two lines, as a moved row's is; a deletion
+    // that is no move keeps one.
+    name: 'moved-blocks-old-places-are-struck-twice-and-a-deleted-paragraph-once-in-redlines',
+    async run(editor) {
+      await open(editor, 'redlines', 'Between the old places.');
+      const paragraph = blockWith(editor, 'A paragraph moved away.');
+      const table = editor.view.contentDOM.querySelector('.rl-ghost-table[data-mark="r5r5"]');
+      const picture = editor.view.contentDOM.querySelector(
+        '.rl-struck[data-mark="s6s6"] .rl-image-struck .rl-image-frame',
+      );
+      if (!paragraph || !table || !picture) {
+        return {
+          note: 'nothing drawn',
+          paragraph: !!paragraph,
+          table: !!table,
+          picture: !!picture,
+        };
+      }
+      const style = (el: Element | null) => (el ? getComputedStyle(el).textDecorationStyle : null);
+      const problems: Problem = {};
+      const moved = paragraph.querySelector('.rl-del');
+      if (style(moved) !== 'double') problems['paragraph'] = style(moved);
+      const cell = table.querySelector('.rl-del');
+      if (style(cell) !== 'double') problems['table'] = style(cell);
+      // Two lines through the picture: a border above and below a 4 px band at its middle.
+      const line = getComputedStyle(picture, '::after');
+      const lines = [line.borderTopStyle, line.borderBottomStyle, line.height];
+      if (lines.join() !== 'solid,solid,4px') problems['picture'] = lines;
+      // A deletion that is no move, further up: one line.
+      await open(editor, 'redlines', 'After the deleted paragraph.');
+      const once = blockWith(editor, 'This paragraph was deleted whole.')?.querySelector('.rl-del');
+      if (style(once ?? null) !== 'solid') problems['deleted'] = style(once ?? null);
+      return problemsOf(problems);
+    },
+  },
+  {
+    name: 'moved-blocks-old-places-are-not-drawn-in-simple',
+    async run(editor) {
+      await open(editor, 'simple', 'Between the old places.');
+      const drawn = editor.view.contentDOM.querySelector(
+        '[data-mark="n2n2"], [data-mark="r5r5"], [data-mark="s6s6"]',
+      );
+      return drawn ? { drawn: drawn.className } : null;
     },
   },
   {
@@ -599,7 +690,10 @@ function overDeleted(
       }
       // A click on the block puts the caret beside it, never inside.
       if (click) {
-        await place(editor, 0);
+        // The caret at the start of the line above, which keeps the block on the page (a caret at
+        // the top of the document scrolls a block further down out of it, and CodeMirror draws
+        // only what is near the page).
+        await place(editor, aboveFrom);
         const block = blockWith(editor, click);
         if (!block) problems['click'] = 'no block drawn';
         else {
@@ -607,7 +701,7 @@ function overDeleted(
           pressAt(editor, rect.left + Math.min(40, rect.width / 2), rect.top + rect.height / 2);
           await frames();
           if (inside(head(editor))) problems['click'] = head(editor);
-          if (head(editor) === 0) problems['clickMoved'] = false;
+          if (head(editor) === aboveFrom) problems['clickMoved'] = false;
         }
       }
       return problemsOf(problems);
@@ -661,6 +755,15 @@ for (const view of ['redlines', 'simple'] as const) {
       'Item three',
       '<!--del c3c3',
       view === 'redlines' ? 'Item two, deleted' : null,
+    ),
+    // A list made a paragraph, its old items struck above the paragraph (#2187).
+    overDeleted(
+      'replaced-list',
+      view,
+      'Before the replaced list.',
+      'The mooring list and the tide table.',
+      '<!--sub x3x3',
+      view === 'redlines' ? 'Mooring list' : null,
     ),
     overRewritten('rewritten-heading', view, 'New heading text', 'New heading text'),
     overRewritten('rewritten-paragraph', view, NEW_PARAGRAPH, NEW_PARAGRAPH),
@@ -908,6 +1011,42 @@ const pointer: Check[] = [
       const typed = editor.getDoc().slice(belowStart, belowStart + 12);
       if (editor.getDoc().length <= before || !typed.includes('x')) problems['typed'] = typed;
       if (!blockWith(editor, 'This paragraph was deleted whole.')) problems['blockGone'] = true;
+      return problemsOf(problems);
+    },
+  },
+  {
+    // ⇧↑ from the paragraph under a replaced list (#2287's review): the selection's head goes to the
+    // line above the struck items, never into the old text, and its anchor stays.
+    name: 'shift-up-over-a-replaced-lists-struck-items-extends-to-the-line-above',
+    async run(editor) {
+      await open(editor, 'redlines', 'After the replaced list.');
+      const problems: Problem = {};
+      const aboveStart = at(editor, 'Before the replaced list.');
+      const aboveEnd = endOf(editor, 'Before the replaced list.');
+      const marker = at(editor, '<!--sub x3x3');
+      const below = at(editor, 'The mooring list and the tide table.');
+      const from = below + 6;
+      for (const shift of [false, true]) {
+        await place(editor, from);
+        const event = new KeyboardEvent('keydown', {
+          key: 'ArrowUp',
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        });
+        editor.view.contentDOM.dispatchEvent(event);
+        if (!event.defaultPrevented) press(editor, shift ? 'Shift-ArrowUp' : 'ArrowUp');
+        await frames();
+        const { anchor, head: to } = editor.view.state.selection.main;
+        const name = shift ? 'shiftUp' : 'up';
+        if (to > marker && to < below) problems[name] = { head: to, inside: [marker, below] };
+        else if (to < aboveStart || to > aboveEnd)
+          problems[name] = { head: to, above: [aboveStart, aboveEnd] };
+        if (shift && anchor !== from) problems['anchor'] = { anchor, from };
+        console.info(
+          `STRUCK-NOTE ${name} from ${from}: anchor ${anchor}, head ${to} (line above ${aboveStart}-${aboveEnd})`,
+        );
+      }
       return problemsOf(problems);
     },
   },

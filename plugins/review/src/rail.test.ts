@@ -296,6 +296,28 @@ describe('margin notes', () => {
     expect(notes(editor)).toHaveLength(0);
   });
 
+  it('says under the note of a change which pending changes of others it holds (#2325)', () => {
+    const old = 'Rope<!--ins t2nq--> burns<!--/t2nq--> <!--del w2rf slowly -->here.';
+    const held = file(
+      `Intro.\n\n<!--sub k3x9 ${encodePayload(old)}-->\n\n## Rope here.<!--/k3x9-->`,
+      [
+        ...PEOPLE,
+        'marks:',
+        '  k3x9: {by: claude-ada, at: 2026-10-31T09:31Z, note: A heading}',
+        '  t2nq: {by: bo, at: 2026-10-31T09:20Z}',
+        '  w2rf: {by: bo, at: 2026-10-31T09:21Z}',
+      ],
+    );
+    const { editor } = mount(held);
+    const [note] = notes(editor);
+    expect(note?.querySelector('.rl-note-held')?.textContent).toBe(
+      'Also holds 2 pending changes by Bo Chen',
+    );
+    // A change that holds none says nothing more.
+    const { editor: plain } = mount(reasons);
+    expect(notes(plain)[0]?.querySelector('.rl-note-held')).toBeNull();
+  });
+
   it('says what a table deleted whole was in the note of its change, as its card does', () => {
     const table = encodePayload('| a | b |\n| - | - |\n| 1 | 2 |\n\n');
     const doc = file(`One.\n\n<!--del w2rf ${table}-->\n\nAfter.`, [
@@ -1576,6 +1598,47 @@ describe('a new comment', () => {
     button(notes(editor)[0]!, 'Reply').click();
     write(field(editor)!, 'This one.');
     expect(review.hasDraft()).toBe(true);
+  });
+
+  it('has no draft once a box is cancelled, and keeps one put away or left open (#2228)', () => {
+    const { editor, review } = mount(threads);
+    const [first] = notes(editor);
+    // A reply cancelled: nothing to ask about, and Reply opens an empty box.
+    button(first!, 'Reply').click();
+    write(field(editor)!, 'This one.');
+    button(first!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+    button(first!, 'Reply').click();
+    expect(field(editor)!.value).toBe('');
+    // A reply left open, with the keyboard back in the text, is still a draft.
+    write(field(editor)!, 'That one.');
+    editor.view.focus();
+    expect(review.hasDraft()).toBe(true);
+    // Put away with Escape, it is still a draft, and Reply brings it back.
+    press(field(editor)!, 'Escape');
+    expect(field(editor)).toBeUndefined();
+    expect(review.hasDraft()).toBe(true);
+    button(first!, 'Reply').click();
+    expect(field(editor)!.value).toBe('That one.');
+    button(first!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+
+    // A new comment cancelled, and one set aside, then started again and cancelled.
+    select(editor, 'More');
+    review.startComment();
+    write(field(editor)!, 'Which?');
+    button(field(editor)!.closest<HTMLElement>('.rl-note')!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+    review.startComment();
+    write(field(editor)!, 'Which, then?');
+    press(field(editor)!, 'Escape');
+    expect(review.hasDraft()).toBe(true);
+    review.startComment();
+    expect(field(editor)!.value).toBe('Which, then?');
+    button(field(editor)!.closest<HTMLElement>('.rl-note')!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+    review.startComment();
+    expect(field(editor)!.value).toBe('');
   });
 
   describe('through a reload', () => {

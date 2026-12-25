@@ -2,8 +2,9 @@
 // command that works at the caret and every app command and setting the host offers. The pure part,
 // tested without a page: what is in the index, how a name matches, and in what order.
 //
-// A line has a name (a verb phrase, which may differ from the menu's: Link… is Insert Link), the
-// menu's word and synonyms for search only, and what it shows (a switch, a choice, a slider or a
+// A line has a name, the command's one name, the menu bar's and the palette's menus' (#2358), and in
+// gray the menu it lives in; the menu's word and synonyms are searched too (“insert link” finds
+// Link, under Insert), and what it shows (a switch, a choice, a slider or a
 // button, for a setting), and its key. A command that doesn't work at the caret is left out.
 
 import type { EditorState } from '@codemirror/state';
@@ -41,6 +42,8 @@ export interface AppCommand {
   synonyms?: readonly string[];
   /** The shortcut, as the Mac writes it, when it has one. */
   keys?: string;
+  /** The menu it lives in, which its line says in gray ("View"); none for a setting of its own. */
+  menu?: string;
   /** A setting's control. Without one, the line runs `run`. */
   control?: Control;
   /** What it does when chosen; for a command with a control, the action of Return when it has one. */
@@ -76,8 +79,10 @@ const BLOCKS: Readonly<Record<string, 'turn' | 'insert'>> = {
 export interface Entry {
   /** The registry's id, or the app command's. */
   id: string;
-  /** What the line says. */
+  /** What the line says: the command's one name, the menu bar's (#2358). */
   name: string;
+  /** The menu the command lives in, said in gray after the name, or null. */
+  where: string | null;
   icon: ToolbarIcon;
   keys: string | null;
   /** The words search looks in, besides the name. */
@@ -97,36 +102,14 @@ export interface Entry {
   kind: 'command' | 'app';
 }
 
-/** The palette's name for a command, where it differs from the menu's (the menu's word is searched too). */
-const PALETTE_NAMES: Readonly<Record<string, string>> = {
-  'format.link': 'Insert Link',
-  'image.insert': 'Insert Image',
-  'block.table': 'Insert Table',
-  'block.code': 'Insert Code Block',
-  'block.quote': 'Make Quote',
-  'block.alert': 'Insert Callout',
-  'format.code': 'Format as Code',
-  'comment.add': 'Add Comment',
-  'highlight.toggle': 'Highlight Text',
-  'change.accept': 'Accept Change',
-  'change.reject': 'Reject Change',
-  'block.ul': 'Make Bulleted List',
-  'block.ol': 'Make Numbered List',
-  'block.task': 'Make Checklist',
-  'block.body': 'Remove List',
-  'review.start': 'Review Changes',
-  'image.edit': 'Edit Image in Preview',
-  'image.crop': 'Crop Image',
-};
-
 /** Words that find a command besides its names. Matching is by whole word. */
 const SYNONYMS: Readonly<Record<string, string>> = {
   'format.link': 'url hyperlink',
   'image.insert': 'picture photo',
   'block.table': 'grid',
   'block.code': 'snippet fenced',
-  'block.quote': 'blockquote citation',
-  'block.alert': 'alert admonition note warning',
+  'block.quote': 'blockquote citation make',
+  'block.alert': 'alert admonition note warning callout',
   'format.bold': 'strong',
   'format.italic': 'emphasis',
   'format.strike': 'strikethrough cross out',
@@ -134,12 +117,12 @@ const SYNONYMS: Readonly<Record<string, string>> = {
   'format.sub': 'subscript h2o',
   'format.sup': 'superscript',
   'format.clear': 'plain remove formatting',
-  'block.ul': 'unordered list bullets bullet',
-  'block.ol': 'numbers numbered ordered list',
-  'block.task': 'todo checkboxes checkbox checklist task list',
-  'block.body': 'paragraph no list unlist',
+  'block.ul': 'unordered list bullets bullet make',
+  'block.ol': 'numbers numbered ordered list make',
+  'block.task': 'todo checkboxes checkbox task list make',
+  'block.body': 'paragraph no list unlist remove',
   'comment.add': 'note annotate',
-  'highlight.toggle': 'marker',
+  'highlight.toggle': 'marker text',
   'change.accept': 'approve',
   'change.reject': 'decline',
   'review.start': 'changes redlines',
@@ -153,6 +136,22 @@ const BAR_SPECS = [...LEADS, ...MENUS.flatMap((menu) => menu.rows.flat())];
 /** The icon of each command the bar holds. */
 const ICONS = new Map(BAR_SPECS.map((spec) => [spec.command, spec.icon]));
 const MENU_WORD = new Map(BAR_SPECS.map((spec) => [spec.command, spec.label]));
+/** The palette's menu of each command it holds; Ask and Comment, the bar's own, are Review's. */
+const MENU_OF = new Map<string, string>([
+  ...LEADS.map((spec): [string, string] => [spec.command, 'Review']),
+  ...MENUS.flatMap((menu) =>
+    menu.rows.flat().map((spec): [string, string] => [spec.command, menu.label]),
+  ),
+]);
+/** The menu bar's name for a command's menu, for one the palette's menus don't hold. */
+const menuName = (menu: EditorCommand['menu']): string | null =>
+  menu ? menu.charAt(0).toUpperCase() + menu.slice(1) : null;
+
+/**
+ * A line's name: the menu bar's name for it, less a final "…" or "..." (#2358). The bar's "…" says a
+ * window or a question comes next; a line of the palette runs at once from its name, as a button.
+ */
+export const paletteName = (title: string): string => title.replace(/(?:…|\.\.\.)$/, '');
 
 const titleOf = (command: EditorCommand, state: EditorState): string =>
   typeof command.title === 'function' ? command.title(state) : command.title;
@@ -168,17 +167,23 @@ export function entriesOf(
     // The toolbar's own commands aren't for the palette that is in it.
     if (command.id === 'toolbar.show') return [];
     if (disabledReasonOf(command, state) !== undefined) return [];
-    const title = titleOf(command, state).replace(/…$/, '');
-    const name = PALETTE_NAMES[command.id] ?? title;
+    const title = paletteName(titleOf(command, state));
+    const name = title;
     const menu = MENU_WORD.get(command.id);
     const block = BLOCKS[command.id] ?? null;
     return [
       {
         id: command.id,
         name,
+        where: MENU_OF.get(command.id) ?? menuName(command.menu),
         icon: ICONS.get(command.id) ?? 'command',
         keys: command.shortcut ? formatShortcut(command.shortcut) : null,
-        words: [title, menu ?? '', SYNONYMS[command.id] ?? ''].join(' '),
+        words: [
+          title,
+          menu ?? '',
+          MENU_OF.get(command.id) ?? menuName(command.menu) ?? '',
+          SYNONYMS[command.id] ?? '',
+        ].join(' '),
         control: null,
         run: () => run(command.id),
         block,
@@ -191,10 +196,11 @@ export function entriesOf(
     .filter((each) => each.available?.() !== false)
     .map((each): Entry => ({
       id: each.id,
-      name: each.title,
+      name: paletteName(each.title),
+      where: each.menu ?? null,
       icon: 'command',
       keys: each.keys ?? null,
-      words: [each.title, ...(each.synonyms ?? [])].join(' '),
+      words: [each.title, each.menu ?? '', ...(each.synonyms ?? [])].join(' '),
       control: each.control ?? null,
       run: () => each.run?.(),
       block: null,

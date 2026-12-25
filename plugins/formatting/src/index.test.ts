@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { forceParsing } from '@codemirror/language';
-import { createEditor, type Editor, type MarkupView, undo } from '@redlines/editor';
+import { createEditor, type Editor, IN_PLAIN, type MarkupView, undo } from '@redlines/editor';
 import { accept, applyChanges, newestView, originalView, reject } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFormatting, plugin } from './index.ts';
@@ -55,6 +55,45 @@ function select(editor: Editor, anchor: number, head = anchor): void {
 }
 
 const visible = (editor: Editor) => newestView(editor.getDoc()).text;
+
+describe('in Plain (#2356)', () => {
+  const IDS = plugin.manifest.contributes!.commands!.map(({ id }) => id);
+
+  for (const tracking of [false, true]) {
+    it(`grays every format and block command, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const { editor } = mount('One two three.\n\n- an item\n', { tracking });
+      editor.setViewMode('raw');
+      select(editor, 4, 7);
+      const ours = editor.commands.list().filter(({ id }) => IDS.includes(id));
+      expect(ours.map(({ id }) => id).sort()).toEqual([...IDS].sort());
+      // The registry grays them, for one reason (#2356): the commands themselves don't ask.
+      const reasons = editor.getUiState().disabledReasons;
+      for (const command of ours) {
+        expect([command.id, reasons[command.id]]).toEqual([command.id, IN_PLAIN]);
+      }
+    });
+  }
+
+  it('writes nothing for a key, and says why', () => {
+    const doc = 'One two three.\n';
+    const { editor, refused } = mount(doc);
+    editor.setViewMode('raw');
+    select(editor, 4, 7);
+    expect(editor.commands.run('format.bold')).toBe(false);
+    expect(editor.commands.run('block.h2')).toBe(false);
+    expect(editor.getDoc()).toBe(doc);
+    expect(refused).toEqual([IN_PLAIN, IN_PLAIN]);
+  });
+
+  it('runs again in Clean', () => {
+    const { editor } = mount('One two three.\n');
+    editor.setViewMode('raw');
+    editor.setViewMode('clean');
+    select(editor, 4, 7);
+    expect(editor.commands.run('format.bold')).toBe(true);
+    expect(editor.getDoc()).toBe('One **two** three.\n');
+  });
+});
 
 describe('inline formats', () => {
   it('bolds the word under the caret with no selection', () => {
@@ -640,10 +679,20 @@ describe('blocks on an empty line (#167)', () => {
   it('says what is in the way of an empty item, not that its Markdown is odd', () => {
     const { editor, notices, refused } = mount('- Write\n- \n', { tracking: true });
     select(editor, 10);
-    expect(editor.commands.run('block.task')).toBe(false);
+    expect(editor.commands.run('block.h2')).toBe(false);
     expect(notices.concat(refused)).toEqual([
       "Write the item first. An item with no text can't change type.",
     ]);
+  });
+
+  it('writes the box of an empty item, tracked, as the list’s replacement (C3)', () => {
+    const { editor, notices, refused } = mount('- Write\n- \n- Read\n', { tracking: true });
+    select(editor, 10);
+    expect(editor.getUiState().disabledReasons['block.task']).toBeUndefined();
+    expect(editor.commands.run('block.task')).toBe(true);
+    expect(visible(editor)).toBe('- Write\n- [ ] \n- Read\n');
+    // What is said is the replacement's notice, no refusal.
+    expect(notices.concat(refused).join(' ')).toMatch(/^Tracked as a replacement/);
   });
 
   it('numbers an empty item, its marker being all there is to change (#1601)', () => {
@@ -753,11 +802,13 @@ describe('an item with no text, in a selection that reaches one with text (#1601
     }
   });
 
-  it('still grays Checkboxes and Heading on the item with no text alone', () => {
+  it('still grays Heading on the item with no text alone', () => {
     const { editor } = mount('- \n- b\n');
     select(editor, 1, 2);
-    // Quote puts the item, empty or not, in a quote (#1882): it isn't grayed here.
-    for (const id of ['block.task', 'block.h2']) {
+    // Quote puts the item, empty or not, in a quote (#1882): it isn't grayed here; nor is
+    // Checkboxes, which writes the box (C3 of #1899's sweep).
+    expect(reasonOf(editor, 'block.task')).toBeUndefined();
+    for (const id of ['block.h2']) {
       expect(reasonOf(editor, id), id).toBe(
         "Write the item first. An item with no text can't change type.",
       );

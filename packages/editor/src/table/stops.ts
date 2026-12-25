@@ -48,6 +48,7 @@ import {
 } from './model.ts';
 import { cellLists } from './cell-lists.ts';
 import { isMissingStop, missingField } from './missing.ts';
+import { maxOf, minOf, pushAll } from '../many.ts';
 
 export const TEXT_IN_CELLS = "A table's text goes in its cells.";
 
@@ -126,7 +127,7 @@ function atomsOf(state: EditorState, table: Table, rows: readonly Row[] | null):
       }
     }
     // A line break is one atom: the caret never rests inside it.
-    for (const cell of cells) spans.push(...breaksIn(state, cell));
+    for (const cell of cells) pushAll(spans, breaksIn(state, cell));
   }
   return spans.filter((span) => span.to > span.from);
 }
@@ -146,8 +147,8 @@ export function stopAtoms(state: EditorState): RangeSet<StopAtom> {
 function withoutAny(spans: readonly Span[]) {
   return {
     filter: (a: number) => !spans.some((span) => a >= span.from && a <= span.to),
-    filterFrom: Math.min(...spans.map((span) => span.from)),
-    filterTo: Math.max(...spans.map((span) => span.to)),
+    filterFrom: minOf(spans.map((span) => span.from)),
+    filterTo: maxOf(spans.map((span) => span.to)),
   };
 }
 
@@ -180,7 +181,7 @@ function patchAtoms(value: RangeSet<StopAtom>, tr: Transaction, dirty: Dirty): R
   const added: ReturnType<typeof toAtoms> = [];
   for (const dirtyTable of dirty.tables) {
     const rows = wanted.get(dirtyTable) ?? null;
-    added.push(...toAtoms(atomsOf(tr.state, dirtyTable.table, rows)));
+    pushAll(added, toAtoms(atomsOf(tr.state, dirtyTable.table, rows)));
   }
   if (added.length) atoms = atoms.update({ add: added, sort: true });
   return atoms;

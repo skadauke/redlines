@@ -1,3 +1,4 @@
+// @whole-tree: reads src-tauri's pdf.rs and files.rs
 // What the print operation is given of the page (#1598): the print dialog and the PDF export have one
 // print info, with the page's margin. Tauri's own `print` gives none, and the preview of the dialog
 // was drawn from the sheet whole and then from the page's inch, with text where it didn't belong,

@@ -5,12 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import type { BlockType } from './format-ops.ts';
-import { fineFormat, trackedFormat, untrackedFormat } from './formatting.ts';
+import { fineFormat, trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
+import { TAKES_IN } from './format-blocks.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
 import { parse } from './parse.ts';
 import { accept } from './decide.ts';
 import { addComment } from './comments.ts';
+import { addHighlight } from './highlights.ts';
 import { trackedEdit } from './track.ts';
 import type { Person } from './types.ts';
 import { newestView } from './views.ts';
@@ -106,15 +108,217 @@ describe('an item with no text in a list that changes type (#1601)', () => {
     expectSound('beside a replacement', after);
   });
 
-  it('stays refused where an empty item is no item, or no task', () => {
-    // An empty `- [ ]` is no task box: micromark reads it as the text `[ ]`.
-    expect(refusal(() => off('- a\n- \n- c\n', 'task'))).toBe(NOT_A_TYPE);
+  it('writes the box of an empty item, and takes it away (C3 of #1899’s sweep)', () => {
+    // Micromark reads an empty `- [ ]` as the text `[ ]`, and the editor draws a box: Checkboxes
+    // writes it as typing would, and the item is a task once it has text. Bulleted List and
+    // Numbered List take it away. The item alone, and the whole list.
+    expect(off('- a\n- \n- c\n', 'task', 4, 5)).toBe('- a\n- [ ] \n- c\n');
+    expect(off('- a\n- \n- c\n', 'task')).toBe('- [ ] a\n- [ ] \n- [ ] c\n');
+    expect(off('1. a\n2. \n', 'task', 5, 8)).toBe('1. a\n- [ ] \n');
+    expect(off('- [ ] a\n- [ ] \n- [ ] c\n', 'ul', 8, 13)).toBe('- [ ] a\n- \n- [ ] c\n');
+    expect(off('- [ ] a\n- [ ] \n- [ ] c\n', 'ol', 8, 13)).toBe('- [ ] a\n1. \n- [ ] c\n');
+    // A numbered item after an empty one starts a list of its own: it can't be read into text.
+    expect(off('1. a\n2. \n3. c\n', 'ul', 5, 8)).toBe('1. a\n- \n3. c\n');
+  });
+
+  it('writes the new marker tracked as the list’s replacement, LF and CRLF (C3)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [doc, to, from, end, newest] of [
+        ['- a\n- \n- c\n', 'task', 4, 5, '- a\n- [ ] \n- c'],
+        ['1. a\n2. \n3. c\n', 'ul', 5, 8, '1. a\n- \n3. c'],
+        ['- [ ] a\n- [ ] \n- [ ] c\n', 'ul', 8, 13, '- [ ] a\n- \n- [ ] c'],
+        ['- [ ] a\n- [ ] \n- [ ] c\n', 'ol', 8, 13, '- [ ] a\n1. \n- [ ] c'],
+      ] as const) {
+        const text = doc.replaceAll('\n', eol);
+        const shift = eol === '\n' ? 0 : 1;
+        const on = tracked(text, to, from + shift, end + shift);
+        expect(on, `${doc} ${to}`).toMatch(/<!--sub p4q8 /);
+        expectSound(`${doc} ${to}`, on);
+        expect(newestView(on).text.replace(/\r\n/g, '\n').trimEnd(), `${doc} ${to}`).toBe(newest);
+      }
+    }
+  });
+
+  it('keeps the refusal, tracked, where the list holds a pending change (C3)', () => {
+    // The replacement would take Bo's insertion, or your own, into its old text: the editor asks
+    // to make it without tracking instead (your own: as any block command's, #2170).
+    for (const who of [bo, ada]) {
+      const base = '- ab\n- \n- cd\n';
+      const doc = applyChanges(
+        base,
+        trackedEdit(base, { from: 3, to: 4, insert: 'x' }, context(who, ['k3x9'])),
+      );
+      const at = doc.indexOf('\n- \n') + 3;
+      for (const to of ['task', 'ol'] as const) {
+        expect(
+          refusal(() => tracked(doc, to, at, at)),
+          `${who.handle} ${to}`,
+        ).toBe(who === ada ? TAKES_IN : NOT_A_TYPE);
+        expectSound(`${who.handle} ${to}, off`, off(doc, to, at, at));
+      }
+    }
+  });
+
+  it("never folds another person's mark, a selection from an item with text (#2179 review)", () => {
+    // A selection that reaches the empty item and an item with text: the list's replacement would
+    // take Bo's mark or comment into its old text. Refused, as the caret on the empty item is.
+    for (const eol of ['\n', '\r\n'])
+      for (const base of [
+        '- alpha\n- \n- gamma\n',
+        '1. alpha\n2. \n3. gamma\n',
+        '- [ ] alpha\n- [ ] \n- [ ] gamma\n',
+      ])
+        for (const mark of ['ins', 'del', 'cmt'] as const) {
+          const text = base.replaceAll('\n', eol);
+          const word = mark === 'ins' ? 'alpha' : 'gamma';
+          const at = text.indexOf(word) + 2;
+          const doc = applyChanges(
+            text,
+            mark === 'cmt'
+              ? addComment(text, { from: at, to: at + 2 }, 'Hm', context(bo, ['k3x9'])).changes
+              : trackedEdit(
+                  text,
+                  mark === 'ins'
+                    ? { from: at, to: at, insert: 'Z' }
+                    : { from: at, to: at + 1, insert: '' },
+                  context(bo, ['k3x9']),
+                ),
+          );
+          const empty = doc.search(/^(?:- (?:\[ \] )?|2\. )\r?$/m);
+          const lineEnd = doc.indexOf('\n', empty);
+          for (const [from, to] of [
+            [0, bodyOf(doc).trimEnd().length],
+            [doc.indexOf('al'), lineEnd - (eol === '\r\n' ? 1 : 0)],
+          ] as const)
+            for (const kind of ['ul', 'ol', 'task'] as const) {
+              const label = `${JSON.stringify(base)} ${mark} ${from}-${to} ${kind} ${JSON.stringify(eol)}`;
+              let after: string | undefined;
+              try {
+                after = tracked(doc, kind, from, to);
+              } catch (error) {
+                if (!(error instanceof EditError)) throw error;
+                continue;
+              }
+              if (after === doc) continue;
+              expect(
+                parse(after).marks.some((m) => m.id === 'k3x9'),
+                `${label}: ${after}`,
+              ).toBe(true);
+              expect(after, label).not.toContain('<!-\\-');
+            }
+        }
+  });
+
+  it('never folds a mark that spans items, the caret in the empty item (#2179, second look)', () => {
+    // A comment from the first character of the first item's text to the end of the last's: the
+    // list's new `<!--sub` and the comment's `<!--cmt` share their `<!--`, so the diffed change
+    // started inside the comment's opener and the comment seemed to hold the replacement. Its
+    // siblings: a highlight, an insertion and a deletion, over all items or some, starting or
+    // ending in the empty item, by Bo or by Ada. Written only where every mark stays live.
+    let written = 0;
+    let refused = 0;
+    for (const eol of ['\n', '\r\n'])
+      for (const base of [
+        '- alpha\n- \n- gamma\n',
+        '1. alpha\n2. \n3. gamma\n',
+        '- [ ] alpha\n- [ ] \n- [ ] gamma\n',
+        'Intro.\n\n- alpha\n- \n- gamma\n\nAfter.\n',
+      ]) {
+        const text = base.replaceAll('\n', eol);
+        const a = text.indexOf('alpha');
+        const g = text.indexOf('gamma');
+        const empty = text.search(/^(?:- (?:\[ \] )?|2\. )\r?$/m);
+        const emptyEnd = text.indexOf(eol, empty);
+        const spans: [string, number, number][] = [
+          ['all items', a, g + 5],
+          ['to the middle of the last', a, g + 3],
+          ['from the middle of the first', a + 2, g + 5],
+          ['from the empty item', emptyEnd, g + 5],
+          ['to the empty item', a, emptyEnd],
+        ];
+        for (const [span, from, to] of spans)
+          for (const kind of ['cmt', 'hl', 'ins', 'del'] as const)
+            for (const who of [bo, ada]) {
+              const ctx = context(who, ['k3x9']);
+              let doc: string;
+              try {
+                doc = applyChanges(
+                  text,
+                  kind === 'cmt'
+                    ? addComment(text, { from, to }, 'Hm', ctx).changes
+                    : kind === 'hl'
+                      ? addHighlight(text, { from, to }, ctx).changes
+                      : kind === 'del'
+                        ? trackedEdit(text, { from, to, insert: '' }, ctx)
+                        : trackedEdit(text, { from, to: from, insert: 'Z' }, ctx),
+                );
+              } catch (error) {
+                if (!(error instanceof EditError)) throw error;
+                continue;
+              }
+              const caret = doc.search(/^(?:- (?:\[ \] )?|2\. )(?:<!--[^>]*-->)*\r?$/m);
+              if (caret === -1) continue;
+              const at = doc.indexOf(eol, caret);
+              for (const to of ['ul', 'ol', 'task'] as const) {
+                const label = `${JSON.stringify(base)} ${kind} ${who.handle} ${span} ${to} ${JSON.stringify(eol)}`;
+                let after: string;
+                try {
+                  after = tracked(doc, to, at, at);
+                } catch (error) {
+                  if (!(error instanceof EditError)) throw error;
+                  refused++;
+                  continue;
+                }
+                if (after === doc) continue;
+                written++;
+                expect(
+                  parse(after).marks.some((mark) => mark.id === 'k3x9'),
+                  `${label}: ${after}`,
+                ).toBe(true);
+                expect(after, label).not.toContain('<!-\\-');
+                expectSound(label, after);
+              }
+            }
+      }
+    expect(refused, 'refused').toBeGreaterThan(0);
+    expect(written + refused, 'rows').toBeGreaterThan(100);
+  });
+
+  it('writes inside a replacement the list is already in, yours or theirs (#2179 review)', () => {
+    // The Epic wrote these soundly: the new marker's replacement nested in the pending one, which
+    // stays live. Not a mark the change takes in.
+    for (const eol of ['\n', '\r\n'])
+      for (const who of [bo, ada]) {
+        const base = `- ${eol}- beta${eol}- gamma${eol}`;
+        const g = base.indexOf('gamma') + 1;
+        const doc = applyChanges(
+          base,
+          trackedFormat(base, { from: g, to: g }, block('h2'), context(who, ['wc7b', ...SPARE]))
+            .changes,
+        );
+        const at = doc.indexOf(`-->${eol}- `) + 3 + eol.length + 2;
+        for (const to of ['ol', 'task'] as const) {
+          const label = `${who.handle} ${to} ${JSON.stringify(eol)}`;
+          const after = tracked(doc, to, at, at);
+          // Theirs: a replacement of its own inside; yours: your replacement's new text written.
+          if (who === bo) expect(after, label).toMatch(/<!--sub (?!wc7b)\w{4} /);
+          expect(newestView(after).text, label).toMatch(
+            to === 'ol' ? /^1\. \r?$/m : /^- \[ \] \r?$/m,
+          );
+          expect(
+            parse(after).marks.some((mark) => mark.id === 'wc7b'),
+            label,
+          ).toBe(true);
+          expectSound(label, after);
+        }
+      }
+  });
+
+  it('stays refused where an empty item is no item', () => {
     // An empty item can't interrupt a paragraph: `- a⏎  - ` is a setext heading in the item.
     expect(refusal(() => off('- a\n  - \n  - c\n- d\n', 'ol', 6, 15))).toBe(NOT_A_TYPE);
     // Nor under a paragraph, which would take it as its underline.
     expect(refusal(() => off('Text\n- \n- c\n', 'ol', 5, 6))).toBe(NOT_A_TYPE);
-    // An empty task box goes to no list either: `- [ ]` is its text.
-    expect(refusal(() => off('- [ ] a\n- [ ] \n- [ ] c\n', 'ul', 8, 13))).toBe(NOT_A_TYPE);
     // Nor go to a paragraph, a heading or a quote: there is no text to be one.
     for (const to of ['p', 'h2', 'quote'] as const) {
       expect(
@@ -268,7 +472,15 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
     ] as const) {
       const untracked = off(doc, 'task', from, to);
       expectSound(`${from}..${to}, off`, untracked);
-      const on = tracked(doc, 'task', from, to);
+      // Tracked, written where no mark of your own is taken into a replacement, else asked about
+      // (C3 of #1899's sweep).
+      let on: string;
+      try {
+        on = tracked(doc, 'task', from, to);
+      } catch (error) {
+        expect(untrackedWhat((error as Error).message), `${from}..${to}`).toBeDefined();
+        continue;
+      }
       expect(newestView(untracked).text, `${from}..${to}`).toBe(newestView(on).text);
     }
     expect(newestView(off(doc, 'task', child, child)).text).toBe(
@@ -359,12 +571,13 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
         [3, 4],
       ] as const) {
         const after = tracked(doc, 'task', from, to);
+        // The bullets under the item move with its marker's text, two columns in (#2477).
         expect(
           bodyOf(after)
             .replaceAll('\r\n', '\n')
             .trimEnd()
             .replace(/[a-z0-9]{4}(?=-->| )/g, 'ID'),
-        ).toBe('<!--sub ID 1. a\\n   - \\n- d-->\n- [ ] a\n   - \n- d<!--/ID-->');
+        ).toBe('<!--sub ID 1. a\\n   - \\n- d-->\n- [ ] a\n  - \n- d<!--/ID-->');
         expectSound(`${from}..${to}`, after);
       }
     }

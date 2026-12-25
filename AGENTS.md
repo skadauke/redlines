@@ -29,7 +29,7 @@ and [docs/format.md](docs/format.md) (the file format).
 | `apps/desktop/redlines` | The `redlines` program in the app: Rust, QuickJS, `packages/cli` bundled  |
 | `apps/desktop/quicklook` | `@redlines/quicklook`: the Quick Look preview in the app: the renderer (TypeScript, run in JavaScriptCore) and the Swift extension (`swift/`) |
 | `apps/desktop/journeys` | `@redlines/journeys`: Playwright journeys in WebKit against the desktop dev page, screenshot baselines, the look review (not shipped) |
-| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size (not shipped) |
+| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size, measured minified as a host ships it (not shipped) |
 | `apps/website-embed`    | `@redlines/website-embed`: the editor, review and a scripted agent, bundled for the website |
 | `plugins/review`        | `@redlines/review`: margin notes, change cards and the review bar         |
 | `plugins/agents`        | `@redlines/agents`: the @ picker, the runs a posted mention starts, and Ask |
@@ -63,9 +63,18 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `indented-code.test.ts` and `delimiter-cost.test.ts` in `packages/format/src` and `markdown-linear.test.ts` in `plugins/agents/src` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it, on a runner of its own: in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours, and in every pull request, which runs those its change reaches, all of them in the Epic-to-main one; a push skips them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
-  `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
-  `@vitest-environment happy-dom` comment.
+- `pnpm test`: `vitest run`. The timing tests run only with `REDLINES_COST=check`, since a busy
+  machine can't time them. They are every test file that reads `REDLINES_COST`, such as
+  `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `cost.test.ts` in
+  `packages/editor/src/history` (its comparison with CodeMirror's history; the replay's text is
+  checked in every run), `indented-code.test.ts` and `delimiter-cost.test.ts` in
+  `packages/format/src`, and `markdown-linear.test.ts` in `plugins/agents/src`. CI's `timing` job
+  sets it, on a runner of its own, in the full runs (the schedule's and a dispatch's, which test the
+  open Epic's branch every two hours) and in every pull request, which runs those its change
+  reaches, all of them in the Epic-to-main one. A push skips them (#1346, #432). Tests are
+  `src/**/*.test.ts` files under `apps/*`, `packages/*` and `plugins/*`, and `scripts/*.test.ts` for
+  the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM
+  starts with a `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
 - `node scripts/unused.mjs` lists what nothing uses: source files no entry point reaches, exports
   nothing imports, and dependencies no file of their package names, from the workspace's own
@@ -138,7 +147,8 @@ repo root.
   the same, and `VITE_ZOOM_CHECK=1` (the column and the rail at every text size, and the window
   zoom, which needs `pnpm tauri dev`; `src/zoom-check.ts`) runs in the app. `VITE_PRINT_CHECK=1`
   (`src/print-check.ts`) shows that the printed page holds the document and no mark (and, in `pnpm tauri dev` with `REDLINES_EXPORT_PDF=<path>`, writes the PDF there with no panel). They read nothing in a
-  release build, and are no part of CI
+  release build, and are no part of CI. `pnpm checks` in `apps/desktop` runs the six a plain page can (not zoom)
+  headless in Playwright's WebKit and fails on a red row; its known-red rows and their issues are in `journeys/src/webkit-checks.ts`, and a row whose issue is fixed comes out of the list (the run fails until it does). A Ctrl-C stops a check's server with the run; after a SIGKILL, stop it by the PID on the run's `served on port N by pid P` line (`kill -- -P`)
 - Crashes (`apps/desktop/src-tauri/src/crash.rs`, `src/crash.ts`): errors in the page, the web content
   process ending, Rust panics, the last run's macOS crash report (the app's or the `redlines`
   program's: a report whose header names the app's bundle id, or one of the two by its exact name;
@@ -189,7 +199,9 @@ repo root.
 - The `redlines` program: in `apps/desktop/redlines`, the same two commands. Its tests run the real
   program on real files (`tests/commands.rs`), and need the bundle: run `scripts/build-redlines`
   again after changing `packages/cli` or `packages/format`. `src/engine.rs` is the host that
-  `packages/cli/src/quickjs-entry.ts` describes, `src/app.rs` asks the running app about a file
+  `packages/cli/src/quickjs-entry.ts` describes (it evaluates a script by its length, so a raw NUL
+  can't stop it; `pnpm --filter redlines bundle:check`, in CI's `static` job, still fails on one in
+  the bundle), `src/app.rs` asks the running app about a file
   open in it, whose window then takes the edit (#1351; the app's end is
   `src-tauri/src/command_line/documents.rs`), and `redlines mcp --relay <socket>`
   (`src/relay.rs`) is the pipe from an agent to the app, with no JavaScript
@@ -248,12 +260,15 @@ repo root.
   "Website embed size budget" step). Raise the budget deliberately, in a commit of its own, with
   the reason in the file's note. On an Epic's branch, and a pull request into one, CI sets
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
-  allowance (48 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
+  allowance (48 KB for the website's embed, 56 KB for the core's since #2140), with a warning, so that lanes landing in parallel don't fail it in turn or
   wait for a raise; the pull request from the Epic to main is held to the budgets, which the
   Epic's sweep sets to what the Epic measures. Before the check, `size` prints where the bundle's
   bytes are, per module (`size-report`, `apps/website-embed/scripts/size-report.ts`; it fails
   nothing, and `--files <module>`, `--json <file>` and `--against <file>` say more);
-  [docs/research/embed-size.md](docs/research/embed-size.md) is the map of what the bundle is made of
+  [docs/research/embed-size.md](docs/research/embed-size.md) is the map of what the bundle is made of.
+  `PURE` in `apps/website-embed/vite.config.ts` names the calls the bundler may drop when their
+  value is unused: never call one of them for its effect, and re-read their definitions when
+  CodeMirror is upgraded (`apps/website-embed/src/pure-calls.test.ts` fails until you do)
 
 ## CI (`.github/workflows/`)
 
@@ -308,6 +323,16 @@ repo root.
 - The `windows` job of `ci.yml` runs `cargo check` on the app and the `redlines` program for
   Windows, when the Rust job runs: what is the Mac's alone, and what is shared, is listed in
   [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
+- The tests that hold the whole tree run on every change (#2195): a test that finds the files it
+  holds by listing the repository's folders (every style source, every journey spec, every
+  workflow), or reads a file outside its own sources (a Rust file, `docs/format.md`, another
+  package's code), starts with a `// @whole-tree` line, and `ci.yml`'s thin runs run every file
+  with that line, whatever the change reaches; `whole-tree.yml` runs them for the changes `ci.yml`
+  leaves out (docs, the website, Markdown). A test that needn't starts with
+  `// @not-whole-tree: <why>`. `scripts/whole-tree.test.ts` fails when a test that lists folders or
+  reads outside its sources, by itself or through a file it imports, has neither line. An import
+  (`?raw` too) needs no mark, nor a read of a `fixtures/` folder, a change to which reruns every
+  test (`forceRerunTriggers`); `ci.yml` runs for the Markdown under `src/` and `fixtures/`.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.
@@ -325,6 +350,10 @@ repo root.
   plugins the embed bundles (its workspace dependencies and theirs, which
   `apps/website-embed/src/workflows.test.ts` holds the lists to), the lockfile or the workflow
   itself.
+- `website-system-packages.yml`: saves the one shared copy of the browsers' system packages
+  (`.github/actions/browser-system-packages`), which `website.yml`'s pull requests restore and
+  never save (#2195): on pushes to main and `epic/**` that change Playwright's version or how the
+  packages are installed, every Monday for the runner's new image, and by hand.
 - `release.yml`: on a published release tagged `v<version>`, builds the universal Mac app, signs,
   notarizes and staples it and its disk image, attaches them with the update and its manifest
   (`latest.json`, written and checked by `apps/desktop/scripts/update-manifest.ts`) to the release,
@@ -334,6 +363,16 @@ repo root.
   build without them says loudly what it lacks. Dependencies are installed and the app compiled
   before any credential is unpacked, and third-party actions are pinned to commits. It checks that
   the `redlines` program in the signed app runs with an empty environment.
+- Before a lane starts, `node scripts/pr-overlap.mjs --base epic/<n>` (Node, `gh`, no install;
+  #2238) lists each pair of open pull requests against the branch that change the same file: the
+  hot files first (where Epic #1899's re-merges conflicted: `design.md`, the export lists,
+  `decorations.ts`, `formatting.ts`, `widen.ts`, `main.ts`, and `track.ts` and `edits.ts`), each
+  one's branch and draft or ready, and how close their changed lines come (not the diffs' context):
+  `overlap` where git's merge conflicts, `near` within three lines, or `apart`. It says how far
+  behind the base each one is and whether it conflicts with it now, and marks the pairs whose file
+  the base changed since, whose numbers may not line up. `--verify` asks `git merge-tree` of the
+  two heads for each pair; `--json` for data; it exits 0 unless `--fail-on-hot` and a hot file is
+  changed near or over by two.
 - An Epic's final PR closes only what its lane PRs fixed: `node scripts/epic-fixes.mjs <n>` (Node
   24, no install) prints the `Fixes #N` lines for it, one for each issue a PR merged into
   `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
@@ -412,6 +451,11 @@ repo root.
   `leaveWhenRead` beside it (`leaving.ts`), which holds the message while the pointer rests on it. The passing
   line, a notification's `timeout` and the review cards' `flash` use them: give a new one that
   leaves by itself the same, never a timer of its own.
+- The menu bar and the palette (`plugins/toolbar`) list the same commands, in the same menus and
+  order: a new command goes in the palette's `MENUS` (`plugins/toolbar/src/items.ts`) and gets the
+  same `menu` when registered, and each line is named as its row in the menu bar, less a final
+  "…". `apps/desktop/src/menu-alignment.test.ts` fails when they differ,
+  but for its short list of exceptions, each with its reason.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,
   where it follows the text size as the margin notes do, `var(--rl-size-ui-scaled)` and
@@ -449,7 +493,10 @@ repo root.
 - When you change format behavior, update `docs/format.md` (and `docs/design.md` if it describes
   the behavior) in the same PR. Before you change how an edit is written, read
   [docs/hardening.md](docs/hardening.md): the five properties the format is built to hold, what
-  holds them, what is known not to hold, and how to add a rule without loosening one.
+  holds them, what is known not to hold, and how to add a rule without loosening one; and
+  [docs/soundness.md](docs/soundness.md), how one edit is checked before it is written (the fine
+  write, the widen and its gate, and what each checks) and what the tests hold (every order of
+  decisions, within its bounds, the random suites, the differential), with the commands.
 - Add or update vitest tests for new or changed behavior, next to the code.
 - Run `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm format:check` before finishing. Run
   `pnpm format` to fix formatting.

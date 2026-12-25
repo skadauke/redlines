@@ -5,7 +5,7 @@
 
 import { language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
-import { type Tree, TreeFragment } from '@lezer/common';
+import { type Input, type Tree, TreeFragment } from '@lezer/common';
 import type { Range as TextRange } from '@redlines/format';
 import { openBlock } from '../blocks/open.ts';
 import { isGapLine, leafKind, loose } from '../blocks/structure.ts';
@@ -52,6 +52,8 @@ interface ReadTree {
   tree: Tree;
   /** A position of the reading in the document. */
   back: (pos: number) => number;
+  /** A position of the document in the reading. */
+  forth: (pos: number) => number;
 }
 
 /** A character an empty paragraph holds for its reading: a letter, so that it is a paragraph. */
@@ -68,7 +70,8 @@ export function readTree(state: EditorState): ReadTree {
   const open = openBlock(state);
   const lang = state.facet(language);
   if (!open || open.line || !lang) {
-    return { reading: readingOf(state), tree: syntaxTree(state), back: (pos) => pos };
+    const same = (pos: number) => pos;
+    return { reading: readingOf(state), tree: syntaxTree(state), back: same, forth: same };
   }
   const at = open.empty.to;
   const ledger = state.field(parsedField, false)?.ledgerRange;
@@ -89,19 +92,42 @@ export function readTree(state: EditorState): ReadTree {
   const fragments = TreeFragment.applyChanges(TreeFragment.addTree(syntaxTree(state)), [
     { fromA: at, toA: at, fromB: at, toB: at + HELD.length },
   ]);
-  const tree = lang.parser.parse(doc.toString(), fragments);
+  // Read from the text's own chunks, not a string of all of it (#2176).
+  const tree = lang.parser.parse(new TextInput(doc), fragments);
   const back = (pos: number) => (pos > at ? pos - HELD.length : pos);
+  const forth = (pos: number) => (pos > at ? pos + HELD.length : pos);
   const reading: Reading = {
     doc,
     sliceDoc: (from, to) => doc.sliceString(from, to),
     gapLine: (n) => n !== state.doc.lineAt(at).number && isGapLine(state, state.doc.line(n)),
     inLedger: (from, to) => !!ledger && back(from) >= ledger.from && back(to) <= ledger.to,
   };
-  const value = { reading, tree, back };
+  const value = { reading, tree, back, forth };
   // `gapLine` reads the state's own lines, which the document alone decides.
   lastRead = { docIn: state.doc, base, at, ledger, value };
   return value;
 }
+
+/** A text as the parser's input, read a stretch at a time. */
+class TextInput implements Input {
+  private readonly text: Text;
+  constructor(text: Text) {
+    this.text = text;
+  }
+  get length(): number {
+    return this.text.length;
+  }
+  chunk(from: number): string {
+    return this.text.sliceString(from, Math.min(this.text.length, from + CHUNK));
+  }
+  readonly lineChunks = false;
+  read(from: number, to: number): string {
+    return this.text.sliceString(from, to);
+  }
+}
+
+/** How much of the text the parser is given at a time. */
+const CHUNK = 4096;
 
 /** The last reading made while an empty paragraph was open, and what it was made from. */
 let lastRead: {
@@ -244,6 +270,19 @@ export function spacings(
   let above: SyntaxNode | null = null;
   for (const leaf of leaves) {
     if (isGap(state, leaf)) continue;
+    // The first block of a Quarto callout's body, under its fence line alone (drawn as its title):
+    // no space, as where the fence and the body are one paragraph to the parse, whatever blank lines
+    // or lines of markers stand between them (#2268: the opener of text typed there).
+    const box = above ? quartoBox(leaf) : undefined;
+    if (
+      above &&
+      box &&
+      doc.lineAt(above.from).number === box.open &&
+      doc.lineAt(above.to).number === box.open
+    ) {
+      above = leaf;
+      continue;
+    }
     if (above) {
       const spacing = spacingOf(state, above, leaf, looseness);
       const boxed = (node: SyntaxNode) => BOXED.has(node.name) || startsCallout(state, node);

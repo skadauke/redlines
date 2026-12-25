@@ -12,7 +12,8 @@ export {
   openerRange,
   prefixLength,
 } from './blocks.ts';
-export { deletedBlocks, deletedTable } from './deleted-blocks.ts';
+export { deletedBlocks, deletedTable, wholeBlocksOf } from './deleted-blocks.ts';
+export type { WholeBlock } from './deleted-blocks.ts';
 export type {
   DeletedBlock,
   DeletedBlockKind,
@@ -69,11 +70,16 @@ export { suggestionOf, suggestions } from './suggestion.ts';
 export {
   formatChange,
   INSIDE as TYPE_INSIDE,
+  LIST_PENDING,
+  QUOTE_PENDING,
   NUMBERED_CHILD as OUTDENT_NUMBERED_CHILD,
   QUOTE_BLOCKS as TYPE_QUOTE_BLOCKS,
   QUOTE_PARAGRAPHS as TYPE_QUOTE_PARAGRAPHS,
+  TAKES_IN,
 } from './format-blocks.ts';
+export { THEIRS_FIRST } from './takes-in.ts';
 export { parseFormatOps } from './format-ops.ts';
+export { THEIRS_TAKEN_IN } from './takes-in.ts';
 export { ALERT_LINE, GITHUB_TYPES, calloutWord, typeOfWord } from './callout.ts';
 export { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
 export type {
@@ -84,6 +90,9 @@ export type {
   ParsedFormatOp,
 } from './format-ops.ts';
 export {
+  CODE_LINK,
+  CODE_PICTURE,
+  drainAnchorNotices,
   fineFormat,
   trackedFormat,
   trackedFormatRanges,
@@ -117,9 +126,13 @@ export { mergeLedgers, renameMarkId } from './ledger-merge.ts';
 export type { LedgerMerge, LedgerMergeOptions, LedgerRename, MergeSide } from './ledger-merge.ts';
 export { recordTracking, setView } from './settings.ts';
 export {
+  BREAK_AT_TEXT_END,
+  breakAtTextEnd,
   fineEdit,
   fineEdits,
   pendingInTheWay,
+  TAKES_THEIRS,
+  theirsInTheWayOf,
   readsOtherAtBoundary,
   trackedEdit,
   trackedEdits,
@@ -132,14 +145,21 @@ export { tierOfCode } from './refusals.ts';
 export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';
 export { newestView, originalView, reviewView, threadEntries } from './views.ts';
-export { findInPayload, newestOldText, newestOldTextOf, payloadMarksOf } from './payload-marks.ts';
+export {
+  findInPayload,
+  heldChangesOf,
+  newestOldText,
+  newestOldTextOf,
+  payloadMarksOf,
+} from './payload-marks.ts';
 export { keptInDeletion, keptThreadPlace } from './table-kept.ts';
 export type { PayloadFound } from './payload-marks.ts';
 export { blockRunAt, moveBlockEdits, neighbourGap, trackedBlockMove } from './block-move.ts';
 export type { BlockGap, BlockRun } from './block-move.ts';
 export { quoteLevelChange, quoteLevelOf } from './quote-level.ts';
 export { Untrackable, WIDEN_MOST_BLOCKS, drainWidenings, widen } from './widen.ts';
-export { gridCaret } from './grid-table.ts';
+export { GRID_LOADING, gridCaret, gridTablesLoading, useGridTables } from './grid-table.ts';
+export type { GridFitting } from './grid-table.ts';
 export type { UntrackableReason, Widened, WidenedUnit } from './widen.ts';
 export { unitsOf } from './widen-units.ts';
 export type { Unit, UnitKind } from './widen-units.ts';
@@ -179,3 +199,4 @@ export {
 export type { HtmlHandling } from './github-html.ts';
 export { htmlTwin, NO_TWIN } from './html-twin.ts';
 export type { Twin, TwinKind, TwinPlace, TwinRead } from './html-twin.ts';
+export { maxOf, minOf, pushAll, spliceAll } from './many.ts';

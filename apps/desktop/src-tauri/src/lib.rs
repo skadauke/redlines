@@ -29,6 +29,8 @@ mod document_types;
 
 // The running app's icon: a different mark of the icon family at every launch.
 mod dock_icon;
+// The Dock icon's menu lists the recent files, as File › Open Recent does (#2353).
+mod recent_documents;
 
 // The default app for Markdown files, which Preferences makes Redlines. Only macOS is asked;
 // elsewhere the module refuses, and its decisions are built for their tests.
@@ -65,8 +67,8 @@ mod file_scope;
 
 // The app's updates, which no window owns: the checks, the download and the install, whether this
 // copy can update itself, and starting the new version after an update.
-mod crash;
 mod chats;
+mod crash;
 mod dev_log;
 // Start as a New Install and Restore My Setup (dev builds): the account's folders, links and
 // preferences are a Mac's (see docs/platforms.md).
@@ -75,6 +77,8 @@ mod new_install;
 mod recovery;
 mod session;
 mod updates;
+// A new version opens the files that were open when the app quit (#2352).
+mod reopen;
 
 // Renaming a file, showing it in Finder, and printing the window.
 mod files;
@@ -363,6 +367,48 @@ fn open_preferences(app: AppHandle) -> tauri::Result<()> {
         .inner_size(width, height)
         .build()?;
     zoom::apply(&window);
+    // Escape and ⌘W close it, and it is never minimized or zoomed: it shows no window buttons
+    // (#2350), as the install question shows none.
+    #[cfg(target_os = "macos")]
+    install::macos::hide_window_buttons(&window);
+    Ok(())
+}
+
+/// Opens the first run's window, or brings it forward: there is only ever one (#2350). It holds the
+/// onboarding's welcome, its three questions and its offer to try it (#2351), by themselves, with
+/// the commands they install with, and not Preferences under them. It is made hidden at the app's
+/// zoom, with no window buttons (it ends with its own buttons, or Escape); its page fits the window
+/// to the screen it shows and then shows it (`src/welcome/main.ts`). It runs off the main thread,
+/// one call at a time, as About.
+#[tauri::command(async)]
+fn open_welcome(app: AppHandle) -> tauri::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(window) = app.get_webview_window(windows::WELCOME_WINDOW) {
+        // A window still being fitted shows itself once its page is drawn (`welcome/main.ts`).
+        if window.is_visible()? {
+            window.set_focus()?;
+        }
+        return Ok(());
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == windows::WELCOME_WINDOW)
+        .ok_or(tauri::Error::WindowNotFound)?;
+    // As wide as the app's zoom: the page has the same room at every zoom (`fit_welcome`).
+    let (width, height) = zoom::welcome_inner_size(&app, config.height);
+    let window = tauri::WebviewWindowBuilder::from_config(&app, config)?
+        .inner_size(width, height)
+        .initialization_script(zoom::init_script(&app, &config.label))
+        .build()?;
+    zoom::apply(&window);
+    #[cfg(target_os = "macos")]
+    install::macos::hide_window_buttons(&window);
     Ok(())
 }
 
@@ -439,6 +485,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(dock_icon::init())
+        .plugin(recent_documents::init())
         // The preview's images, at the URLs the page makes for them, which the app serves itself
         // from the project folders the sidebars show (images.rs).
         .plugin(images::init())
@@ -486,13 +533,25 @@ pub fn run() {
                 install::macos::eject_after_handoff(app.handle(), std::env::args_os().skip(1));
             #[cfg(not(target_os = "macos"))]
             let args = std::env::args_os().skip(1);
-            offer(app.handle(), files_in(args));
+            let given = files_in(args);
+            offer(app.handle(), given.clone());
             // Started from a disk image, the app asks to install itself first, and opens the
             // window after the answer if it keeps running.
             #[cfg(target_os = "macos")]
             if install::macos::offer_install(app.handle()) {
                 return Ok(());
             }
+            // The first launch of a new build opens the files that were open when the last one
+            // quit, once; a copy on a disk image that installs itself leaves them to the copy it
+            // installs, which comes here.
+            let again = files_in(reopen::take(app.handle(), &given));
+            offer(
+                app.handle(),
+                again
+                    .into_iter()
+                    .filter(|file| !given.contains(file))
+                    .collect(),
+            );
             windows::open_main_window(app.handle())?;
             Ok(())
         })
@@ -551,14 +610,17 @@ pub fn run() {
             spelling::spelling_guesses,
             spelling::spelling_learn,
             edit_menu::undo_in_field,
+            edit_menu::select_all_in_field,
             edit_menu::paste_in_field,
             office_picture::read_office_picture,
             open_preferences,
             open_about,
+            open_welcome,
             open_openclaw_setup,
             dock_icon::app_icon_mark,
             dock_icon::show_app_icon_mark,
             zoom::set_zoom,
+            zoom::fit_welcome,
             zoom::zoom_level,
             command_line::install_command_line,
             command_line::install_command_line_at_home,
@@ -608,6 +670,7 @@ pub fn run() {
             windows::opened_files,
             windows::open_window,
             windows::open_acknowledgements,
+            windows::open_welcome_document,
             windows::window_start,
             windows::window_document,
             windows::document_windows,

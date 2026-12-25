@@ -1,3 +1,4 @@
+// @whole-tree: every style source of the app and its plugins
 // The interface's text is never too small to read (#163). Every size of text that the app draws
 // around the document (its windows, menus, notices and notifications, the margin notes and cards,
 // the review and find bars) is one of the theme's interface sizes, which keep to the floors of

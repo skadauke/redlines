@@ -4,7 +4,13 @@
 // doesn't move is a click, which puts the caret there as ever. Escape lets the blocks go where they
 // were.
 
-import { EditorSelection, type Extension, StateEffect, StateField } from '@codemirror/state';
+import {
+  EditorSelection,
+  type EditorState,
+  type Extension,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -15,6 +21,7 @@ import {
 import type { BlockGap, BlockRun } from '@redlines/format';
 import { asFile, type FileRead, moveRunTo, runOfSelection } from './move.ts';
 import { edgeScroll } from '../edge-scroll.ts';
+import { DROP_CARET_THEME, dropCaretField, startTextDrag } from './text-drag.ts';
 
 /** The pointer must move this far from the press before it is a drag and not a click. */
 const DRAG_SLOP = 4;
@@ -151,15 +158,19 @@ export class BlockDrag {
   private readonly geometry: DragGeometry;
   private readonly read: FileRead | undefined;
 
-  /** `run` is in the file's text; `read` says how the view's text differs from it (#888). */
+  /**
+   * `run` is in the file's text; `read` says how the view's text differs from it (#888). `lands`
+   * leaves out the gaps it may not land at: a heading's section lands only between sections (#2355).
+   */
   constructor(
     view: EditorView,
     run: BlockRun,
     geometry: DragGeometry = pageGeometry,
     read?: FileRead,
+    lands?: (gap: BlockGap) => boolean,
   ) {
     this.view = view;
-    this.run = run;
+    this.run = lands ? { ...run, gaps: run.gaps.filter(lands) } : run;
     this.geometry = geometry;
     this.read = read;
     view.dom.classList.add('rl-block-dragging');
@@ -264,10 +275,44 @@ export class BlockDrag {
 /** The drags in progress, by view: what ends one when its view is destroyed. */
 const ending = new WeakMap<EditorView, () => void>();
 
+// Made once, not for each editor: a theme mounts its styles in the document for good (#2194).
+const DROP_THEME = EditorView.baseTheme({
+  // The room that opens where the blocks would land, and the line in it (#1200).
+  '.rl-drop-space': {
+    position: 'relative',
+    height: `calc(${DROP_SPACE}px * var(--rl-text-scale, 1))`,
+    animation: 'rl-drop-open 0.14s ease-out',
+    pointerEvents: 'none',
+  },
+  '@media (prefers-reduced-motion: reduce)': { '.rl-drop-space': { animation: 'none' } },
+  '@keyframes rl-drop-open': { from: { height: '0' } },
+  '.rl-drop-space .rl-drop-line': {
+    position: 'absolute',
+    left: '0',
+    right: '0',
+    top: '50%',
+    height: '3px',
+    marginTop: '-1.5px',
+  },
+  // A faint blue, the one marker of where a drop will land: the blocks', the table's and the
+  // pictures' (`--rl-drop` in the theme).
+  '.rl-drop-line': {
+    position: 'absolute',
+    height: '3px',
+    borderRadius: '2px',
+    backgroundColor: 'var(--rl-drop, rgba(10, 100, 255, 0.45))',
+    pointerEvents: 'none',
+    zIndex: '5',
+  },
+  '&.rl-block-dragging, &.rl-block-dragging .cm-content': { cursor: 'grabbing' },
+});
+
 /** The press, the drag and the drop of selected blocks, and the look of the line. */
 export function blockDrag(): Extension {
   return [
     dropSpaceField,
+    dropCaretField,
+    DROP_CARET_THEME,
     ViewPlugin.fromClass(
       class {
         private readonly view: EditorView;
@@ -286,7 +331,8 @@ export function blockDrag(): Extension {
         // Nothing moves in a document that can't be edited.
         if (view.state.readOnly || !view.contentDOM.isContentEditable) return false;
         const found = draggableRead(view);
-        if (!found) return false;
+        // Text that is not whole blocks is dragged as text, to a place among the words (#2355).
+        if (!found) return startTextDrag(view, event);
         const { run, read } = found;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
         const { main } = view.state.selection;
@@ -353,36 +399,7 @@ export function blockDrag(): Extension {
         return true;
       },
     }),
-    EditorView.baseTheme({
-      // The room that opens where the blocks would land, and the line in it (#1200).
-      '.rl-drop-space': {
-        position: 'relative',
-        height: `calc(${DROP_SPACE}px * var(--rl-text-scale, 1))`,
-        animation: 'rl-drop-open 0.14s ease-out',
-        pointerEvents: 'none',
-      },
-      '@media (prefers-reduced-motion: reduce)': { '.rl-drop-space': { animation: 'none' } },
-      '@keyframes rl-drop-open': { from: { height: '0' } },
-      '.rl-drop-space .rl-drop-line': {
-        position: 'absolute',
-        left: '0',
-        right: '0',
-        top: '50%',
-        height: '3px',
-        marginTop: '-1.5px',
-      },
-      // A faint blue, the one marker of where a drop will land: the blocks', the table's and the
-      // pictures' (`--rl-drop` in the theme).
-      '.rl-drop-line': {
-        position: 'absolute',
-        height: '3px',
-        borderRadius: '2px',
-        backgroundColor: 'var(--rl-drop, rgba(10, 100, 255, 0.45))',
-        pointerEvents: 'none',
-        zIndex: '5',
-      },
-      '&.rl-block-dragging, &.rl-block-dragging .cm-content': { cursor: 'grabbing' },
-    }),
+    DROP_THEME,
   ];
 }
 
@@ -399,12 +416,24 @@ export function dragBlockAt(
   range: { from: number; to: number },
   event: MouseEvent,
   onClick: () => void,
+  options: {
+    /**
+     * The gaps it may land at, where not every one: a heading's section's (#2355). Read on the
+     * state the run is read in, the file's (an open paragraph taken back), whose offsets the gaps
+     * are in.
+     */
+    lands?: (gap: BlockGap, state: EditorState) => boolean;
+    /** Called when the press ends, however it ends. */
+    onEnd?: () => void;
+  } = {},
 ): boolean {
   if (view.state.readOnly || !view.contentDOM.isContentEditable) return false;
   const doc = view.dom.ownerDocument;
   const win = doc.defaultView;
   const start = { x: event.clientX, y: event.clientY };
-  const pressed = view.state.doc;
+  // The document the drag is made on: the one pressed on, and once the block is selected, the one
+  // that selecting leaves (it takes an open paragraph back, #888).
+  let pressed = view.state.doc;
   let drag: BlockDrag | undefined;
   let y = event.clientY;
   // While the pointer is at the page's edge the page keeps scrolling, and the line follows.
@@ -416,6 +445,7 @@ export function dragBlockAt(
     win?.removeEventListener('blur', abandon);
     scroll.stop();
     ending.delete(view);
+    options.onEnd?.();
   };
   function abandon() {
     finish();
@@ -437,9 +467,18 @@ export function dragBlockAt(
         selection: EditorSelection.range(range.from, range.to),
         userEvent: 'select',
       });
+      pressed = view.state.doc;
       const found = draggableRead(view);
       if (!found) return abandon();
-      drag = new BlockDrag(view, found.run, pageGeometry, found.read);
+      const { lands } = options;
+      const read = found.read?.file ?? view.state;
+      drag = new BlockDrag(
+        view,
+        found.run,
+        pageGeometry,
+        found.read,
+        lands && ((gap) => lands(gap, read)),
+      );
     }
     drag.move(y);
     scroll.move(e.clientX, y);

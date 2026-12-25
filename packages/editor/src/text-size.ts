@@ -28,6 +28,12 @@
 // have about the sample's (`expectedRows`), so that over the lines of a document the count is
 // what is drawn.
 //
+// A run of lines with nothing drawn between them (a gap) CodeMirror counts as a whole, from its
+// letters: as if every line were half a row long, and the rest of the letters filled whole rows.
+// A document wrapped by hand fills most of each row: a list of 70 items, each three lines of 60
+// to 80 letters, was counted a third taller than drawn, a row too many in every two lines. A gap
+// is counted as its lines are, one by one (#1972).
+//
 // CodeMirror has no setting for this, so its own measuring is replaced, on the class its views
 // share. `text-size.test.ts` fails when an update of CodeMirror renames what this reaches for.
 
@@ -52,14 +58,24 @@ interface Oracle {
   lineWrapping: boolean;
   lineHeight: number;
   lineLength: number;
+  doc?: {
+    lineAt(pos: number): { number: number };
+    iterLines(from?: number, to?: number): Iterable<string>;
+  };
   heightForLine(length: number): number;
+  heightForGap?(from: number, to: number): number;
 }
 
 /**
  * How much wider or narrower than the sample's the letters of a line are: a line of plain words is
- * narrower (more spaces), one in bold or capitals wider. The counts are the mean over them.
+ * narrower (more spaces), one in bold or capitals wider. The counts are the mean over them. Centred
+ * a little past the sample's (1.04): a written line's capitals, bold and code make its letters wider
+ * on the whole than `abc def…`. Measured on 114 documents at three widths and two text sizes, a
+ * line of 77 to 80 letters at a row of 79 wrapped every time, and with every line of a gap counted
+ * one by one (`expectedGaps`), a spread centred on 1 put a long document's height 3.9% short;
+ * centred on 1.04 it is within 0.4%, and the mean error over the 114 goes from 3.6% to 3.5% (#2324).
  */
-const SPREAD = [0.88, 0.92, 0.96, 1, 1.04, 1.08, 1.12];
+const SPREAD = [0.92, 0.96, 1, 1.04, 1.08, 1.12, 1.16];
 
 /**
  * The rows a line of `letters` is expected to fill in a row of `perRow` of the sample's letters:
@@ -166,5 +182,25 @@ export function expectedLineCounts(view: EditorView): boolean {
     return expectedRows(length, this.lineLength) * this.lineHeight;
   };
   shared.heightForLine = Object.assign(expected, { [STEADY]: true as const });
+  expectedGaps(oracle);
   return true;
+}
+
+/** Makes CodeMirror count a gap at the sum of its lines' expected rows (`expectedLineCounts`). */
+function expectedGaps(oracle: Oracle): void {
+  const shared = Object.getPrototypeOf(oracle) as {
+    heightForGap?: ((this: Oracle, from: number, to: number) => number) & { [STEADY]?: true };
+  };
+  const own = shared.heightForGap;
+  if (typeof own !== 'function' || own[STEADY]) return;
+  const counted = function (this: Oracle, from: number, to: number): number {
+    const doc = this.doc;
+    if (!this.lineWrapping || !(this.lineLength > 0) || !doc) return own.call(this, from, to);
+    const first = doc.lineAt(from).number;
+    const last = doc.lineAt(to).number;
+    let height = 0;
+    for (const text of doc.iterLines(first, last + 1)) height += this.heightForLine(text.length);
+    return height;
+  };
+  shared.heightForGap = Object.assign(counted, { [STEADY]: true as const });
 }

@@ -91,6 +91,19 @@ const AT_START =
   'A pending change or a comment starts this block, and would have to move. Decide it first.';
 /** Why a task's box can't be tracked in front of a heading's text in an item (#2027): the change's
  * own opener would stand after the box, and its carrier's line break in the heading. */
+export { TAKES_IN } from './takes-in.ts';
+
+/** Why a block command is refused where the replacement of its list would take in another
+ * person's pending change and no write without tracking can be made either (the review of #2170):
+ * the words name what to do. */
+/** `LIST_PENDING` for Quote, whose unit may be a quote or a callout and not a list (#2186): where
+ * nothing can be written without tracking either, only deciding the changes makes it possible. */
+export const QUOTE_PENDING =
+  "Accept or reject the changes in these blocks first: their quote can't be changed tracked or untracked.";
+
+export const LIST_PENDING =
+  'Accept or reject the changes in this list first, or turn Track Changes off.';
+
 export const BOX_IN_HEADING =
   "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.";
 const AT_START_OWN =
@@ -618,10 +631,10 @@ function readBlock(
  */
 function emptyItemTypable(reader: BlockReader, block: Block, to: BlockType | undefined): boolean {
   const { text } = reader;
-  if (to !== 'ul' && to !== 'ol') return false;
-  if (!isList(block.type) || block.type === 'task') return false;
+  if (to !== 'ul' && to !== 'ol' && to !== 'task') return false;
+  if (!isList(block.type)) return false;
   const line = lineAt(text, block.line);
-  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*$/.exec(line);
+  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?$/.exec(line);
   if (line.includes('<!--') || !own) return false;
   const prefix = own[1] ?? '';
   if (block.line === 0 || isBodyStart(text, block.line)) return true;
@@ -1182,6 +1195,74 @@ function firstAfter(reading: string): { line: string; blank: boolean } | undefin
  *
  * @throws EditError where the block can't change to it.
  */
+/** Whether a narrower marker moves the lines under its item back (#2477); off only in the test that
+ * compares with the writes before it. */
+let narrowerMoves = true;
+
+/** Whether a plan since `narrowerOrAsBefore` began moved lines back under a narrower marker. */
+let narrowerPlanned = false;
+
+/**
+ * `run`, and where a write that moved lines back under a narrower marker is refused, `run` again as
+ * the marker wrote before #2477 (the lines left where they stand): moving them back never adds a
+ * refusal. `again` runs it the second time (with the ids the first drew).
+ */
+export function narrowerOrAsBefore<T>(run: () => T, again: () => T = run): T {
+  // Inside another, the outer one decides: it holds the rungs that may still write the move (a
+  // replacement of the unit, tracked).
+  if (!narrowerMoves || narrowerDepth > 0) return run();
+  narrowerPlanned = false;
+  narrowerDepth++;
+  try {
+    return run();
+  } catch (error) {
+    if (!(error instanceof EditError) || !narrowerPlanned) throw error;
+    // The retry is what the Epic wrote: nothing in it was planned by a move (#2480's review).
+    narrowerPlanned = false;
+    return withoutNarrowerMove(again);
+  } finally {
+    narrowerDepth--;
+    narrowerPlanned = false;
+  }
+}
+
+let narrowerDepth = 0;
+
+/** Whether a write inside `narrowerOrAsBefore` planned a move of #2477's. */
+export function narrowerMovePlanned(): boolean {
+  return narrowerPlanned;
+}
+
+/** `run` as a narrower marker wrote before #2477: for the differential that holds it. */
+export function withoutNarrowerMove<T>(run: () => T): T {
+  const was = narrowerMoves;
+  narrowerMoves = false;
+  try {
+    return run();
+  } finally {
+    narrowerMoves = was;
+  }
+}
+
+/**
+ * Whether rejecting a `was=column=N` wider than the item's marker is refused, as a Redlines from
+ * before #2477 refuses it (format §2.6). `true` here is the switch to the coarser write: a narrower
+ * marker's tracked change is then written as a replacement of the item (its fine form fails its own
+ * check), which every Redlines can reject.
+ */
+let olderColumnUndo = false;
+
+/** `run` as a Redlines from before #2477 reads a narrower marker's mark: for the test that holds it. */
+export function asOlderReader<T>(run: () => T): T {
+  const was = olderColumnUndo;
+  olderColumnUndo = true;
+  try {
+    return run();
+  } finally {
+    olderColumnUndo = was;
+  }
+}
+
 function planType(
   reader: BlockReader,
   block: Block,
@@ -1336,6 +1417,39 @@ function planType(
           throw refused(UNDER_IT);
         }
       }
+    } else if (narrowerMoves && width > old && !own) {
+      // A quote under the item, which `children` doesn't count (it reads the item's lines at its own
+      // quote depth), moves in with the text too, as a sublist does, so that the narrower marker
+      // that moves it back gives the file back (#2477). Where it can't, it stays, as before.
+      const under = linesUnder(reader, block, lead + old);
+      if (under && under.last > block.end) {
+        ({ lines: moved, last: end } = under);
+        shift = width - old;
+        narrowerPlanned = true;
+        assertNoBreakPending(reader, block, end);
+        if (tracked) assertPlace(reader, end);
+      }
+    } else if (narrowerMoves && width < old && !between && !own) {
+      // A narrower marker moves the lines under the item back with its text, as a wider one moves
+      // them in, so that a change of type and its way back give the file back byte for byte (#2477):
+      // `- a⏎  - b`, `1. a⏎   - b`, `- a⏎  - b`. Only where every line under it has the spaces to give
+      // back (a lazy line a wider marker moved has them); else, or with a tab, they stay as they were.
+      // Only where blocks stand under its paragraph, a quote among them (which `children` doesn't
+      // count, a wider marker moving it as a line between the columns): the lines of the paragraph
+      // alone a wider marker leaves where they are.
+      const under = linesUnder(reader, block, lead + old);
+      const back = old - width;
+      if (
+        under &&
+        under.last > block.end &&
+        under.lines.every((at) => text.startsWith(' '.repeat(back), at))
+      ) {
+        ({ lines: moved, last: end } = under);
+        shift = -back;
+        narrowerPlanned = true;
+        assertNoBreakPending(reader, block, end);
+        if (tracked) assertPlace(reader, end);
+      }
     } else if (between) {
       // A narrower marker keeps the column its text starts at, with spaces after it, so that what
       // stands under the item is read as it was: `-  ` for `1. `.
@@ -1360,8 +1474,10 @@ function planType(
       }
     }
     // The next item of its list, past the lines under it: numbered, and not from 1, it can't
-    // start a list of its own right after text, so it would be read into the text above it.
-    const following = nextLine(reader, subtreeEnd(reader, block));
+    // start a list of its own right after text, so it would be read into the text above it. After
+    // an item with no text it starts a list of its own (C3 of #1899's sweep).
+    const textless = block.lines.length === 0 && lineAt(text, block.first).trim() === '';
+    const following = textless ? undefined : nextLine(reader, subtreeEnd(reader, block));
     if (following !== undefined && to !== 'ol') {
       const next = lineAt(text, following);
       const nextLead = /^[ \t]*/.exec(next)?.[0].length ?? 0;
@@ -1372,7 +1488,7 @@ function planType(
       if (numbered && nextLead === lead && !together) throw refused(NEXT_ITEM);
     }
     // And with every pending change rejected, which can bring the next item back.
-    const next = before?.next;
+    const next = textless ? undefined : before?.next;
     if (next !== undefined && to !== 'ol') {
       const nextLead = /^[ \t]*/.exec(next)?.[0].length ?? 0;
       const sibling = ITEM.exec(next.slice(nextLead));
@@ -1524,7 +1640,13 @@ function planType(
       }
       if (!quoted && to === 'quote') changes.push({ from: at, to: at, insert: '> ' });
     }
-    for (const at of moved ?? []) changes.push({ from: at, to: at, insert: ' '.repeat(shift) });
+    for (const at of moved ?? []) {
+      changes.push(
+        shift < 0
+          ? { from: at, to: at - shift, insert: '' }
+          : { from: at, to: at, insert: ' '.repeat(shift) },
+      );
+    }
     if (own?.segment.close) changes.push({ ...own.segment.close, insert: '' });
     const eol = eolOf(text);
     changes.push({ from: end, to: end, insert: close + (blankBelow ? eol : '') });
@@ -1590,8 +1712,9 @@ function hasSibling(text: string, block: Block): boolean {
     }
     at = start;
   }
-  const end = lineEnd(text, block.end);
-  return end < text.length && kind(lineAt(text, end + 1)) === own;
+  // Below: the line after the item's last, past the whole of its line break (`\r\n` too).
+  const next = text.indexOf('\n', lineEnd(text, block.end));
+  return next !== -1 && kind(lineAt(text, next + 1)) === own;
 }
 
 /** The box of a task item on the line at `line`: where its mark goes is the character in it. */
@@ -2474,9 +2597,17 @@ export function blockUndo(
   if (isColumnOps(ops)) {
     const n = Number(ops[1]?.value?.slice('column='.length));
     const shift = columnOf(container) - n;
-    if (!isList(was.type) || columnOf(was.syntax) !== n || shift < 0) throw refused(LOST);
+    if (!isList(was.type) || columnOf(was.syntax) !== n || (olderColumnUndo && shift < 0))
+      throw refused(LOST);
     for (const at of lines) {
       if (isBlank(text, at)) continue;
+      // A narrower marker moved them out: they move back in (#2477). A line short of the narrow
+      // marker's text (typed after the change, at the item's end) never moved, and stays.
+      if (shift < 0) {
+        if (columnsOf(text.slice(at, lineEnd(text, at))) < columnOf(container)) continue;
+        changes.push({ from: at, to: at, insert: ' '.repeat(-shift) });
+        continue;
+      }
       if (!text.startsWith(' '.repeat(shift), at)) throw refused(LOST);
       changes.push({ from: at, to: at + shift, insert: '' });
     }

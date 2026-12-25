@@ -173,6 +173,21 @@ describe('adding images', () => {
     expect(notices).toEqual([]);
   });
 
+  it('asks first where the spot can take the links only without tracking, and saves nothing on Cancel', async () => {
+    for (const answer of [false, true]) {
+      const { adding, spot, calls, events } = setup();
+      spot.ready = () => {
+        events.push('asked');
+        return Promise.resolve(answer);
+      };
+      await addImages(adding, spot, files);
+      expect(calls).toHaveLength(answer ? 1 : 0);
+      expect(events).toEqual(
+        answer ? ['asked', 'added', 'wrote images/shot.png'] : ['asked', 'let go'],
+      );
+    }
+  });
+
   it('keeps the spot while the person decides, which follows the text meanwhile', async () => {
     let answer!: (saved: boolean) => void;
     const { adding, spot, release, events } = setup({

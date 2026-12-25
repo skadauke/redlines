@@ -54,8 +54,9 @@ const REFUSALS: Partial<Record<EditErrorCode, string>> = {
 
 /**
  * The box a comment or a reply is written in. What is written in it is private until it is posted.
- * A reply's box stays with its note, and keeps its text when closed. A new comment's goes with its
- * note: Cancel discards its text, and Escape sets it aside for the next start on that anchor.
+ * Cancel discards its text. A reply's box stays with its note, and Escape puts it away with its
+ * text for Reply to bring back. A new comment's goes with its note, and Escape sets its text aside
+ * for the next start on that anchor.
  */
 export class CommentBox {
   readonly dom: HTMLElement;
@@ -119,13 +120,51 @@ export class CommentBox {
   }
 
   private changed(): void {
-    const { field } = this;
     this.postButton.disabled = !this.written || !this.postable;
     this.error.hidden = true;
-    // As high as the text, with the borders that `scrollHeight` leaves out.
-    field.style.height = 'auto';
-    field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    this.fit();
     this.actions.resize();
+  }
+
+  /**
+   * As high as the text, with the borders that `scrollHeight` leaves out, and a pixel more:
+   * `scrollHeight` is a whole number while the text's height at a zoom is fractional, and the part
+   * of a pixel would show a bar (#2337). The overflow stays `auto`, so text that wraps to more lines
+   * later (a zoom, a text size) shows a bar until the box is fitted again, and is never cut off. A
+   * box that isn't laid out (a draft put in a hidden card) is fitted when it is: `open()`, and the
+   * field's width, which the observer watches, as the rail's width follows the text size.
+   */
+  private fit(): void {
+    const { field } = this;
+    // A field that has left the page (the refit after Cancel or Post) gets no observer; one that
+    // is on it but not laid out does, to be fitted when it is.
+    if (!field.isConnected) return;
+    this.watchWidth();
+    if (field.clientWidth === 0) return;
+    field.style.height = 'auto';
+    field.style.height = `${field.scrollHeight + 1 + field.offsetHeight - field.clientHeight}px`;
+  }
+
+  private watcher: ResizeObserver | null = null;
+  private width = 0;
+
+  private watchWidth(): void {
+    const Observer = this.field.ownerDocument.defaultView?.ResizeObserver;
+    if (this.watcher || !Observer) return;
+    this.watcher = new Observer(() => {
+      const width = this.field.clientWidth;
+      if (width === this.width) return;
+      this.width = width;
+      if (width === 0) return;
+      // In the next frame: a height set in the observer's own callback is a size change it would
+      // have to report again in the same frame.
+      const view = this.field.ownerDocument.defaultView;
+      view?.requestAnimationFrame(() => {
+        this.fit();
+        this.actions.resize();
+      });
+    });
+    this.watcher.observe(this.field);
   }
 
   /** Whether there is a draft in the box. */
@@ -143,6 +182,8 @@ export class CommentBox {
     this.dom.hidden = false;
     this.detachField ??= this.options.attachToField?.(this.field) ?? null;
     if (focus !== false) this.field.focus(focus);
+    // A draft put in before the box was laid out is fitted now.
+    this.fit();
     this.actions.resize();
   }
 
@@ -204,6 +245,9 @@ export class CommentBox {
   detach(): void {
     this.detachField?.();
     this.detachField = null;
+    this.watcher?.disconnect();
+    this.watcher = null;
+    this.width = 0;
   }
 
   private close(kept = ''): void {

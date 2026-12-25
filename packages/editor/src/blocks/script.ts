@@ -29,11 +29,14 @@ import { micromark } from 'micromark';
 import { expect, it } from 'vitest';
 import { createFormatting } from '../../../../plugins/formatting/src/index.ts';
 import { redo, undo } from '../history/index.ts';
+import type { EditorCommand } from '../api.ts';
+import { imageInSelection, setImageLook } from '../image-size.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { plainPastes } from '../tracked/clipboard.ts';
 import { isWidenedNotice } from '../tracked/intent.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { openBlock, textWithoutOpen } from './open.ts';
+import { pushAll } from '../many.ts';
 
 /**
  * Lets the event loop turn, which a loop of scripts must do now and then (`await settle()`, once a
@@ -156,6 +159,16 @@ export interface Script {
    * a skipped invariant that holds fails the script, so that its skip is taken away.
    */
   skip?: Partial<Record<Invariant, string>>;
+  /**
+   * Each step meets the tree as CodeMirror left it after the step before (it parses for a moment
+   * after each change), as keys pressed in a burst do, with no idle time between them for the rest
+   * of the parse. Default: the document is parsed to the end before every step, as a browser's
+   * idle time parses it between a person's keys. For the rows that hold a key to judging its block
+   * on a tree that stops short (#2115, #2172: `parse-stall.test.ts`).
+   */
+  unparsed?: true;
+  /** The keys are pressed in Plain, the markup view. */
+  raw?: true;
 }
 
 /** What one step did. */
@@ -353,11 +366,19 @@ function bodyOf(file: string): string {
 
 const mac = /Mac/.test(navigator.platform);
 
+/** The views of scripts whose steps meet the tree as it stands (`Script['unparsed']`). */
+const unparsedViews = new WeakSet<EditorView>();
+
+/** The whole document parsed, unless the script's steps meet the tree as it stands. */
+function parseAll(view: EditorView): void {
+  if (!unparsedViews.has(view)) forceParsing(view, view.state.doc.length, 5000);
+}
+
 /** Presses a key through the editor's keymaps, as a keyboard would. */
 function press(view: EditorView, key: string): boolean {
   // The whole document parsed first: a busy machine stops a parse early, and a key reads its block
   // from the tree.
-  forceParsing(view, view.state.doc.length, 5000);
+  parseAll(view);
   const parts = key.split('-');
   // `Alt--` and the like: the key itself may be a `-`.
   const name = key.endsWith('--') ? '-' : (parts.pop() ?? key);
@@ -404,10 +425,13 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
       ...(seen ? [EditorView.updateListener.of((u) => void seen.add(u.state.doc.toString()))] : []),
     ],
   });
+  registerImageWidths(editor, (message) => refusals.push(message));
   const remove = createFormatting(editor, {
     author: ada,
     notice: (message) => refusals.push(message),
   });
+  if (script.unparsed) unparsedViews.add(editor.view);
+  if (script.raw) editor.setViewMode('raw');
   // The caret is an offset of the file's text, where a CRLF is two characters; the document has one
   // LF there (#1233: a CRLF script put the caret a character per line break too far).
   const inDocument = (at: number) => at - (expanded.text.slice(0, at).match(/\r\n/g)?.length ?? 0);
@@ -429,11 +453,14 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
 function play(editor: Editor, step: Step): boolean {
   const { view } = editor;
   if (typeof step === 'string') return press(view, step);
+  // The whole document parsed first, for every step: typing and a decision read the tree too, and
+  // after the step before CodeMirror parsed for a moment only, which a stall uses up (#2121).
+  parseAll(view);
   if ('type' in step) {
     view.dispatch(view.state.replaceSelection(step.type), { userEvent: 'input.type' });
   } else if ('paste' in step) {
     // The whole document parsed first, as for a key: the paste reads its place from the tree.
-    forceParsing(view, view.state.doc.length, 5000);
+    parseAll(view);
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', step.paste);
     // What a browser or Word puts beside the text: the paste is read from it first.
@@ -449,13 +476,13 @@ function play(editor: Editor, step: Step): boolean {
     });
   } else if ('command' in step) {
     // The whole document parsed first: a command reads its place from the tree.
-    forceParsing(view, view.state.doc.length, 5000);
+    parseAll(view);
     return editor.commands.run(step.command);
   } else if ('tracking' in step) {
     editor.setTracking(step.tracking, { inFile: false });
   } else if ('image' in step) {
     // The whole document parsed first: the spot reads its place from the tree.
-    forceParsing(view, view.state.doc.length, 5000);
+    parseAll(view);
     return editor.imageSpot()?.insert([step.image]) ?? false;
   } else {
     const mark = parse(editor.getDoc()).marks.find((m) => m.kind !== 'split' && m.kind !== 'cmt');
@@ -977,7 +1004,7 @@ function sampleDecisions(
         else {
           text = next;
           progress = true;
-          later.push(...freed());
+          pushAll(later, freed());
         }
       }
       pending = later.filter(present);
@@ -1100,7 +1127,7 @@ export function decisionProblems(
     const found: string[] = [];
     for (const [set, results] of outcomes) {
       const tokens = set.split(' ').filter(Boolean);
-      if (tokens.every((token) => token.startsWith(how))) found.push(...results);
+      if (tokens.every((token) => token.startsWith(how))) pushAll(found, results);
     }
     return found;
   };
@@ -1207,4 +1234,23 @@ export function scriptRows(rows: Script[], timeout?: number): void {
   for (const row of rows) {
     it(row.name, () => checkInvariants(runScript(row)), timeout);
   }
+}
+
+/**
+ * Commands that write a picture's width in px, as a drag of its handle does: `script.image.width.360`
+ * and the others. A test's rows run them to write a size; the menu's steps (Bigger and Smaller, #2344)
+ * step from the width a picture is drawn at, which nothing lays out here.
+ */
+export const IMAGE_WIDTHS = [180, 360, 540] as const;
+
+/** Registers `IMAGE_WIDTHS`' commands on `editor`; `notice` hears what they say. */
+export function registerImageWidths(editor: Editor, notice?: (message: string) => void): void {
+  const commands: EditorCommand[] = IMAGE_WIDTHS.map((width) => ({
+    id: `script.image.width.${width}`,
+    title: `Image ${width} px Wide`,
+    disabledReason: (state) =>
+      imageInSelection(state) === null ? 'Select an image to change it.' : undefined,
+    run: (target) => setImageLook(target.view, { width }, undefined, notice),
+  }));
+  editor.commands.register(commands);
 }

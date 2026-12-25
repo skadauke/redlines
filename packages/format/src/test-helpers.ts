@@ -12,7 +12,8 @@ import {
 import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { expect } from 'vitest';
-import { bodyStart, frontMatterEnd, openerRange, prefixLength } from './blocks.ts';
+import { bodyStart, closerRange, frontMatterEnd, openerRange, prefixLength } from './blocks.ts';
+import { asJudged } from './micromark-read.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
@@ -31,6 +32,7 @@ import { alignPointIn, readLine, readTables } from './table.ts';
 import { fineEdit as trackedEdit } from './track.ts';
 import type { EditContext, Parsed, Person, Range, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
+import { pushAll } from './many.ts';
 
 /**
  * The example of format §1.2. Read by a path, not a URL: under happy-dom `URL` is the DOM's class,
@@ -108,7 +110,10 @@ export function file(
     lines.push('marks:');
     for (const [id, by] of entries) lines.push(`  ${id}: {by: ${by}, at: 2026-10-13T22:30Z}`);
   }
-  if (threads.length > 0) lines.push('comments:', ...threads);
+  if (threads.length > 0) {
+    lines.push('comments:');
+    pushAll(lines, threads);
+  }
   lines.push('-->');
   return `${body}\n\n${lines.join('\n')}\n`;
 }
@@ -666,7 +671,7 @@ export function blockLeaves(text: string): Leaf[] {
   const body = (range ? text.slice(0, range.from) : text)
     .slice(bodyStart(text))
     .replace(/\r\n?/g, '\n');
-  const html = micromark(body, {
+  const html = micromark(asJudged(body), {
     allowDangerousHtml: true,
     extensions: [gfmTable(), gfmStrikethrough()],
     htmlExtensions: [gfmTableHtml(), gfmStrikethroughHtml()],
@@ -782,6 +787,15 @@ export function markersInIndentedCode(text: string): string[] {
   ] as const) {
     const codes = micromarkIndentedCode(view.text, bodyStart(view.text));
     for (const marker of markers) {
+      // A closer alone on the line under the code that takes the line break in front of it as its
+      // syntax (`closerRange`, #2019) stands after the code, where the map can't place it.
+      if (
+        marker.type !== 'open' &&
+        text[marker.from - 1] === '\n' &&
+        closerRange(text, marker).from < marker.from
+      ) {
+        continue;
+      }
       const at = view.map.fromSource(marker.from);
       if (codes.some((code) => code.from < at && at <= code.to)) {
         found.push(`${name(marker)} in the ${label} view`);
@@ -1134,4 +1148,187 @@ export function failsFirstWithout(
     return error instanceof CheckFailed && error.check === failed.check;
   }
   return false;
+}
+
+/**
+ * Each new mark of a write (in `after`, not in `before`; no comment), decided alone, accepted and
+ * rejected, then the rest of the new marks in every order of decisions: the newest view is, line by
+ * line, a merge of the old text (the newest view of `before`) and the new text (`wanted`, the newest
+ * view the edit asks for; without it, the newest view of `after` with every new mark accepted), each
+ * line at its place (#2423's rounds 2 and 3). Rejecting every new mark gives the old lines, and
+ * accepting every one the new lines (with `wanted`). Where the two texts have as many lines, each
+ * line is its own old or its own new line, by place; else they are aligned by their longest common
+ * run of lines: a common line stands at its place, and in a stretch where they differ with as many
+ * lines on each side each line is its own old or its own new line. So a swap, a dropped line or a
+ * doubled one fails. Not caught: in a stretch whose old and new line counts differ, the lines need
+ * only be the old and the new ones in their order, none used twice, as many as the shorter side at
+ * least; a line dropped there in a mixed order passes. Lines of quote marks and white space alone are
+ * not compared. A split that the writer put inside a paragraph, rejected alone, joins two lines'
+ * words, which neither version has.
+ */
+export function expectEachLineOldOrNew(
+  label: string,
+  before: string,
+  after: string,
+  wanted?: string,
+): void {
+  const known = new Set(parse(before).marks.map((mark) => mark.id));
+  const fresh = parse(after)
+    .marks.filter((mark) => !known.has(mark.id) && mark.kind !== 'cmt')
+    .map((mark) => mark.id);
+  if (fresh.length === 0) return;
+  const shownLines = (text: string) =>
+    text
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .filter((line) => !/^[\s>]*$/.test(line))
+      .map((line) => line.trimEnd());
+  const linesOf = (file: string) => shownLines(newestView(file).text);
+  let accepted = after;
+  for (const id of fresh) accepted = decidedAlone(accepted, id, accept);
+  let rejected = after;
+  for (const id of fresh) rejected = decidedAlone(rejected, id, reject);
+  const old = linesOf(before);
+  const now = wanted === undefined ? linesOf(accepted) : shownLines(wanted);
+  expect(linesOf(rejected), `${label}: every new mark rejected`).toEqual(old);
+  if (wanted !== undefined)
+    expect(linesOf(accepted), `${label}: every new mark accepted`).toEqual(now);
+  const merges = lineMerge(old, now);
+  const orders = (ids: string[]): string[][] =>
+    ids.length <= 1
+      ? [ids]
+      : ids.flatMap((id, i) =>
+          orders([...ids.slice(0, i), ...ids.slice(i + 1)]).map((rest) => [id, ...rest]),
+        );
+  for (const first of fresh) {
+    for (const decide of [accept, reject]) {
+      const one = decidedAlone(after, first, decide);
+      const rest = fresh.filter((id) => id !== first);
+      // (Every order for a few marks; past four, the marks in turn.)
+      const sequences = rest.length <= 3 ? orders(rest) : [rest];
+      for (const sequence of sequences) {
+        for (let mask = 0; mask < 1 << sequence.length; mask++) {
+          let text = one;
+          sequence.forEach((id, i) => {
+            text = decidedAlone(text, id, mask & (1 << i) ? accept : reject);
+          });
+          const lines = linesOf(text);
+          const stray = lines.find((line) => !old.includes(line) && !now.includes(line));
+          expect(
+            merges(lines),
+            `${label}: ${first} ${decide === accept ? 'accepted' : 'rejected'} alone, then ${sequence.join(' ')} (${mask}): ${stray === undefined ? `the lines ${JSON.stringify(lines)} are neither old nor new at their places` : `the line ${JSON.stringify(stray)} is neither old nor new`}`,
+          ).toBe(true);
+        }
+      }
+    }
+  }
+}
+
+/** A stretch of the alignment of two texts' lines: a line both have, lines paired one for one, or
+ * lines that differ in number. */
+type Stretch =
+  | { kind: 'same'; line: string }
+  | { kind: 'pair'; old: string; now: string }
+  | { kind: 'merge'; old: string[]; now: string[] };
+
+/**
+ * Whether lines are a merge of `old` and `now` at their places (`expectEachLineOldOrNew`): the
+ * texts aligned by their longest common run of lines, each stretch between common lines paired line
+ * for line where both sides have as many, else merged in order.
+ */
+function lineMerge(old: string[], now: string[]): (lines: string[]) => boolean {
+  const m = old.length;
+  const n = now.length;
+  const lcs = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      lcs[i]![j] =
+        old[i] === now[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+    }
+  }
+  const stretches: Stretch[] = [];
+  // As many lines on each side: paired by place, so that lines that moved are not taken for the
+  // same line (two lines' replacements, one accepted and one rejected, may read one line twice).
+  if (m === n) {
+    old.forEach((line, k) =>
+      stretches.push(
+        line === now[k] ? { kind: 'same', line } : { kind: 'pair', old: line, now: now[k]! },
+      ),
+    );
+    return (lines) =>
+      lines.length === m &&
+      stretches.every((stretch, k) =>
+        stretch.kind === 'same'
+          ? lines[k] === stretch.line
+          : stretch.kind === 'pair' && (lines[k] === stretch.old || lines[k] === stretch.now),
+      );
+  }
+  let gapOld: string[] = [];
+  let gapNow: string[] = [];
+  const close = () => {
+    if (gapOld.length === gapNow.length) {
+      gapOld.forEach((line, k) => stretches.push({ kind: 'pair', old: line, now: gapNow[k]! }));
+    } else stretches.push({ kind: 'merge', old: gapOld, now: gapNow });
+    gapOld = [];
+    gapNow = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < m || j < n) {
+    if (i < m && j < n && old[i] === now[j]) {
+      close();
+      stretches.push({ kind: 'same', line: old[i]! });
+      i++;
+      j++;
+    } else if (j >= n || (i < m && lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) gapOld.push(old[i++]!);
+    else gapNow.push(now[j++]!);
+  }
+  close();
+  return (lines) => {
+    const seen = new Map<string, boolean>();
+    const fits = (s: number, k: number): boolean => {
+      if (s === stretches.length) return k === lines.length;
+      const key = `${s} ${k}`;
+      const known = seen.get(key);
+      if (known !== undefined) return known;
+      const stretch = stretches[s]!;
+      let ok: boolean;
+      if (stretch.kind === 'same') ok = lines[k] === stretch.line && fits(s + 1, k + 1);
+      else if (stretch.kind === 'pair') {
+        ok = (lines[k] === stretch.old || lines[k] === stretch.now) && fits(s + 1, k + 1);
+      } else {
+        // Every way to take the old and new lines in their order, none twice, at least as many as
+        // the shorter side.
+        const least = Math.min(stretch.old.length, stretch.now.length);
+        const tried = new Set<string>();
+        const walk = (a: number, b: number, at: number): boolean => {
+          const here = `${a} ${b} ${at}`;
+          if (tried.has(here)) return false;
+          tried.add(here);
+          if (a === stretch.old.length && b === stretch.now.length) {
+            return at - k >= least && fits(s + 1, at);
+          }
+          if (a < stretch.old.length) {
+            if (lines[at] === stretch.old[a] && walk(a + 1, b, at + 1)) return true;
+            if (walk(a + 1, b, at)) return true;
+          }
+          if (b < stretch.now.length) {
+            if (lines[at] === stretch.now[b] && walk(a, b + 1, at + 1)) return true;
+            if (walk(a, b + 1, at)) return true;
+          }
+          return false;
+        };
+        ok = walk(0, 0, k);
+      }
+      seen.set(key, ok);
+      return ok;
+    };
+    return fits(0, 0);
+  };
+}
+
+/** `text` with mark `id` decided, where it is still a mark of it. */
+function decidedAlone(text: string, id: string, decide: typeof accept): string {
+  if (!parse(text).marks.some((mark) => mark.id === id)) return text;
+  return applyChanges(text, decide(text, id));
 }

@@ -163,38 +163,42 @@ test.describe('a misspelled word in a text field @views', () => {
     await expect(box).toBeFocused();
   });
 
-  test('Edit › Undo after a guess goes to the box, never to the document behind it (#1716)', async ({
-    start,
-  }) => {
-    const j = await start({ doc: DOC, tracking: false, view: 'redlines', spelling: true });
-    // An edit of the document's own, which an Undo that went astray would take back. Pasted: the
-    // editor makes the change itself, so that it is in the document's history alone, and not in
-    // the page's, which Playwright's WebKit unwinds whole at the page's own Undo.
-    await j.caretAfter('ships');
-    await j.paste(' out');
-    const edited = await j.text();
-    expect(edited).toContain('ships out on');
-    const box = await replyWith(j, '');
-    await box.focus();
-    await j.type('Is teh importer ready?');
-    await expect(box).toHaveValue('Is teh importer ready?');
-    await rightClickWord(j, box, 'teh');
-    await expect(rows(j).first()).toHaveText('the');
-    await rows(j).first().click();
-    await expect(box).toHaveValue('Is the importer ready?');
-    await expect(box).toBeFocused();
-    // The menu bar's Undo, as ⌘Z reaches it in the app: the box's own history, not the document's.
-    // (In the app the field takes back one step, the guess, and `teh` comes back; this WebKit takes
-    // back the field's whole history at once, so all the journey can see is whose history it was.)
-    expect(await j.menu('Undo')).toBe(true);
-    expect(await j.text()).toBe(edited);
-    await expect(box).toBeFocused();
-    await expect(box).not.toHaveValue('Is the importer ready?');
-    // The document's own Undo is still there, for the document.
-    await j.caretAfter('out');
-    expect(await j.menu('Undo')).toBe(true);
-    expect(await j.text()).not.toContain('ships out on');
-  });
+  // At the window's own width, and narrow, where the card is squeezed or opened from its dot (#2346).
+  for (const width of [0, 940, 760]) {
+    test(`Edit › Undo after a guess goes to the box, never to the document behind it${width ? `, at ${width} px (#2346)` : ' (#1716)'}`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: DOC, tracking: false, view: 'redlines', spelling: true });
+      if (width) await j.page.setViewportSize({ width, height: 800 });
+      // An edit of the document's own, which an Undo that went astray would take back. Pasted: the
+      // editor makes the change itself, so that it is in the document's history alone, and not in
+      // the page's, which Playwright's WebKit unwinds whole at the page's own Undo.
+      await j.caretAfter('ships');
+      await j.paste(' out');
+      const edited = await j.text();
+      expect(edited).toContain('ships out on');
+      const box = await replyWith(j, '');
+      await box.focus();
+      await j.type('Is teh importer ready?');
+      await expect(box).toHaveValue('Is teh importer ready?');
+      await rightClickWord(j, box, 'teh');
+      await expect(rows(j).first()).toHaveText('the');
+      await rows(j).first().click();
+      await expect(box).toHaveValue('Is the importer ready?');
+      await expect(box).toBeFocused();
+      // The menu bar's Undo, as ⌘Z reaches it in the app: the box's own history, not the document's.
+      // (In the app the field takes back one step, the guess, and `teh` comes back; this WebKit takes
+      // back the field's whole history at once, so all the journey can see is whose history it was.)
+      expect(await j.menu('Undo')).toBe(true);
+      expect(await j.text()).toBe(edited);
+      await expect(box).toBeFocused();
+      await expect(box).not.toHaveValue('Is the importer ready?');
+      // The document's own Undo is still there, for the document.
+      await j.caretAfter('out');
+      expect(await j.menu('Undo')).toBe(true);
+      expect(await j.text()).not.toContain('ships out on');
+    });
+  }
 
   test('has Ignore Spelling, which asks no more about that word, and Learn Spelling, which teaches it', async ({
     start,

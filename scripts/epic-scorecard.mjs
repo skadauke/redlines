@@ -12,7 +12,9 @@
 // Sonnet lanes signed about half their commits as Opus).
 //
 // `<epic>` is the Epic's issue number; its branch is `epic/<epic>`, which may be deleted (the
-// pull requests keep their base's name). `--previous` adds a column for an earlier Epic; `auto`
+// pull requests keep their base's name). Its final PR is the one from `epic/<epic>` into main,
+// unless the Epic's issue names another (`epic-close.mjs <epic> --final <PR>`, #2210), as a
+// pinned build's is. `--previous` adds a column for an earlier Epic; `auto`
 // picks the highest-numbered closed milestone titled `Epic #…` below this one. The token is
 // GITHUB_TOKEN or GH_TOKEN, else `gh auth token`. No dependencies: plain Node 24.
 //
@@ -27,7 +29,8 @@
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { closedBy } from './epic-fixes.mjs';
+import { namedFinal } from './epic-final.mjs';
+import { laneCloses } from './epic-fixes.mjs';
 
 /**
  * @typedef {{ number: number, headRefName: string, createdAt: string, mergedAt: string,
@@ -229,7 +232,7 @@ export function leadTimes(facts) {
   /** @type {Map<number, string[]>} */
   const merges = new Map();
   for (const pr of facts.prs) {
-    for (const issue of closedBy(pr.body ?? '', repo)) {
+    for (const issue of laneCloses(pr.body ?? '', repo)) {
       merges.set(issue, [...(merges.get(issue) ?? []), pr.mergedAt]);
     }
   }
@@ -872,6 +875,34 @@ async function mergedPrs(gh, refs, stop = () => false) {
 }
 
 /**
+ * The Epic's merged final PR: the one its issue names (#2210), else the newest merged from
+ * `epic/<n>`; null while none has merged, or when the named one doesn't count (said on stderr).
+ * @param {Pick<GitHub, 'owner' | 'name' | 'graphql' | 'fetch'>} gh @param {number} epic
+ * @returns {Promise<{ number: number, url: string, mergedAt: string } | null>}
+ */
+export async function mergedFinal(gh, epic) {
+  const judged = await namedFinal(gh, epic);
+  if (judged) {
+    if (judged.refused) {
+      process.stderr.write(
+        `Epic #${epic}'s issue names #${judged.named.number} as its final PR, which doesn't ` +
+          `count: ${judged.refused}\n`,
+      );
+      return null;
+    }
+    const pr = judged.pr;
+    return pr?.state === 'MERGED' && pr.mergedAt
+      ? { number: pr.number, url: pr.url, mergedAt: pr.mergedAt }
+      : null;
+  }
+  const [final] = await mergedPrs(/** @type {GitHub} */ (gh), {
+    base: 'main',
+    head: `epic/${epic}`,
+  });
+  return final ? { number: final.number, url: final.url, mergedAt: final.mergedAt } : null;
+}
+
+/**
  * Every workflow run made in [from, to], halving the window where GitHub's 1000-result cap bites.
  * @param {GitHub} gh @param {string} from @param {string} to @param {string} [branch]
  * @returns {Promise<Run[]>}
@@ -1033,8 +1064,7 @@ async function collect(gh, epic, now) {
     : null;
 
   const prs = await mergedPrs(gh, { base: `epic/${epic}` });
-  const [final] = await mergedPrs(gh, { base: 'main', head: `epic/${epic}` });
-  const finalPr = final ? { number: final.number, url: final.url, mergedAt: final.mergedAt } : null;
+  const finalPr = await mergedFinal(gh, epic);
 
   const nowIso = iso(now.getTime());
   const windowStart = prs.map((pr) => pr.createdAt).sort()[0] ?? finalPr?.mergedAt ?? nowIso;
@@ -1156,9 +1186,9 @@ async function main() {
   const now = new Date();
   const epic = /** @type {number} */ (args.epic);
   if (args.mainCheck) {
-    const [final] = await mergedPrs(gh, { base: 'main', head: `epic/${epic}` });
+    const final = await mergedFinal(gh, epic);
     if (!final) {
-      process.stderr.write(`epic/${epic} hasn't merged into main\n`);
+      process.stderr.write(`Epic #${epic}'s final PR hasn't merged into main\n`);
       return;
     }
     const until = iso(Date.parse(final.mergedAt) + 24 * HOUR);

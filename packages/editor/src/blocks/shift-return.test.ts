@@ -11,6 +11,7 @@ interface Row {
   doc: string;
   keys: Step[];
   others?: string;
+  dialect?: Script['dialect'];
   off: Script['expect'];
   on: Script['expect'];
   skipOff?: Script['skip'];
@@ -27,6 +28,7 @@ const both = (rows: Row[]): Script[] =>
       tc: false,
       expect: row.off,
       ...(row.others ? { others: row.others } : {}),
+      ...(row.dialect ? { dialect: row.dialect } : {}),
       ...(row.skipOff ? { skip: row.skipOff } : {}),
     },
     {
@@ -36,6 +38,7 @@ const both = (rows: Row[]): Script[] =>
       tc: true,
       expect: row.on,
       ...(row.others ? { others: row.others } : {}),
+      ...(row.dialect ? { dialect: row.dialect } : {}),
       ...(row.skipOn ? { skip: row.skipOn } : {}),
     },
   ]);
@@ -46,8 +49,6 @@ const same = (caret: string) => ({ off: { caret }, on: { caret } });
 /** The design's: Backspace right after a Return over a selection joins, the text stays deleted. */
 const SELECTION_TAKE_BACK =
   'Backspace right after a Return over a selection joins the blocks again and leaves the deleted text deleted';
-
-const ALREADY = 'There is a line break here already. Return starts a new paragraph.';
 
 describe('Shift-Return', () => {
   scriptRows(
@@ -92,12 +93,20 @@ describe('Shift-Return', () => {
         name: 'the same under a code fence, and with Return (#621)',
         doc: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
         keys: ['Enter'],
-        off: { caret: '- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b' },
-        // Track Changes on: the tracked layer takes the edit out, so nothing happens (no new item);
-        // the widening of lane R is the way to write it.
+        // Track Changes on too: the lines that open the empty paragraph go in as they are, since the
+        // file never gets them (#2003).
+        ...same('- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b'),
+      },
+      {
+        // Delete then takes the empty paragraph's line break and the item's text out, as a deletion
+        // (#2088's review): rejected, one blank line more than before, which reads alike.
+        name: 'the same, Return under a code fence, then Delete',
+        doc: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
+        keys: ['Enter', 'Delete'],
+        off: { file: '- a⏎⏎  ```⏎  x⏎  ```⏎  ' },
         on: {
-          caret: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
-          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
+          newest: '- a⏎⏎  ```⏎  x⏎  ```⏎',
+          original: '- a⏎⏎  ```⏎  x⏎  ```⏎⏎  b',
         },
       },
       {
@@ -327,6 +336,142 @@ describe('Shift-Return', () => {
           original: '- [ ] one⏎-\t[ ]⏎- [ ] two',
         },
       },
+      // At the start of a callout's first line of text: an empty paragraph under the marker, the
+      // caret in it, and the callout stays one; a backslash after `[!NOTE]` ended it (#2018). The
+      // marker and the text are one paragraph for Markdown: with Track Changes on, what is typed in
+      // the empty paragraph is the author's replacement of that paragraph, which reads alike in
+      // every order (the script's invariants), and the file is as it was until something is. All of
+      // it deleted again, the replacement stays: accepted, the text is a paragraph of its own under
+      // the marker, as Track Changes off leaves it, in the same callout.
+      ...(
+        [
+          ['> ', '>', '[!NOTE]'],
+          ['> ', '>', '[!note]'],
+          ['> ', '>', '[!TIP]'],
+          ['> ', '>', '[!IMPORTANT]'],
+          ['> ', '>', '[!WARNING]'],
+          ['> ', '>', '[!CAUTION]'],
+          ['> ', '>', '[!NOTE] A title'],
+          ['>', '>', '[!NOTE]'],
+          ['> > ', '> >', '[!WARNING]'],
+          ['  > ', '  >', '[!TIP]', '- one⏎⏎'],
+          ['>   > ', '>   >', '[!NOTE]', '> - one⏎>⏎'],
+        ] as const
+      ).flatMap(([lead, blank, marker, before = '']) => {
+        const start = `${before}${lead}${marker}⏎${lead}`;
+        const doc = `${start}‸apples pears`;
+        const original = `${start}apples pears`;
+        // Emptied, the text stays a paragraph of its own, a blank line under the marker.
+        const parted = `${before}${lead}${marker}⏎${blank}⏎${lead}apples pears`;
+        const typed = (x: string) =>
+          `${before}${lead}${marker}⏎${blank}⏎${lead}${x}⏎${blank}⏎${lead}apples pears`;
+        const eols = ['⏎', '␍⏎'] as const;
+        return eols.flatMap((eol) => {
+          const crlf = (text: string) => text.replaceAll('⏎', eol);
+          const name = (what: string) =>
+            `${what} at the start of a callout's first line, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'} (#2018)`;
+          const at = { doc: crlf(doc).replaceAll('␍', '\r') };
+          return [
+            {
+              name: name('⇧↩ x'),
+              ...at,
+              keys: ['Shift-Enter', { type: 'x' }] as Step[],
+              off: { file: crlf(typed('x')) },
+              on: { newest: crlf(typed('x')), original: crlf(original) },
+            },
+            {
+              name: name('⇧↩, several letters, Backspace back to empty'),
+              ...at,
+              keys: [
+                'Shift-Enter',
+                { type: 'xyz' },
+                'Backspace',
+                'Backspace',
+                'Backspace',
+              ] as Step[],
+              off: { file: crlf(parted) },
+              on: { newest: crlf(parted), original: crlf(original) },
+            },
+          ];
+        });
+      }),
+      // Leaving the empty paragraph without typing in it gives the file back byte for byte, and the
+      // caret goes on from there: ↓ then x wrote `> x[!NOTE]` in a replacement of the paragraph.
+      ...(
+        [
+          [['ArrowDown', { type: 'x' }], '> [!NOTE]⏎> apples pearsx'],
+          [['ArrowUp'], '> [!NOTE]⏎> apples pears'],
+          [['Escape'], '> [!NOTE]⏎> apples pears'],
+          [['ArrowDown'], '> [!NOTE]⏎> apples pears'],
+        ] as const
+      ).flatMap(([keys, file]) =>
+        (['⏎', '␍⏎'] as const).map((eol) => ({
+          name: `⇧↩ at the start of a callout's first line, then ${keys.map((k) => (typeof k === 'string' ? k : `typing ${k.type}`)).join(', ')}${eol === '⏎' ? '' : ', CRLF'} (#2018)`,
+          doc: '> [!NOTE]⏎> ‸apples pears'.replaceAll('⏎', eol.replace('␍', '\r')),
+          keys: ['Shift-Enter', ...keys] as Step[],
+          off: { file: file.replaceAll('⏎', eol) },
+          on: {
+            newest: file.replaceAll('⏎', eol),
+            original: '> [!NOTE]⏎> apples pears'.replaceAll('⏎', eol),
+          },
+        })),
+      ),
+      {
+        // Another person's pending change in the marker's paragraph: the replacement would fold it
+        // in, so the edit is asked about, to be made without tracking, which keeps their mark.
+        name: "⇧↩ x at the start of a callout's first line, another person's insertion in it (#2018)",
+        doc: '> [!NOTE]⏎> ‸apples <ins>pears</ins>',
+        others: 'bob',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { file: '> [!NOTE]⏎>⏎> x⏎>⏎> apples <ins>pears</ins>' },
+        on: {
+          file: '> [!NOTE]⏎> apples <ins>pears</ins>',
+          refusal: "A line break at the end of this text can't be tracked.",
+        },
+      },
+      {
+        // The author's own insertion in it: taken into the replacement, whose old text is without it.
+        name: "⇧↩ x at the start of a callout's first line, the author's own insertion in it (#2018)",
+        doc: '> [!NOTE]⏎> ‸apples <ins>pears</ins>',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { file: '> [!NOTE]⏎>⏎> x⏎>⏎> apples <ins>pears</ins>' },
+        on: { newest: '> [!NOTE]⏎>⏎> x⏎>⏎> apples pears', original: '> [!NOTE]⏎> apples ' },
+      },
+      // A Quarto callout: Markdown reads its fence and its text as one paragraph, as it reads an
+      // alert's marker and its text, and a backslash after the fence would end the div. With Track
+      // Changes on, Markdown reads the closing fence in the paragraph too, and the div's replacement
+      // ends in a line break of its own for its closer, under the fence: at the end of the file,
+      // accepted, the file has one more line break than with Track Changes off.
+      ...(
+        [
+          ['', '⏎', '⏎⏎'],
+          ['⏎⏎More.', '⏎⏎More.', '⏎⏎More.'],
+          ['', '', '⏎'],
+        ] as const
+      ).flatMap(([after, off, on]) => {
+        const doc = `::: {.callout-note}⏎‸apples pears⏎:::${after || (off ? '⏎' : '')}`;
+        const original = doc.replace('‸', '');
+        const typed = (x: string) => `::: {.callout-note}⏎⏎${x}⏎⏎apples pears⏎:::`;
+        const parted = '::: {.callout-note}⏎⏎apples pears⏎:::';
+        return [
+          {
+            name: `⇧↩ x at the start of a Quarto callout's first line, ${JSON.stringify(doc)} (#2018)`,
+            doc,
+            dialect: 'pandoc' as const,
+            keys: ['Shift-Enter', { type: 'x' }] as Step[],
+            off: { file: `${typed('x')}${off}` },
+            on: { newest: `${typed('x')}${on}`, original },
+          },
+          {
+            name: `⇧↩, typing, Backspace back to empty at the start of a Quarto callout's first line, ${JSON.stringify(doc)} (#2018)`,
+            doc,
+            dialect: 'pandoc' as const,
+            keys: ['Shift-Enter', { type: 'xy' }, 'Backspace', 'Backspace'] as Step[],
+            off: { file: `${parted}${off}` },
+            on: { newest: `${parted}${on}`, original },
+          },
+        ];
+      }),
       {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',
@@ -396,11 +541,11 @@ describe('Shift-Return', () => {
         ...same('‸One two.⏎⏎Next.'),
       },
       {
-        name: 'in the empty line: Shift-Return does nothing',
+        name: 'in the empty line: another line break, the line under it (#2338)',
         doc: 'One two.‸⏎⏎Next.',
         keys: ['Shift-Enter', 'Shift-Enter'],
-        off: { caret: 'One two.\\⏎‸·⏎⏎Next.' },
-        on: { caret: 'One two.<ins><split>\\⏎‸·</ins>⏎⏎Next.' },
+        off: { file: 'One two.⏎⏎Next.', caret: 'One two.\\⏎\\⏎‸·⏎⏎Next.' },
+        on: { file: 'One two.⏎⏎Next.', caret: 'One two.<ins><split>\\⏎\\⏎‸·</ins>⏎⏎Next.' },
       },
       {
         name: 'at a soft line break: the backslash in front of the line break there',
@@ -513,24 +658,12 @@ describe('Shift-Return', () => {
         ...same('One ‸two.'),
       },
       {
-        name: 'in the empty paragraph: nothing',
+        // A line break has nothing to break there, and Markdown can't write one (#2552).
+        name: 'in the empty paragraph: what Return does, a line of room',
         doc: 'One two.‸⏎⏎Next.',
         keys: ['Enter', 'Shift-Enter'],
-        ...same('One two.⏎⏎‸⏎⏎Next.'),
-      },
-      {
-        name: 'at the end of a line that has a hard break: refused, saying why (review minor 5)',
-        doc: 'One\\‸⏎two.',
-        keys: ['Shift-Enter'],
-        off: { caret: 'One\\‸⏎two.', refusal: ALREADY },
-        on: { caret: 'One\\‸⏎two.', refusal: ALREADY },
-      },
-      {
-        name: 'at the start of the line after a hard break: the same',
-        doc: 'One\\⏎‸two.',
-        keys: ['Shift-Enter'],
-        off: { caret: 'One\\⏎‸two.', refusal: ALREADY },
-        on: { caret: 'One\\⏎‸two.', refusal: ALREADY },
+        off: { caret: 'One two.⏎⏎&nbsp;⏎⏎‸⏎⏎Next.' },
+        on: { caret: 'One two.<ins><split>⏎⏎&nbsp;</ins>⏎⏎‸⏎⏎Next.' },
       },
       {
         name: 'at the end of a heading: what Return does',
@@ -585,6 +718,124 @@ describe('Shift-Return', () => {
   );
 });
 
+// A second line break right next to one is a line holding only a backslash, which reads as a hard
+// break in a paragraph's middle (#2338).
+describe('Shift-Return next to a hard break: another one (#2338)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'at the end of a line that has one',
+        doc: 'One\\‸⏎two.',
+        keys: ['Shift-Enter'],
+        off: { caret: 'One\\⏎\\⏎‸two.' },
+        on: { caret: '<sub One\\⏎two.>⏎⏎One\\⏎\\⏎‸two.</sub>' },
+      },
+      {
+        name: 'at the start of the line after one',
+        doc: 'One\\⏎‸two.',
+        keys: ['Shift-Enter'],
+        off: { caret: 'One\\⏎\\⏎‸two.' },
+        on: { caret: '<sub One\\⏎two.>⏎⏎One\\⏎\\⏎‸two.</sub>' },
+      },
+      {
+        name: 'in front of its backslash',
+        doc: 'One‸\\⏎two.',
+        keys: ['Shift-Enter'],
+        off: { caret: 'One\\⏎\\⏎‸two.' },
+        on: { caret: '<sub One\\⏎two.>⏎⏎One\\⏎\\⏎‸two.</sub>' },
+      },
+      {
+        name: 'in an item, twice in the middle',
+        doc: '- One‸ two.⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { caret: '- One\\⏎   \\⏎   ‸two.⏎- Next' },
+        on: { caret: '- <sub One two.>⏎  One\\⏎   \\⏎   ‸two.</sub>⏎- Next' },
+      },
+      {
+        name: 'in an item, three times, then typed',
+        doc: '- One‸ two.⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '- One\\⏎   \\⏎   \\⏎   x‸two.⏎- Next' },
+        on: { caret: '- <sub One two.>⏎  One\\⏎   \\⏎   \\⏎   x‸two.</sub>⏎- Next' },
+      },
+      {
+        name: 'in an item, at its end twice, then typed',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '- One\\⏎  \\⏎  x‸⏎- Next' },
+        on: { caret: '- One<ins><split>\\⏎  \\⏎  x‸</ins>⏎- Next' },
+      },
+      {
+        name: "in a quote's item",
+        doc: '> - One‸ two.⏎> - Next',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { caret: '> - One\\⏎>    \\⏎>    ‸two.⏎> - Next' },
+        on: { caret: '> - One<sub  two.><split>\\⏎>    \\⏎>    ‸two.</sub>⏎> - Next' },
+      },
+      {
+        name: 'in a nested item',
+        doc: '- a⏎  - One‸ two.⏎- b',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { caret: '- a⏎  - One\\⏎     \\⏎     ‸two.⏎- b' },
+        on: { caret: '- a⏎  - <sub One two.>⏎    One\\⏎     \\⏎     ‸two.</sub>⏎- b' },
+      },
+      {
+        name: 'in an item, at its end three times, then typed',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '- One\\⏎  \\⏎  \\⏎  x‸⏎- Next' },
+        on: { caret: '- One<ins><split>\\⏎  \\⏎  \\⏎  x‸</ins>⏎- Next' },
+      },
+      {
+        name: 'in an item, at its end twice: the file as it was until a letter is typed',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { file: '- One⏎- Next', caret: '- One\\⏎  \\⏎  ‸·⏎- Next' },
+        on: { file: '- One⏎- Next', caret: '- One<ins><split>\\⏎  \\⏎  ‸·</ins>⏎- Next' },
+      },
+      {
+        name: 'in an item, at its end twice, then the caret leaves',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'ArrowDown'],
+        off: { caret: '- One⏎- Next‸' },
+        on: { caret: '- One⏎- Next‸' },
+      },
+      {
+        name: 'in an item, at its end twice, then Undo',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', { type: 'x' }, 'Mod-z'],
+        off: { caret: '- One\\⏎  \\⏎  ‸·⏎- Next' },
+        on: { caret: '- One<ins><split>\\⏎  \\⏎  ‸·</ins>⏎- Next' },
+      },
+      {
+        name: "in a quote's item, at its end twice, then typed",
+        doc: '> - One‸⏎> - Next',
+        keys: ['Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '> - One\\⏎>   \\⏎>   x‸⏎> - Next' },
+        on: { caret: '> - One<ins><split>\\⏎>   \\⏎>   x‸</ins>⏎> - Next' },
+      },
+      {
+        name: 'twice, then Backspace twice',
+        doc: '- One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Backspace', 'Backspace'],
+        off: { caret: '- One‸ two.' },
+        on: { caret: '- One‸ two.' },
+      },
+      {
+        name: "beside another person's insertion",
+        doc: '- One\\⏎  ‸two <ins>bo</ins>.',
+        others: 'bo',
+        keys: ['Shift-Enter'],
+        // With Track Changes on the break and the next line's first letter are replaced, and Bo's
+        // insertion stays outside (#2478); where that can't be written, the person is asked first
+        // (`shift-return-again-ask.test.ts`).
+        off: { caret: '- One\\⏎  \\⏎  ‸two <ins>bo</ins>.' },
+        on: { caret: '- One<sub \\⏎  t>\\⏎  \\⏎  ‸t</sub>wo <ins>bo</ins>.' },
+      },
+    ]),
+  );
+});
+
 describe('Return after an HTML block', () => {
   scriptRows(
     both([
@@ -614,6 +865,50 @@ describe('The Option variants', () => {
         keys: ['Alt-Shift-Enter'],
         off: { caret: 'One \\⏎‸two.' },
         on: { caret: 'One <split>\\⏎‸two.' },
+      },
+    ]),
+  );
+});
+
+// Return right after the breaks Shift-Return wrote again takes the whole run of them, as it takes
+// one break: no backslash is left at a paragraph's end, read as a literal one (#2364's review).
+describe('Return after Shift-Return twice: the paragraph break, every break taken (#2338)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'in a paragraph',
+        doc: 'Prev.⏎⏎One‸ two.⏎⏎Next.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: 'Prev.⏎⏎One⏎⏎x‸two.⏎⏎Next.' },
+        on: { caret: 'Prev.⏎⏎<sub One two.>⏎⏎One<split>⏎⏎x‸two.</sub>⏎⏎Next.' },
+      },
+      {
+        name: "in an item's middle",
+        doc: '- One‸ two.⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '- One⏎- x‸two.⏎- Next' },
+        on: { caret: '- <sub One two.>⏎  One<split>⏎- x‸two.</sub>⏎- Next' },
+      },
+      {
+        name: "at an item's end",
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '- One⏎- x‸⏎- Next' },
+        on: { caret: '- One<ins><split>⏎- x‸</ins>⏎- Next' },
+      },
+      {
+        name: 'in a quote',
+        doc: '> One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '> One⏎>⏎> x‸two.' },
+        on: { caret: '> <sub One two.>⏎>⏎> One<split>⏎>⏎> x‸two.</sub>' },
+      },
+      {
+        name: 'three times in a paragraph',
+        doc: 'One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: 'One⏎⏎x‸two.' },
+        on: { caret: '<sub One two.>⏎⏎One<split>⏎⏎x‸two.</sub>' },
       },
     ]),
   );

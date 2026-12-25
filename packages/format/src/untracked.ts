@@ -25,6 +25,8 @@ import {
   siblingAfter,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
+import { besideOpenerRun, withoutFenceStarts } from './div-ends.ts';
+import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { itemStartSpaces, startsItemAtCarrier } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
@@ -71,6 +73,7 @@ import { atDelimiter, readsOtherAsIs, readsOtherMicromark } from './widen.ts';
 import { editsItemOpenerList } from './placement.ts';
 import { unitsOf } from './widen-units.ts';
 import { wrappedLineStart } from './wrapped-line.ts';
+import { maxOf, minOf } from './many.ts';
 
 /**
  * What an untracked edit needs besides the text: the random bytes of the ids of the marks that it
@@ -87,7 +90,7 @@ export interface UntrackedContext {
 /** The message of an edit that would come out other than the plain edit of the text, which the
  * last check refuses. */
 export const UNTRACKED_SELF_CHECK =
-  "This edit can't be made with Track Changes off without changing other text or the changes around it. Accept or reject those changes first, or turn on Track Changes.";
+  "This edit can't be made with Track Changes off without changing other text, or the changes and comments the file keeps. Turn on Track Changes, or accept or reject any changes next to it first.";
 
 const HIDES =
   'This edit would turn the changes after it into code or an HTML comment, where they would no longer be read. Accept or reject them first, or edit the source in Plain.';
@@ -95,7 +98,7 @@ const HIDES =
 /** The error of an edit at a delimiter that another person's pending change leaves reading otherwise
  * than the newest view (#265): the editor asks to accept those changes, then makes the edit (design
  * §3.4); a caller that can't ask has nothing to offer but the words. */
-const ACCEPT_FIRST =
+export const ACCEPT_FIRST =
   "This edit can't be made with Track Changes off without accepting the pending changes next to it, which would make the file read otherwise than it does now. Accept or reject them first, or turn on Track Changes.";
 
 /** The way around a refusal next to a mark: decide it, or for a comment, which has nothing to
@@ -395,6 +398,10 @@ function awayFromMarks(
   const ledger = parsed.ledgerRange;
   if (ledger && edit.from < ledger.to && ledger.from < edit.to) return undefined;
   if (markers.some((marker) => marker.role !== 'ledger' && touches(marker))) return undefined;
+  // A div's fence line in a pandoc file, as it was or as typed: an edit can make it text or a fence,
+  // and an opener alone on the line under it then goes on a paragraph or leaves one (format §9.4,
+  // #2268). The whole check reads it.
+  if (onFenceLine(text, edit)) return undefined;
   // An opener that starts an item's text with text after it on its line (an old form) opens an HTML
   // block: the placement puts it right (#1974), so an edit in its list goes the whole way.
   if (editsItemOpenerList(text, parsed, edit)) return undefined;
@@ -446,10 +453,18 @@ function awayFromMarks(
   return [edit];
 }
 
+/** Whether an edit in a pandoc file is on a line that is or becomes a div's `:::` fence line. */
+function onFenceLine(text: string, edit: TextChange): boolean {
+  if (!isPandoc()) return false;
+  const lines = text.slice(lineStart(text, edit.from), lineEnd(text, edit.to));
+  return /^[ \t>]*:{3}/m.test(`${lines}\n${edit.insert}`);
+}
+
 /** An error of `commitEdit`, in the words of an edit with Track Changes off; `near` is the mark
  * next to the edit, `name` how to call it. */
 function untrackedError(error: EditError, near: MarkRange | undefined, name: string): EditError {
-  if (error.code === 'would-hide-marks') return new EditError(HIDES, error.code);
+  // (with the ids of the comments it would hide, where only comments would be: #2465's review)
+  if (error.code === 'would-hide-marks') return new EditError(HIDES, error.code, error.marks);
   if (error.code !== 'no-legal-placement') return error;
   return new EditError(
     `This edit can't be made with Track Changes off: it would leave a hidden mark of ${name} at the start of a line or alone on it, where Markdown would read it as text. ${wayAround(near)}`,
@@ -476,7 +491,13 @@ export function untrackedEdit(
   edit: TextChange,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  return edited(text, edit, ctx, false);
+  // In the run of an opener alone under a div's fence: judged as before #2286, which leaves the
+  // other person's opener where it stands (format §9.4).
+  return withDialect(ctx.dialect, () =>
+    besideOpenerRun(text, edit, false)
+      ? withoutFenceStarts(() => edited(text, edit, ctx, false))
+      : edited(text, edit, ctx, false),
+  );
 }
 
 /** `untrackedEdit` for the half of a pending move that the edit is in, which the original does not
@@ -685,8 +706,8 @@ function edited(
       const read = parse(text);
       // What is changed in the table: the edit, or the part of it that the table's lines take.
       const span = {
-        from: Math.min(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.from)),
-        to: Math.max(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.to)),
+        from: minOf((grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.from)),
+        to: maxOf((grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.to)),
       };
       const holder = read.marks.find(
         (mark) =>
@@ -721,12 +742,19 @@ function edited(
     // a reader of the file reads otherwise than the newest view, where the same edit in the plain text
     // would not (a marker between a `*` and its neighbor, #265). The format has no fine write then,
     // and the unit's rewrite takes the other person's changes in (design §3.4), which the person is
-    // asked about: the error is the editor's cue. Read only where an edit touches a delimiter.
+    // asked about: the error is the editor's cue. Read only where an edit touches a delimiter. So is
+    // an edit on a link reference definition's lines in another person's change, which their marks
+    // around the untracked text would leave no definition (#1997). And so is an edit of a div's
+    // fence line in a pandoc file that makes it text, with another person's opener alone under it
+    // (format §9.4, #2268).
     if (
       !half &&
       changes.length > 0 &&
       ((atDelimiter(text, changes) && readsOtherMicromark(text, changes)) ||
-        readsOtherInDecisions(text, changes)) &&
+        readsOtherInDecisions(text, changes) ||
+        (onFenceLine(text, edit) && readsOtherMicromark(text, changes)) ||
+        (onDefinitionLines(text, [edit]) &&
+          markedDefinitionLines(applyChanges(text, changes)) > markedDefinitionLines(text))) &&
       // Only where the editor has something to accept (`acceptPlan`): a paragraph with only comments
       // and highlights has no change to decide, and the edit is written as it was.
       changesIn(parse(text), unitRange(text, edit)).length > 0
@@ -778,7 +806,7 @@ function shiftedMarkers(text: string, changes: readonly TextChange[]): TextChang
   const against = (at: number) => edges.includes(at);
   // Only a marker on the line of the edit is moved: a delimiter typed in the next list item or in a
   // table's separator row pairs with nothing here, and the marker keeps its range.
-  const editLine = lineStart(file, Math.min(...changes.map((change) => change.from)));
+  const editLine = lineStart(file, minOf(changes.map((change) => change.from)));
   for (const span of spans) {
     if (lineStart(file, span.from) !== editLine) continue;
     const marker = file.slice(span.from, span.to);
@@ -865,6 +893,34 @@ function assertNoSplitKey(text: string, changes: readonly TextChange[], typed: s
   }
 }
 
+/** Whether `marker` opens a deletion of a whole block: no closer, a carrier that takes in the blank
+ * line after the opener (format §3.3). */
+function wholeBlockDeletion(text: string, marker: MarkerRange): number | undefined {
+  const { mark, segment } = marker;
+  if (mark?.kind !== 'del' || !segment?.carrier || segment.close) return undefined;
+  if (!/\n[ \t>]*\r?\n/.test(text.slice(segment.carrier.from, segment.carrier.to)))
+    return undefined;
+  // The next block's text: a paragraph's, an item's after its marker (and a task's box), a heading's
+  // after its `#`s, a quote's after its `>`s, where it starts with a letter or a digit. In front of
+  // anything else (a fence, a table, a rule, HTML, indented code, a callout's `[!NOTE]`, a footnote
+  // or a link definition, `$$`, a div's `:::`, or text that starts with other syntax) the text
+  // typed could change that block, and the old write stands (#2565).
+  const at = segment.carrier.to;
+  const next = text.slice(at, text.indexOf('\n', at) >>> 0);
+  const prefix =
+    /^(?:>[ \t]?)*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?(?=[^\s>])/.exec(
+      next,
+    );
+  const rest = next.slice(prefix?.[0].length ?? 0);
+  if (BLOCK_SYNTAX.test(rest) || !/^[\p{L}\p{N}]/u.test(rest) || next.includes('|'))
+    return undefined;
+  return at + (prefix?.[0].length ?? 0);
+}
+
+/** The start of a line that is a block's syntax, not a paragraph's text. */
+const BLOCK_SYNTAX =
+  /^(?:[ \t]|[-+*](?:[ \t]|\r?$)|\d{1,9}[.)](?:[ \t]|\r?$)|#{1,6}(?:[ \t]|\r?$)|`{3}|~{3}|\||>|<|=|_{3}|\*{3}|-{3}|\r?$)/;
+
 function editedIn(
   text: string,
   edit: TextChange,
@@ -882,7 +938,7 @@ function editedIn(
   edit = itemStartSpaces(text, edit);
   const parsed = parse(text);
   // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
-  const typed =
+  let typed =
     cellEdits(text, [{ ...edit, insert: inEol(edit.insert, eolOf(text)) }], parsed)[0]?.insert ??
     '';
   if (typed !== '') assertNoMarkup(typed);
@@ -911,8 +967,23 @@ function editedIn(
   const markers = markerRanges(parsed);
   let from: number;
   let to: number;
-  if (edit.from === edit.to) from = to = snapOut(markers, edit.from, false);
-  else {
+  if (edit.from === edit.to) {
+    from = to = snapOut(markers, edit.from, false);
+    // Text typed at the opener of a deletion that is all of a block, whose carrier takes the blank
+    // line after it, goes behind the opener and its carrier, at the start of the next block's text
+    // (format §3.3), past an item's marker or a heading's `#`s: in front of the opener it would end
+    // the carrier's reach, joining the block to the next one, and rejecting the deletion would bring
+    // its text back in that block (#2547).
+    const opener = markers.find((m) => m.role === 'open' && m.from === from);
+    const next = opener && !/[\r\n]/.test(typed) ? wholeBlockDeletion(text, opener) : undefined;
+    if (next !== undefined) {
+      from = to = next;
+      // White space typed there is at the start of a block's text, where no view shows it: left
+      // out, as §3.2 leaves it out at an item's text, whose column it would move (#2547).
+      typed = typed.replace(/^[ \t]+/, '');
+      if (typed === '') return [];
+    }
+  } else {
     from = snapOut(markers, edit.from, true);
     to = Math.max(from, snapOut(markers, edit.to, false));
   }
@@ -1230,7 +1301,7 @@ function editedIn(
     }
     return position;
   };
-  const changes = joined(separate);
+  let changes = joined(separate);
   const name = named ? nameOf(parsed, named, ctx.author) : 'the change next to it';
 
   const cannotSplit = () =>
@@ -1250,6 +1321,40 @@ function editedIn(
     const open = inspectPlace(mid, hidden, typedAt + typed.length);
     if (close.kind !== 'ok' || (openers !== '' && open.kind !== 'ok' && open.kind !== 'block')) {
       throw cannotSplit();
+    }
+  }
+
+  // An insertion whose part before the typed text is nothing but the split in front of it (the
+  // typing at the start of the item its line break began) keeps its id on the part after, and the
+  // split stands alone: an empty part would be a mark with nothing in it (#2461).
+  if (ahead) {
+    let edits = [...separate];
+    for (let i = 0; i < created.length; i += 2) {
+      const [old, made] = [created[i]!, created[i + 1]!];
+      const open = parsed.marks
+        .find((mark) => mark.id === old)
+        ?.segments.find((seg) => seg.open.to === closeAt)?.open;
+      const mid = applyChanges(text, joined(edits));
+      if (!open || mid.split(`<!--ins ${old}--><!--/${old}-->`).length !== 2) continue;
+      const renamed: TextChange[] = [];
+      for (const edit of edits) {
+        if (edit.insert === `<!--/${made}-->`) continue;
+        renamed.push({
+          ...edit,
+          insert:
+            edit.from === closeAt && edit.to === closeAt
+              ? edit.insert.replace(`<!--/${old}-->`, '')
+              : edit.insert.replace(`<!--ins ${made}-->`, `<!--ins ${old}-->`),
+        });
+      }
+      renamed.push({ from: open.from, to: open.to, insert: '' });
+      edits = sorted(renamed);
+      delete ledger.marks[made];
+      created.splice(i, 2);
+      i -= 2;
+    }
+    if (edits.length !== separate.length || edits.some((e, i) => e !== separate[i])) {
+      changes = joined(edits.filter((edit) => edit.from < edit.to || edit.insert));
     }
   }
 

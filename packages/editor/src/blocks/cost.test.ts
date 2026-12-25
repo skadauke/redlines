@@ -17,8 +17,10 @@ import {
   applyChanges,
   parse,
   readTables,
+  suggestReplaceAsOne,
   tableEdit,
   trackedEdit,
+  trackedEdits,
   trackedFormat,
   widen,
 } from '@redlines/format';
@@ -29,6 +31,7 @@ import { selectedCells } from '../table/cells.ts';
 import { tablesOf } from '../table/model.ts';
 import { alignCols, deleteCols, deleteRows, insertCols, moveCols, moveRows } from '../table/ops.ts';
 import { idFor, longDocument } from '../test-documents.ts';
+import { moveText, textMovePlan } from './text-drag.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -836,6 +839,70 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
   }, 120_000);
 });
 
+// A tracked deletion of a word, which writes a deletion's marker, in a pandoc file of about 150 KB
+// with 200 of Bo's marks and a grid table at its start (#2289): the check that a replacement beside
+// a grid table takes no other person's change in reads only the blocks around the write, and only for
+// a write that holds old text, so a key far from the table costs what it costs in the same file with
+// the table's rules written as text without `+-`, where the check returns at once. Held to 1.5 times
+// that, plus a millisecond, the two timed in turns (#432): on a development Mac under load it read
+// 1.05 to 1.11 times (the table costs the writer's other §9.7 checks a little too), and a check that
+// read every line of the file, and its original view, for every key would cost many times that.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of a key in a file with a grid table',
+  () => {
+    it('is at most 1.5 times the same key with no grid table', () => {
+      const table = [
+        '+---------+---------+',
+        '| Fruit   | Notes   |',
+        '+=========+=========+',
+        '| Pears   | soft    |',
+        '+---------+---------+',
+      ].join('\n');
+      const body = documentOf(150_000, 200);
+      const files = {
+        grid: `${table}\n\n${body}`,
+        none: `${table.replaceAll('-', '~').replaceAll('+', '*')}\n\n${body}`,
+      };
+      const key = (text: string) => {
+        const at = text.lastIndexOf(' lazy ') + 1;
+        const start = performance.now();
+        trackedEdit(
+          text,
+          { from: at, to: at + 4, insert: '' },
+          {
+            author: ada,
+            time: '2026-10-31T09:00Z',
+            dialect: 'pandoc',
+            random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+          },
+        );
+        return performance.now() - start;
+      };
+      const measure = (text: string) => {
+        const runs: number[] = [];
+        for (let i = 0; i < 5; i++) runs.push(key(text));
+        return median(runs);
+      };
+      const attempt = (): Held => {
+        measure(files.grid);
+        measure(files.none);
+        const ours: number[] = [];
+        const yardstick: number[] = [];
+        for (let turn = 0; turn < 5; turn++) {
+          ours.push(measure(files.grid));
+          yardstick.push(measure(files.none));
+        }
+        return { ours: median(ours), limit: 1.5 * median(yardstick) + 1 };
+      };
+      const result = held(attempt(), attempt);
+      console.log(
+        `cost: a deletion far from a grid table: none ${((result.limit - 1) / 1.5).toFixed(2)} ms, a table ${result.ours.toFixed(2)} ms`,
+      );
+      expect(result.ours).toBeLessThan(result.limit);
+    }, 120_000);
+  },
+);
+
 // A typed letter and Backspace in the middle of a fenced code block of 200 lines, in a document with
 // paragraphs around it (Stage 6, format rule 9). With Track Changes on the first key replaces the
 // block whole, and the keys after it edit the newest code, which the block's own pending substitution
@@ -1259,4 +1326,467 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a lon
     );
     expect(result.ours, 'in a long quote').toBeLessThan(result.limit);
   }, 120_000);
+});
+
+// An image with text right after it on its line, given a size that parts its paragraph, with Track
+// Changes on (#2105): the format checks the write it would make by reading the file with micromark,
+// and that read takes the paragraphs the edit is in, not the whole file. It read the whole file
+// twice over, since a new split counted as a mark that runs across the end of every stretch, and a
+// ledger written for the first time as a change at the end of the body: 520 ms in this 150 KB file
+// (23 parses) and about 4 s in 1 MB on the dev Mac at a load of 12, against 45 ms (2 parses) now.
+// Through the format's writer and an agent's `str_replace`, in a file with a ledger and one
+// without, it is held to five times the document's parse, plus 2 ms: over twice what it measured,
+// and a fifth of the whole-file read. A timing test: it runs with REDLINES_COST set, and a run over
+// the bound is timed twice more, each time with the parse, before it fails.
+const LONE_TAG_PARSES = 5;
+
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of sizing an image with text after it',
+  () => {
+    it('is at most five times the document’s parse plus 2 ms, in 150 KB', () => {
+      const image = '![a](b.png)';
+      const tag = '<img src="b.png" alt="a" width="360">';
+      const marked = documentOf(150_000, 200);
+      const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
+      const withLedger = `${marked.slice(0, middle)}${image}more\n\n${marked.slice(middle)}`;
+      const body = withLedger.slice(0, withLedger.indexOf('<!-- redlines'));
+      const plain = body.replace(/<!--\/?ins [a-z0-9]+-->|<!--\/[a-z0-9]+-->/g, '');
+      for (const doc of [withLedger, plain]) {
+        const at = doc.indexOf(image);
+        const sized = () => {
+          const start = performance.now();
+          trackedEdits(doc, [{ from: at, to: at + image.length, insert: `${tag}\n\n` }], {
+            author: ada,
+            time: '2026-12-21T10:00Z',
+          });
+          return performance.now() - start;
+        };
+        const asked = () => {
+          const start = performance.now();
+          suggestReplaceAsOne(doc, `${image}more`, `${tag}\n\nmore`, {
+            author: ada,
+            time: '2026-12-21T10:00Z',
+          });
+          return performance.now() - start;
+        };
+        for (const [label, timing] of [
+          ['the format’s writer', sized],
+          ['an agent’s str_replace', asked],
+        ] as const) {
+          const which = `${label}, ${doc === plain ? 'no ledger' : 'a ledger'}`;
+          timing();
+          const attempt = (): Held => againstParse(timing, () => doc, LONE_TAG_PARSES);
+          const result = held(attempt(), attempt);
+          console.log(
+            `cost: sizing an image with text after it, ${which}: bound ${result.limit.toFixed(2)} ms (five parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+          );
+          expect(result.ours, which).toBeLessThan(result.limit);
+        }
+      }
+    }, 600_000);
+
+    // In a list item (#2204's review): the paragraphs a 2-space continuation or a nested item is
+    // in are read from the item's own line, not the whole file, which they were at the Epic (4.2-4.3
+    // s in 1 MB) and twice over with the first guard (11.4 s).
+    for (const [where, before] of [
+      ['a loose item’s second paragraph', '- item one\n\n  '],
+      ['a nested item', '- item one\n\n  - '],
+    ] as const) {
+      for (const size of [150_000, 1_000_000]) {
+        it(`in ${where}, in ${size / 1000} KB: at most five times the parse plus 2 ms`, () => {
+          const image = '![a](b.png)';
+          const tag = '<img src="b.png" alt="a" width="360">';
+          const marked = documentOf(size, 200);
+          const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
+          const doc = `${marked.slice(0, middle)}${before}${image}more\n\n${marked.slice(middle)}`;
+          const at = doc.indexOf(image);
+          const sized = () => {
+            const start = performance.now();
+            trackedEdits(doc, [{ from: at, to: at + image.length, insert: `${tag}\n\n` }], {
+              author: ada,
+              time: '2026-12-21T10:00Z',
+            });
+            return performance.now() - start;
+          };
+          sized();
+          const attempt = (): Held => againstParse(sized, () => doc, LONE_TAG_PARSES);
+          const result = held(attempt(), attempt);
+          console.log(
+            `cost: sizing an image with text after it in ${where}, ${size / 1000} KB: bound ${result.limit.toFixed(2)} ms (five parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+          );
+          expect(result.ours).toBeLessThan(result.limit);
+        }, 600_000);
+      }
+    }
+  },
+);
+
+// Return inside the new text of one's own pending substitution, 10 KB of it, in 1 MB (#2031's
+// review, minor 3): the split the writers make is kept as they make it, before the substitution is
+// rejected and two newest views read to see whether the edit gives its old text back. It is held
+// to one parse of the document plus 2 ms, which a micromark read of the whole file would not pass:
+// a guard against such a read, which the order before #2204 passes too (it read none either).
+const RETURN_IN_OWN_SUB_PARSES = 1;
+
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of Return in one’s own substitution',
+  () => {
+    it('is at most the document’s parse plus 2 ms, in 1 MB', () => {
+      const marked = documentOf(1_000_000, 200);
+      const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
+      const fresh = `${WORDS} `.repeat(Math.ceil(10_000 / (WORDS.length + 1))).trimEnd();
+      const sub = `<!--sub q7v3 old words-->${fresh}<!--/q7v3-->`;
+      const doc = `${marked.slice(0, middle)}${sub}\n\n${marked.slice(middle)}`.replace(
+        'marks:\n',
+        'marks:\n  q7v3: {by: ada, at: 2026-12-21T10:00Z}\n',
+      );
+      const at = doc.indexOf(fresh) + (fresh.length >> 1);
+      const key = () => {
+        const start = performance.now();
+        trackedEdits(doc, [{ from: at, to: at, insert: '\n\n' }], {
+          author: ada,
+          time: '2026-12-21T10:00Z',
+        });
+        return performance.now() - start;
+      };
+      key();
+      const attempt = (): Held => againstParse(key, () => doc, RETURN_IN_OWN_SUB_PARSES);
+      const result = held(attempt(), attempt);
+      console.log(
+        `cost: Return in one’s own substitution in 1 MB: bound ${result.limit.toFixed(2)} ms (one parse, plus 2), now ${result.ours.toFixed(2)} ms`,
+      );
+      expect(result.ours).toBeLessThan(result.limit);
+    }, 600_000);
+  },
+);
+
+// A letter typed in a paragraph of a 1 MB file with a callout elsewhere in it (#2018): the callout's
+// own path (⇧↩ at the start of its text opens a paragraph whose first letter with Track Changes on
+// is written as a replacement of the head's paragraph, which reads the whole file) is no part of
+// typing anywhere else. Held to the same letter in the same file without the callout, Track Changes
+// on and off: at most 1.2 times it, plus 1 ms. A timing test: it runs with REDLINES_COST set, and a
+// run over the bound is timed twice more before it fails.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of a keystroke in a 1 MB file with a callout elsewhere',
+  () => {
+    const CALLOUT = '> [!NOTE]\n> A callout, with its text under its head.';
+    const PLAIN = 'A paragraph, as long as the callout is, and no callout of any kind';
+
+    function calloutFile(callout: boolean): string {
+      const doc = documentOf(1_000_000, 200);
+      const middle = doc.indexOf('\n\n', doc.length >> 1) + 2;
+      return `${doc.slice(0, middle)}${callout ? CALLOUT : PLAIN}\n\n${doc.slice(middle)}`;
+    }
+
+    function editorOf(callout: boolean, tracking: boolean): Editor {
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, { doc: calloutFile(callout), author: ada, tracking });
+      open.push(editor);
+      forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+      return editor;
+    }
+
+    /** Milliseconds per typed letter and Backspace, in a paragraph near the file's start. */
+    function letterTime(editor: Editor): number {
+      const { view } = editor;
+      const at = view.state.doc.toString().indexOf(' 25, with') + 1;
+      let total = 0;
+      for (let i = 0; i < ROUNDS; i++) {
+        view.dispatch({ selection: EditorSelection.cursor(at) });
+        const start = performance.now();
+        view.dispatch({
+          changes: { from: at, insert: 'x' },
+          selection: EditorSelection.cursor(at + 1),
+          userEvent: 'input.type',
+        });
+        press(view, 'Backspace');
+        total += performance.now() - start;
+      }
+      return total / ROUNDS;
+    }
+
+    for (const tracking of [true, false]) {
+      it(`is at most 1.2 times the same file's without it, plus 1 ms, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+        const withIt = editorOf(true, tracking);
+        const without = editorOf(false, tracking);
+        letterTime(withIt);
+        letterTime(without);
+        const attempt = (): Held => {
+          const ours: number[] = [];
+          const theirs: number[] = [];
+          for (let turn = 0; turn < 5; turn++) {
+            ours.push(letterTime(withIt));
+            theirs.push(letterTime(without));
+          }
+          return { ours: median(ours), limit: 1.2 * median(theirs) + 1 };
+        };
+        const result = held(attempt(), attempt);
+        console.log(
+          `cost: a key in 1 MB with a callout elsewhere, Track Changes ${tracking ? 'on' : 'off'}: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+        );
+        expect(result.ours).toBeLessThan(result.limit);
+      }, 600_000);
+    }
+  },
+);
+
+// The keys in the paragraph ⇧↩ opens at the start of a callout's text, in a 1 MB file (#2176): with
+// Track Changes on, a letter there is written as a replacement of the head's paragraph, in the
+// callout's stretch of the file and mapped back, and while the paragraph is open the preview is
+// drawn again round it only. Each is held to a letter typed in a plain paragraph of the same file,
+// as the keys were before #2148 measured against it: ⇧↩ at most 3.2 times it (twice its 1.6), the
+// first letter at most 2.1 times the first letter there (twice its 1.05), and the letters after it
+// as any letter is, at most 1.2 times it, each plus 1 ms. Track Changes on and off, and on in a file
+// with no ledger yet, whose first tracked letter adds one (#2183). A timing test: it runs with
+// REDLINES_COST set, and a run over the bound is timed twice more before it fails.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of the keys in a paragraph opened in a callout, in a 1 MB file',
+  () => {
+    const CALLOUT = '> [!NOTE]\n> apples and pears, the callout’s text';
+    const LATER = 4;
+
+    function editorOf(tracking: boolean, ledger: boolean): Editor {
+      const marked = documentOf(1_000_000, ledger ? 200 : 0);
+      const doc = ledger ? marked : `${marked.slice(0, marked.indexOf('\n\n<!-- redlines'))}\n`;
+      const middle = doc.indexOf('\n\n', doc.length >> 1) + 2;
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, {
+        doc: `${doc.slice(0, middle)}${CALLOUT}\n\n${doc.slice(middle)}`,
+        author: ada,
+        tracking,
+      });
+      open.push(editor);
+      forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+      return editor;
+    }
+
+    /** The document as it was, by undoing what a round did (untimed). */
+    function restore(view: EditorView, doc: string): void {
+      for (let n = 0; n < 40 && view.state.doc.toString() !== doc; n++) undo(view);
+      expect(view.state.doc.toString()).toBe(doc);
+      forceParsing(view, view.state.doc.length, 10_000);
+    }
+
+    const type = (view: EditorView, letter: string) =>
+      view.dispatch(view.state.replaceSelection(letter), { userEvent: 'input.type' });
+
+    /** Milliseconds for ⇧↩, the first letter and each later letter, over a few rounds. */
+    function callout(editor: Editor): { shift: number; first: number; later: number } {
+      const { view } = editor;
+      const doc = view.state.doc.toString();
+      const at = doc.indexOf('> apples') + 2;
+      const sum = { shift: 0, first: 0, later: 0 };
+      const rounds = 5;
+      for (let i = 0; i < rounds; i++) {
+        view.dispatch({ selection: EditorSelection.cursor(at) });
+        let start = performance.now();
+        runScopeHandlers(
+          view,
+          new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }),
+          'editor',
+        );
+        sum.shift += performance.now() - start;
+        start = performance.now();
+        type(view, 'x');
+        sum.first += performance.now() - start;
+        start = performance.now();
+        for (let n = 0; n < LATER; n++) type(view, 'y');
+        sum.later += (performance.now() - start) / LATER;
+        restore(view, doc);
+      }
+      return { shift: sum.shift / rounds, first: sum.first / rounds, later: sum.later / rounds };
+    }
+
+    /** Milliseconds for the first letter typed at the end of a plain paragraph of the same file, and
+     * for each letter after it. */
+    function plain(editor: Editor): { first: number; later: number } {
+      const { view } = editor;
+      const doc = view.state.doc.toString();
+      const at = doc.indexOf(', with', doc.length >> 2);
+      const sum = { first: 0, later: 0 };
+      const rounds = 5;
+      for (let i = 0; i < rounds; i++) {
+        view.dispatch({ selection: EditorSelection.cursor(at) });
+        let start = performance.now();
+        type(view, 'y');
+        sum.first += performance.now() - start;
+        start = performance.now();
+        for (let n = 0; n < LATER; n++) type(view, 'y');
+        sum.later += (performance.now() - start) / LATER;
+        restore(view, doc);
+      }
+      return { first: sum.first / rounds, later: sum.later / rounds };
+    }
+
+    const BOUNDS = { shift: 3.2, first: 2.1, later: 1.2 } as const;
+
+    for (const [tracking, ledger] of [
+      [true, true],
+      [false, true],
+      [true, false],
+    ] as const) {
+      const which = `Track Changes ${tracking ? 'on' : 'off'}${ledger ? '' : ', no ledger yet'}`;
+      it(`holds ⇧↩, the first letter and the later ones to a plain letter, ${which}`, () => {
+        const editor = editorOf(tracking, ledger);
+        callout(editor);
+        plain(editor);
+        const attempt = (key: keyof typeof BOUNDS) => (): Held => {
+          const ours: number[] = [];
+          const theirs: number[] = [];
+          for (let turn = 0; turn < 3; turn++) {
+            ours.push(callout(editor)[key]);
+            const letter = plain(editor);
+            theirs.push(key === 'first' ? letter.first : letter.later);
+          }
+          return { ours: median(ours), limit: BOUNDS[key] * median(theirs) + 1 };
+        };
+        for (const key of ['shift', 'first', 'later'] as const) {
+          const result = held(attempt(key)(), attempt(key));
+          console.log(
+            `cost: ${key} in a callout's opened paragraph, 1 MB, ${which}: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+          );
+          expect(result.ours, key).toBeLessThan(result.limit);
+        }
+      }, 600_000);
+    }
+  },
+);
+
+// Backspace at the start of a heading item's text, the first of its list under a paragraph, is
+// written as a replacement of the item's list and the paragraph (#2202, format §3.12), which costs
+// more than the fine write the same key makes at a plain item, and grows with the list: the
+// replacement is written only where the stretch is 600 characters at most (`MOST_STRETCH`). Held at
+// that size to the fine write's key, the two taking turns: measured at about seven times it at a
+// load of 40 (`epic/2199`, the dev Mac), and ten at 85 items (twice the bound's size), so the
+// bound, twelve times plus 2 ms, catches a stretch that is no longer bounded.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of Backspace at a heading item under a paragraph',
+  () => {
+    const items = (first: string) => {
+      const lines = [first];
+      for (let n = 1; lines.join('\n').length < 560; n++) lines.push(`- Item ${n} of the list`);
+      return `Intro.\n\n${lines.join('\n')}\n\nAfter.\n`;
+    };
+    const heading = items('- Harbor log\n  ---');
+    const plain = items('- Harbor log');
+
+    /** Milliseconds for the key; `whole`: that it wrote the replacement of the list. */
+    function backspace(doc: string, whole: boolean): number {
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, { doc, author: ada, tracking: true });
+      open.push(editor);
+      const { view } = editor;
+      forceParsing(view, doc.length, 10_000);
+      view.dispatch({ selection: EditorSelection.cursor(doc.indexOf('Harbor')) });
+      const start = performance.now();
+      press(view, 'Backspace');
+      const took = performance.now() - start;
+      const opener = /<!--sub [a-z0-9]+ [^]*?-->/.exec(editor.getDoc())?.[0] ?? '';
+      expect(opener.includes('Item 1 of'), 'the list replaced').toBe(whole);
+      return took;
+    }
+
+    it('is at most twelve times the fine write’s key, plus 2 ms', () => {
+      backspace(heading, true);
+      backspace(plain, false);
+      const attempt = (): Held => {
+        const ours: number[] = [];
+        const fine: number[] = [];
+        for (let turn = 0; turn < 7; turn++) {
+          ours.push(backspace(heading, true));
+          fine.push(backspace(plain, false));
+        }
+        return { ours: median(ours), limit: 12 * median(fine) + 2 };
+      };
+      const result = held(attempt(), attempt);
+      console.log(
+        `cost: Backspace at a heading item: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+      );
+      expect(result.ours, 'Backspace at a heading item').toBeLessThan(result.limit);
+    }, 120_000);
+  },
+);
+
+// A drag of selected text with Track Changes off (#2460): the move is two changes in one step, and
+// is held to what those two changes cost dispatched as one edit (the plan is read at the press, and
+// not timed), at 1.5 times and two milliseconds, in a 0.65 MB file. A guard, not a measure of the
+// newest view left out with Track Changes off: happy-dom times both alike, and WebKit is where that
+// was measured. A timing test: it runs with REDLINES_COST set, and a run over the bound is timed
+// twice more before it fails.
+describe.skipIf(!process.env['REDLINES_COST'])('the cost of a text drag', () => {
+  it('holds a drag with Track Changes off to the same edit as one dispatch', () => {
+    const doc = documentOf(650_000, 200);
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, { doc, author: ada, tracking: false });
+    open.push(editor);
+    const { view } = editor;
+    forceParsing(view, view.state.doc.length, 10_000);
+    const word = 'brown fox';
+    // The words of paragraph 300, moved before paragraph 600's, and back.
+    const places = () => {
+      const text = view.state.doc.toString();
+      const from = text.indexOf(word, Math.floor(text.length / 3));
+      const at = text.indexOf(WORDS.slice(0, 3), Math.floor((text.length * 2) / 3));
+      return { from, to: from + word.length, at };
+    };
+    // Each move timed alone: the plan is read at the press, before the drag, and isn't timed.
+    type Move = (from: number, to: number, at: number) => () => void;
+    const time = (prepare: Move) => () => {
+      let took = 0;
+      const run = (from: number, to: number, at: number) => {
+        const act = prepare(from, to, at);
+        const start = performance.now();
+        act();
+        took += performance.now() - start;
+      };
+      for (let i = 0; i < 4; i++) {
+        const { from, to, at } = places();
+        run(from, to, at);
+        // Back where it was: it stands just before `at`, which moved back by its length.
+        run(at - word.length, at, from);
+      }
+      return took / 8;
+    };
+    const drag = time((from, to, at) => {
+      const plan = textMovePlan(view.state, from, to)!;
+      return () => moveText(view, plan, at);
+    });
+    // The same edit as one dispatch, the moved text selected where it lands and scrolled to, as
+    // the drag does.
+    const plain = time((from, to, at) => {
+      const insert = view.state.sliceDoc(from, to);
+      const landed = at > to ? at - (to - from) : at;
+      return () =>
+        view.dispatch({
+          changes: [
+            { from, to },
+            { from: at, insert },
+          ],
+          selection: EditorSelection.single(landed, landed + insert.length),
+          userEvent: 'move.drop',
+          scrollIntoView: true,
+        });
+    });
+    drag();
+    plain();
+    const attempt = (): Held => {
+      const ours: number[] = [];
+      const base: number[] = [];
+      for (let turn = 0; turn < 5; turn++) {
+        ours.push(drag());
+        base.push(plain());
+      }
+      return { ours: median(ours), limit: 1.5 * median(base) + 2 };
+    };
+    const result = held(attempt(), attempt);
+    console.log(
+      `cost: text drag, Track Changes off: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+    );
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(result.ours).toBeLessThan(result.limit);
+  }, 600_000);
 });

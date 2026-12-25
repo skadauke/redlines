@@ -46,6 +46,30 @@ describe('the blocks that keep a space above them', () => {
     ]);
   });
 
+  it('are the items of a tight list after an item whose text goes on to lines of its own (#1972)', () => {
+    expect(
+      starts([
+        'Intro.',
+        '',
+        '- An item whose text',
+        '  goes on under it',
+        '- The next item',
+        'lazily going on',
+        '- And the last',
+        '',
+        'Text',
+        '- after a paragraph',
+      ]),
+    ).toEqual([
+      ['- An item whose text', 'block'],
+      ['- The next item', 'item'],
+      ['- And the last', 'item'],
+      ['Text', 'block'],
+    ]);
+    expect(kindOf('- b', '  more of a', false, true)).toBe('item');
+    expect(kindOf('- b', 'Text', false, false)).toBeNull();
+  });
+
   it('are none inside code fences or front matter, nor tables, quotes, pictures, comments or includes', () => {
     expect(
       starts([
@@ -231,6 +255,27 @@ describe('the lines of lists', () => {
       6,
     );
     expect(listRows(0, 98, wrap, 1)).toBeGreaterThan(0);
+  });
+
+  it('are a quoted list’s indented lines too, which hang after their item’s marker (#2505)', () => {
+    const doc = Text.of([
+      '> - An item in a quote.',
+      '>',
+      '>   Its second paragraph.',
+      '>',
+      '> Not in the list.',
+    ]);
+    const lines = listLines(doc).map(([at, cols, letters, quotes]) => [
+      doc.lineAt(at).number,
+      cols,
+      letters,
+      quotes,
+    ]);
+    expect(lines).toEqual([
+      [1, 2, 'An item in a quote.'.length, 1],
+      [3, 2, 'Its second paragraph.'.length, 1],
+      [5, 0, 'Not in the list.'.length, 1],
+    ]);
   });
 
   it('wrap to the rows they are expected to fill in their own room, past the column’s', () => {

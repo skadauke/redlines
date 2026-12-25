@@ -1,6 +1,16 @@
+// @not-whole-tree: the scripts it imports list folders; it gives them none
 // The closing check (#1858): one list of steps, each proving itself. No network: an Epic is a
 // fixture, finished in every step, and each test takes one proof away.
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -13,8 +23,21 @@ import {
   formatChecklist,
   formatProof,
   formatReport,
+  allowanceFree,
   isInert,
+  sizeCheckOf,
+  ALLOWANCE_WARNING,
   journeysOf,
+  recordRefusal,
+  JOURNEYS_RUN,
+  JOURNEYS_DIR,
+  addedHole,
+  heldChange,
+  journeyKeys,
+  missingJourney,
+  changedWords,
+  unknownSkip,
+  LIST_ENV,
   judge,
   laneOfBranch,
   lanesInBody,
@@ -31,7 +54,10 @@ import {
 import type { Facts, Proof } from './epic-close.mjs';
 import {
   blindFacts,
+  heldToFinished,
   isBundled,
+  laterAt,
+  outsideJourneys,
   readCwds,
   readLedger,
   readWorktrees,
@@ -112,6 +138,7 @@ function finished(): Facts {
         failed: 0,
         skipped: 0,
         absent: 0,
+        retries: 0,
         link: undefined,
       }),
       proof('walk'),
@@ -485,8 +512,72 @@ describe('thin evidence ticks nothing (the review of #1917)', () => {
     expect(journeys({ passed: 0, skipped: 40 })?.state).toBe('missing');
     expect(journeys({ passed: 0 })?.state).toBe('missing');
     expect(journeys({ looks: ['light'] })?.missing).toContain('left out dark, light-200, dark-200');
-    expect(journeys({ passed: 38, flaky: 2 })?.state).toBe('done');
+    // A pass on a retry is no pass (#2210), and a proof that doesn't say its retries is none.
+    expect(journeys({ passed: 38, flaky: 2 })?.missing).toContain(
+      '2 journeys passed only on a retry, which is no pass',
+    );
+    expect(journeys({ retries: undefined })?.missing).toContain("doesn't say its retries");
+    expect(
+      journeys({
+        passed: 39,
+        flaky: 1,
+        retried: [{ at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark', passed: true }],
+      })?.missing,
+    ).toContain(
+      '1 journey passed only on a retry, which is no pass: c.spec.ts:40 c.spec.ts › race in dark',
+    );
+    expect(journeys({ retries: 2 })).toMatchObject({
+      state: 'done',
+      proof: expect.stringContaining('each on its first try (retries 2)') as string,
+    });
     expect(journeys({ passed: 38, failed: 2 })?.missing).toContain('2 journeys failed');
+  });
+
+  it("takes a journeys run's excused skips, and names each in its line (#2210)", () => {
+    const one = {
+      at: 'agents-list.spec.ts:232',
+      title: 'agents-list.spec.ts › at 200% window zoom',
+      reason: 'drawn in the 100% looks',
+    };
+    const excused = [
+      { ...one, look: 'light-200' },
+      { ...one, look: 'dark-200' },
+    ];
+    expect(journeys({ passed: 38, excused })).toEqual({
+      state: 'done',
+      proof:
+        `all 40 journeys of the four looks passed at ${HEAD.slice(0, 9)}, but 2 skips by the ` +
+        "test's own `test.skip`, passed in another look: agents-list.spec.ts:232 in light-200 " +
+        '(drawn in the 100% looks); agents-list.spec.ts:232 in dark-200 (drawn in the 100% looks)',
+      link: expect.any(String) as string,
+    });
+    // The skips are counted, not taken for passes: one more missing is a partial run.
+    expect(journeys({ passed: 37, excused })?.missing).toContain('the recorded run is partial');
+    // An excused skip says its test, look and reason, or the proof is none.
+    for (const blank of [{ reason: '' }, { title: '' }]) {
+      expect(journeys({ passed: 39, excused: [{ ...excused[0]!, ...blank }] })?.missing).toContain(
+        'excuses a skip without its test, look or reason',
+      );
+    }
+    // A proof that excuses one test in every look (stale, or edited by hand) is none: the test
+    // passed nowhere.
+    const everywhere = LOOKS.map((look) => ({ ...one, look }));
+    expect(journeys({ passed: 36, excused: everywhere })?.missing).toContain(
+      'excuses agents-list.spec.ts:232 (agents-list.spec.ts › at 200% window zoom) in every look',
+    );
+    // Two tests at one place (made in a loop) are two tests: each skipped in two looks is fine.
+    const other = { ...one, title: 'agents-list.spec.ts › at 200% window zoom, dark' };
+    expect(
+      journeys({
+        passed: 36,
+        excused: [
+          { ...one, look: 'light-200' },
+          { ...one, look: 'dark-200' },
+          { ...other, look: 'light' },
+          { ...other, look: 'dark' },
+        ],
+      })?.state,
+    ).toBe('done');
   });
 
   it('takes a test build only if it was signed, notarized and checked', () => {
@@ -844,6 +935,13 @@ describe('proofs', () => {
       failed: 0,
       skipped: 0,
       absent: 0,
+      excused: [],
+      refused: [],
+      retried: [],
+      retries: null,
+      repeatEach: null,
+      repeated: [],
+      firstTry: true,
       startedAt: '2026-01-10T10:00:00Z',
     });
     // One journey flaky, one failed in the dark look.
@@ -854,7 +952,7 @@ describe('proofs', () => {
         ),
         list,
       ),
-    ).toMatchObject({ looks: ['light', 'light-200', 'dark-200'], passed: 7, flaky: 4, failed: 1 });
+    ).toMatchObject({ looks: [], passed: 7, flaky: 4, failed: 1 });
     // A `-g` run of one journey, or the light look alone: the rest is absent, its looks short.
     expect(
       journeysOf(
@@ -879,6 +977,262 @@ describe('proofs', () => {
       ),
     ).toMatchObject({ looks: [], skipped: 12 });
     expect(() => journeysOf({}, list)).toThrow("Playwright's JSON report");
+  });
+
+  describe('a skipped journey (#2210)', () => {
+    type Note = { type: string; description?: string | null };
+    type Ran = { status: string; notes?: Note[]; before?: Note[] };
+    // One file with two journeys in the four looks; `at` says what each did in a look, and a
+    // journey it leaves out is absent from the report.
+    const report = (at: (look: string, n: number) => Ran | null) => ({
+      suites: [
+        {
+          title: 'b.spec.ts',
+          specs: [0, 1].map((n) => ({
+            title: `journey ${n}`,
+            file: 'b.spec.ts',
+            line: 20 + n,
+            column: 3,
+            tests: LOOKS.flatMap((look) => {
+              const ran = at(look, n);
+              if (!ran) return [];
+              return [
+                {
+                  projectName: look,
+                  status: ran.status,
+                  annotations: ran.before ?? [],
+                  results: [{ annotations: ran.notes ?? [] }],
+                },
+              ];
+            }),
+          })),
+        },
+      ],
+      stats: { startTime: '2026-01-10T10:00:00Z' },
+    });
+    const list = report(() => ({ status: 'skipped' }));
+    const passed = { status: 'expected' };
+    const zoomed = (look: string) => look.endsWith('-200');
+    // Journey 1 skips itself in the given looks, as `skip` says; journey 0 passes everywhere.
+    const skipping = (looks: (look: string) => boolean, skip: Ran) =>
+      report((look, n) => (n === 1 && looks(look) ? skip : passed));
+    const reasoned = {
+      status: 'skipped',
+      notes: [{ type: 'skip', description: 'At 200% the text column fills the window.' }],
+    };
+
+    it('is excused when its test skipped itself with a reason and passed in another look', () => {
+      expect(journeysOf(skipping(zoomed, reasoned), list)).toEqual({
+        looks: LOOKS,
+        listed: 8,
+        passed: 6,
+        flaky: 0,
+        failed: 0,
+        skipped: 0,
+        absent: 0,
+        excused: [
+          {
+            at: 'b.spec.ts:21',
+            title: 'b.spec.ts › journey 1',
+            look: 'light-200',
+            reason: 'At 200% the text column fills the window.',
+          },
+          {
+            at: 'b.spec.ts:21',
+            title: 'b.spec.ts › journey 1',
+            look: 'dark-200',
+            reason: 'At 200% the text column fills the window.',
+          },
+        ],
+        refused: [],
+        retried: [],
+        retries: null,
+        repeatEach: null,
+        repeated: [],
+        firstTry: true,
+        startedAt: '2026-01-10T10:00:00Z',
+      });
+      // A skip made before the test ran is in the test's own annotations, and is read too; a pass
+      // on a retry is none (#2210): the light look is short, and the 200% looks' passes excuse it.
+      const before = report((look, n) =>
+        n === 1 && look === 'dark'
+          ? { status: 'skipped', before: [{ type: 'skip', description: 'no dark here' }] }
+          : n === 1 && look === 'light'
+            ? { status: 'flaky' }
+            : passed,
+      );
+      expect(journeysOf(before, list)).toMatchObject({
+        looks: ['dark', 'light-200', 'dark-200'],
+        skipped: 0,
+        flaky: 1,
+        excused: [{ at: 'b.spec.ts:21', look: 'dark', reason: 'no dark here' }],
+      });
+    });
+
+    it('is a partial run when the skip has no reason, or is a `test.fixme`', () => {
+      for (const description of [undefined, null, '', '  ']) {
+        expect(
+          journeysOf(
+            skipping(zoomed, { status: 'skipped', notes: [{ type: 'skip', description }] }),
+            list,
+          ),
+        ).toMatchObject({
+          looks: ['light', 'dark'],
+          skipped: 2,
+          excused: [],
+          refused: [
+            { at: 'b.spec.ts:21', look: 'light-200', why: 'skipped with no reason' },
+            { at: 'b.spec.ts:21', look: 'dark-200', why: 'skipped with no reason' },
+          ],
+        });
+      }
+      // A `test.fixme`, with a reason or not, or a skip with none of its own (a `.only` elsewhere).
+      const fixme = { status: 'skipped', notes: [{ type: 'fixme', description: 'later' }] };
+      expect(journeysOf(skipping(zoomed, fixme), list)).toMatchObject({
+        looks: ['light', 'dark'],
+        skipped: 2,
+        refused: [{ why: 'a `test.fixme`' }, { why: 'a `test.fixme`' }],
+      });
+      expect(journeysOf(skipping(zoomed, { status: 'skipped' }), list)).toMatchObject({
+        skipped: 2,
+        excused: [],
+      });
+    });
+
+    it('is a partial run when the test passed in no other look', () => {
+      // Skipped in all four looks, with its reason: never excused.
+      expect(
+        journeysOf(
+          skipping(() => true, reasoned),
+          list,
+        ),
+      ).toMatchObject({
+        looks: [],
+        passed: 4,
+        skipped: 4,
+        excused: [],
+        refused: LOOKS.map((look) => ({
+          at: 'b.spec.ts:21',
+          look,
+          why: 'passed in no other look',
+        })),
+      });
+      // Skipped in two looks and failed in the others: it passed nowhere.
+      const failedElsewhere = report((look, n) =>
+        n === 1 ? (zoomed(look) ? reasoned : { status: 'unexpected' }) : passed,
+      );
+      expect(journeysOf(failedElsewhere, list)).toMatchObject({
+        failed: 2,
+        skipped: 2,
+        excused: [],
+      });
+      // Skipped in two looks, absent from the others (a run of the 200% looks alone): the other
+      // looks' journeys are absent, and the skips are not excused.
+      const absentElsewhere = report((look, n) =>
+        zoomed(look) ? (n === 1 ? reasoned : passed) : null,
+      );
+      expect(journeysOf(absentElsewhere, list)).toMatchObject({
+        looks: [],
+        absent: 4,
+        skipped: 2,
+        excused: [],
+      });
+    });
+
+    it('counts a pass only in one of the four looks (the review of #2227)', () => {
+      // Skipped in every look, and passed in a project of the report that is no look.
+      const foreign = skipping(() => true, reasoned);
+      const spec = foreign.suites[0]!.specs[1]!;
+      spec.tests.push({
+        projectName: 'chromium',
+        status: 'expected',
+        annotations: [],
+        results: [{ annotations: [] }],
+      });
+      expect(journeysOf(foreign, list)).toMatchObject({ skipped: 4, excused: [] });
+    });
+
+    it('tells apart two tests at one place, made in a loop, by their titles', () => {
+      // Two journeys at b.spec.ts:30: "zoomed" skips itself in the 200% looks and passes nowhere
+      // else; "plain" passes in every look. The skips are not excused by the other's passes.
+      const loop = (zoomedRan: (look: string) => Ran) => ({
+        suites: [
+          {
+            title: 'b.spec.ts',
+            specs: ['zoomed', 'plain'].map((title) => ({
+              title,
+              file: 'b.spec.ts',
+              line: 30,
+              column: 5,
+              tests: LOOKS.map((look) => {
+                const ran: Ran = title === 'zoomed' ? zoomedRan(look) : passed;
+                return {
+                  projectName: look,
+                  status: ran.status,
+                  annotations: [],
+                  results: [{ annotations: ran.notes ?? [] }],
+                };
+              }),
+            })),
+          },
+        ],
+      });
+      const loopList = loop(() => ({ status: 'skipped' }));
+      const failedElsewhere = loop((look) => (zoomed(look) ? reasoned : { status: 'unexpected' }));
+      expect(journeysOf(failedElsewhere, loopList)).toMatchObject({
+        failed: 2,
+        skipped: 2,
+        excused: [],
+        refused: [
+          { at: 'b.spec.ts:30', look: 'light-200', why: 'passed in no other look' },
+          { at: 'b.spec.ts:30', look: 'dark-200', why: 'passed in no other look' },
+        ],
+      });
+      // Passed itself in the 100% looks: excused, under its own title.
+      const passedElsewhere = loop((look) => (zoomed(look) ? reasoned : passed));
+      expect(journeysOf(passedElsewhere, loopList)).toMatchObject({
+        skipped: 0,
+        excused: [
+          { at: 'b.spec.ts:30', title: 'b.spec.ts › zoomed', look: 'light-200' },
+          { at: 'b.spec.ts:30', title: 'b.spec.ts › zoomed', look: 'dark-200' },
+        ],
+      });
+    });
+
+    it('never excuses an absent journey (a grep, a file, a shard)', () => {
+      const grep = report((look, n) => (n === 0 ? passed : null));
+      expect(journeysOf(grep, list)).toMatchObject({
+        looks: [],
+        passed: 4,
+        absent: 4,
+        excused: [],
+      });
+    });
+
+    it('is written in the proof and its line, each skip with its place, look and reason', () => {
+      const ran = journeysOf(skipping(zoomed, reasoned), list);
+      const body = formatProof({
+        step: 'journeys',
+        sha: 'a'.repeat(40),
+        looks: ran.looks,
+        listed: ran.listed,
+        passed: ran.passed,
+        failed: ran.failed,
+        flaky: ran.flaky,
+        skipped: ran.skipped,
+        absent: ran.absent,
+        excused: ran.excused,
+      });
+      expect(body).toContain(
+        "6 passed, 0 failed; 2 skips by the test's own `test.skip`, passed in another look: " +
+          'b.spec.ts:21 in light-200 (At 200% the text column fills the window.); ' +
+          'b.spec.ts:21 in dark-200 (At 200% the text column fills the window.).',
+      );
+      const [read] = readProofs([
+        { body, authorAssociation: 'OWNER', createdAt: '2026-01-10T11:00:00Z', url: 'u' },
+      ]);
+      expect(read?.excused).toEqual(ran.excused);
+    });
   });
 
   it('are taken only for a step a person judges, and only as a link', () => {
@@ -1033,5 +1387,1214 @@ describe('what is left', () => {
       (record) => record.step !== 'memory' && record.step !== 'sweep',
     );
     expect(leftOf(judge(facts)).map((step) => step.id)).toEqual(['sweep', 'memory']);
+  });
+});
+
+describe('a final PR named on the Epic’s issue (#2210)', () => {
+  /** A pinned build's final PR: merged from a branch of its own, bringing a commit of epic/100. */
+  function pinned(): Facts {
+    const facts = finished();
+    facts.finalPr = {
+      ...facts.finalPr!,
+      number: 2177,
+      url: `${URL}/pull/2177`,
+      headRefName: 'coord/build-25',
+      pinned: 'c'.repeat(40),
+    };
+    facts.finalNamed = { number: 2177, refused: null, url: `${URL}/issues/100#issuecomment-9` };
+    return facts;
+  }
+
+  it('is judged as the final PR, its head and merge commit the finished code', () => {
+    const facts = pinned();
+    expect(notDone(facts)).toEqual({});
+    const verdicts = judge(facts);
+    expect(verdicts['final-pr']).toMatchObject({ state: 'done', link: `${URL}/pull/2177` });
+    expect(verdicts['merged']?.proof).toContain('#2177 merged');
+    expect(stateOf(facts, verdicts).finalPr).toMatchObject({
+      number: 2177,
+      named: true,
+      pinned: 'c'.repeat(40),
+    });
+  });
+
+  it("asks for runs on its own branch, where a pinned build's are dispatched", () => {
+    const facts = pinned();
+    facts.fullCi = [];
+    facts.deepRuns = [];
+    const verdicts = judge(facts);
+    expect(verdicts['full-ci']?.missing).toContain('`gh workflow run ci.yml --ref coord/build-25`');
+    expect(verdicts['deep']?.missing).toContain('--ref coord/build-25 -f fuzz=300');
+    // The pull request from epic/<n> keeps its branch's name.
+    const plain = finished();
+    plain.fullCi = [];
+    expect(judge(plain)['full-ci']?.missing).toContain('--ref epic/100');
+  });
+
+  it("says why a named pull request doesn't count, and judges nothing after it", () => {
+    const facts = pinned();
+    facts.finalPr = null;
+    facts.finalNamed = {
+      number: 2177,
+      refused: '#2177 is from a fork, not from this repository',
+      url: null,
+    };
+    facts.now = '2026-01-09T12:00:00Z';
+    const verdicts = judge(facts);
+    expect(verdicts['final-pr']).toEqual({
+      state: 'missing',
+      missing:
+        "the Epic's issue names #2177 as the final PR, and it doesn't count: #2177 is from a " +
+        'fork, not from this repository',
+    });
+    expect(verdicts['merged']?.state).toBe('later');
+  });
+
+  it('is the pull request from epic/<n> without a comment, as before', () => {
+    const facts = finished();
+    facts.finalPr = null;
+    expect(judge(facts)['final-pr']?.missing).toContain(
+      'there is no pull request from `epic/100` into main: open it as a draft (or, for a ' +
+        'pinned build, name its own: `--final <PR>`)',
+    );
+  });
+
+  it('is named with --final, and looked at first with --assume-final', () => {
+    expect(parseArgs(['1899', '--final', '#2177', '--dry-run'])).toMatchObject({
+      epic: 1899,
+      mode: 'final',
+      final: 2177,
+      dryRun: true,
+    });
+    expect(parseArgs(['1899', '--assume-final', '2177'])).toMatchObject({
+      mode: 'report',
+      assumeFinal: 2177,
+    });
+    expect(() => parseArgs(['1899', '--final'])).toThrow("--final takes a pull request's number");
+    expect(() => parseArgs(['1899', '--final', 'x'])).toThrow('takes a pull request');
+    // A look never writes: --write, --close or --hourly with it want --dry-run.
+    expect(() => parseArgs(['1899', '--assume-final', '2177', '--write'])).toThrow('--dry-run');
+    expect(() => parseArgs(['1899', '--assume-final', '2177', '--hourly'])).toThrow('--dry-run');
+    expect(parseArgs(['1899', '--assume-final', '2177', '--hourly', '--dry-run'])).toMatchObject({
+      mode: 'hourly',
+      assumeFinal: 2177,
+    });
+    expect(() => parseArgs(['1899', '--final', '2177', '--assume-final', '2177'])).toThrow(
+      'only looks',
+    );
+  });
+});
+
+describe('the follow-ups of #2213 (Part of #2210)', () => {
+  it('refuses --assume-final where nothing is judged, and --write or --close with --final', () => {
+    for (const mode of [
+      ['--prove', 'walk', 'https://x/y'],
+      ['--waits', 'walk', 'the screen'],
+      ['--record', 'journeys'],
+    ]) {
+      expect(() => parseArgs(['100', ...mode, '--assume-final', '2177'])).toThrow(
+        'judges nothing: leave it out',
+      );
+    }
+    expect(() => parseArgs(['100', '--final', '2177', '--write'])).toThrow(
+      '--final only writes its comment',
+    );
+    expect(() => parseArgs(['100', '--final', '2177', '--close', '--dry-run'])).toThrow(
+      '--final only writes its comment',
+    );
+  });
+
+  it("asks for a pinned build's own branch to go at clean-up, before the Epic's", () => {
+    const facts = finished();
+    facts.finalPr = { ...facts.finalPr!, headRefName: 'coord/build-25', pinned: 'c'.repeat(40) };
+    facts.remoteBranches = ['main', 'epic/100', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` and `epic/100` are still on GitHub: delete them, `epic/100` last',
+    );
+    // With `epic/100` gone already, nothing is left to go last (the review of #2218).
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` is still on GitHub: delete it',
+    );
+    facts.remoteBranches = ['main'];
+    expect(judge(facts)['remote-branches']?.proof).toBe(
+      "no branch of the Epic's is left on GitHub, and `coord/build-25` and `epic/100` are gone",
+    );
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']).toMatchObject({
+      state: 'waiting',
+      missing: "`coord/build-25` stays until main's 24 hours have passed",
+    });
+  });
+
+  it('judges a squash-merged final PR by the squash commit, and says so plainly', () => {
+    const facts = finished();
+    const squash = 'b'.repeat(40);
+    facts.finalPr = {
+      ...facts.finalPr!,
+      number: 2177,
+      url: `${URL}/pull/2177`,
+      mergeSha: squash,
+      headRefName: 'coord/build-25',
+      pinned: 'c'.repeat(40),
+    };
+    const verdicts = judge(facts);
+    expect(verdicts['merged']?.proof).toBe('#2177 merged on 2026-01-10 12:00 UTC, as bbbbbbbbb');
+    expect(notDone(facts)).toEqual({});
+  });
+});
+
+describe("Epic #1899's closing judges (#2210)", () => {
+  // #1899: the budget set at c862c1423, then the revert of #2162 on top, in three bundled files.
+  const files = [
+    'packages/format/src/agent.ts',
+    'packages/format/src/track.ts',
+    'packages/format/src/widen.ts',
+  ];
+  const STATIC = `${URL}/actions/runs/9/job/7`;
+  function reverted(): Facts {
+    const facts = finished();
+    facts.budgets = [
+      {
+        file: 'apps/website-embed/size-budget.json',
+        sha: 'c'.repeat(40),
+        date: '2026-01-10T08:00:00Z',
+        changed: files,
+      },
+      {
+        file: 'apps/embed-smoke/size-budget.json',
+        sha: 'c'.repeat(40),
+        date: '2026-01-10T08:00:00Z',
+        changed: files,
+      },
+    ];
+    facts.sizeCheck = {
+      conclusion: 'success',
+      url: STATIC,
+      sha: HEAD,
+      event: 'workflow_dispatch',
+      runId: 9,
+    };
+    return facts;
+  }
+
+  it("ticks the budgets after bundled code changed when the final PR's CI / static job passed at the head", () => {
+    expect(judge(reverted())['budgets']).toEqual({
+      state: 'done',
+      proof:
+        'set at ccccccccc (2026-01-10 08:00 UTC), and after it 3 files of bundled code changed ' +
+        '(the first: packages/format/src/agent.ts), and `CI / static` held every budget at ' +
+        'aaaaaaaaa with no Epic allowance (workflow_dispatch run 9); a budget may sit up to one ' +
+        'KB above what the code now measures',
+      link: STATIC,
+    });
+  });
+
+  it('wants the budgets set again when CI / static failed, is missing, or ran at another commit', () => {
+    const want =
+      '3 files of bundled code changed after apps/website-embed/size-budget.json was last set ' +
+      '(ccccccccc): measure and set it again, or let `CI / static` pass at the finished code ' +
+      "without the Epic's allowance (the final PR's own run, or a dispatch) (the first: " +
+      'packages/format/src/agent.ts)';
+    const failed = reverted();
+    failed.sizeCheck = {
+      conclusion: 'failure',
+      url: STATIC,
+      sha: HEAD,
+      event: 'pull_request',
+      runId: 9,
+    };
+    expect(judge(failed)['budgets']?.missing).toBe(want);
+    // Another check passed, the whole rollup even, but no `static` job ran there.
+    const absent = reverted();
+    absent.sizeCheck = null;
+    expect(absent.finalPr?.checks).toBe('SUCCESS');
+    expect(judge(absent)['budgets']?.missing).toBe(want);
+    const elsewhere = reverted();
+    elsewhere.sizeCheck = {
+      conclusion: 'success',
+      url: STATIC,
+      sha: 'c'.repeat(40),
+      event: 'pull_request',
+      runId: 9,
+    };
+    expect(judge(elsewhere)['budgets']?.missing).toBe(want);
+    const skipped = reverted();
+    skipped.sizeCheck = {
+      conclusion: 'skipped',
+      url: STATIC,
+      sha: HEAD,
+      event: 'pull_request',
+      runId: 9,
+    };
+    expect(judge(skipped)['budgets']?.state).toBe('missing');
+  });
+
+  it('counts the notes the Fixes list leaves to read, and calls them that', () => {
+    const facts = finished();
+    facts.fixes = { fixed: [101, 102, 103], problems: [], toRead: ['a', 'b'] };
+    expect(judge(facts)['final-pr']?.proof).toBe(
+      '#120 closes 3 issues, each fixed by a lane PR; 2 to read before the merge ' +
+        '(`node scripts/epic-fixes.mjs 100` lists them)',
+    );
+  });
+
+  it('names a commit that set both budgets once', () => {
+    const facts = reverted();
+    facts.budgets!.forEach((budget) => (budget.changed = []));
+    expect(judge(facts)['budgets']?.proof).toBe(
+      'set at ccccccccc (2026-01-10 08:00 UTC), and no bundled code changed after',
+    );
+  });
+
+  it("keeps the Epic's branch last while both stay", () => {
+    const facts = finished();
+    facts.finalPr = { ...facts.finalPr!, headRefName: 'coord/build-25', pinned: 'c'.repeat(40) };
+    facts.remoteBranches = ['main', 'epic/100', 'coord/build-25'];
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      "`coord/build-25` and `epic/100` stay until main's 24 hours have passed; `epic/100` goes last",
+    );
+  });
+
+  it("refuses a note or a wait whose code fence would hide the proof's mark", () => {
+    expect(() =>
+      parseArgs(['100', '--prove', 'walk', 'https://x/y', '--note', 'see\n```\nlog']),
+    ).toThrow("--note's words can't hold a code fence line");
+    expect(() => parseArgs(['100', '--waits', 'walk', '~~~\nthe screen'])).toThrow(
+      "--waits's words can't hold a code fence line",
+    );
+    // Inline backticks are fine.
+    expect(parseArgs(['100', '--prove', 'walk', 'https://x/y', '--note', 'ran `x`'])).toMatchObject(
+      { note: 'ran `x`' },
+    );
+    expect(() => formatProof({ step: 'walk', link: 'https://x/y', note: 'a\n```\nb' })).toThrow(
+      'hide its own mark',
+    );
+  });
+});
+
+describe('a journeys run with retries (#2210)', () => {
+  // Playwright's JSON report as it writes it: the config's projects with their retries, and each
+  // test's results, one per try, numbered by `retry`. "race" failed at first in the dark look and
+  // passed on its retry (`flaky`); "steady" passed on its first try everywhere.
+  const firstTry = { retry: 0, status: 'passed', annotations: [] };
+  const report = (retries: number | undefined, raced: boolean) => ({
+    config: {
+      projects: LOOKS.map((name) => ({
+        name,
+        repeatEach: 1,
+        ...(retries === undefined ? {} : { retries }),
+      })),
+    },
+    suites: [
+      {
+        title: 'c.spec.ts',
+        specs: ['race', 'steady'].map((title, n) => ({
+          title,
+          file: 'c.spec.ts',
+          line: 40 + n,
+          column: 3,
+          tests: LOOKS.map((look) =>
+            raced && title === 'race' && look === 'dark'
+              ? {
+                  projectName: look,
+                  status: 'flaky',
+                  annotations: [],
+                  results: [
+                    { retry: 0, status: 'failed', annotations: [] },
+                    { retry: 1, status: 'passed', annotations: [] },
+                  ],
+                }
+              : { projectName: look, status: 'expected', annotations: [], results: [firstTry] },
+          ),
+        })),
+      },
+    ],
+    stats: { startTime: '2026-01-10T10:00:00Z' },
+  });
+  const list = {
+    suites: [
+      {
+        title: 'c.spec.ts',
+        specs: ['race', 'steady'].map((title, n) => ({
+          title,
+          file: 'c.spec.ts',
+          line: 40 + n,
+          column: 3,
+          tests: LOOKS.map((look) => ({ projectName: look })),
+        })),
+      },
+    ],
+  };
+  const race = { at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark', passed: true };
+
+  it('counts a pass on a retry as no pass, by name, and refuses a run with retries that used them', () => {
+    const ran = journeysOf(report(2, true), list);
+    expect(ran).toMatchObject({
+      passed: 7,
+      flaky: 1,
+      retried: [race],
+      retries: 2,
+      firstTry: false,
+      looks: ['light', 'light-200', 'dark-200'],
+    });
+    const refusal = recordRefusal(ran);
+    expect(refusal).toContain('the run had retries 2');
+    expect(refusal).toContain('c.spec.ts:40 c.spec.ts › race in dark');
+    expect(refusal).toContain(JOURNEYS_RUN);
+    // CI's one retry is a retries setting like any other.
+    expect(recordRefusal(journeysOf(report(1, true), list))).toContain('the run had retries 1');
+  });
+
+  it('records a run with retries in which every test passed on its first try, and says so', () => {
+    const ran = journeysOf(report(2, false), list);
+    expect(ran).toMatchObject({ passed: 8, flaky: 0, retried: [], retries: 2, firstTry: true });
+    expect(recordRefusal(ran)).toBeNull();
+    const body = formatProof({
+      step: 'journeys',
+      sha: 'a'.repeat(40),
+      looks: ran.looks,
+      listed: ran.listed,
+      passed: ran.passed,
+      failed: ran.failed,
+      flaky: ran.flaky,
+      skipped: ran.skipped,
+      absent: ran.absent,
+      retries: ran.retries ?? 0,
+    });
+    expect(body).toContain(
+      '8 passed, 0 failed; with retries 2, every journey passed on its first try.',
+    );
+  });
+
+  it('records a run with no retries, and refuses a report that does not say its retries', () => {
+    const ran = journeysOf(report(0, false), list);
+    expect(ran).toMatchObject({ passed: 8, retries: 0, firstTry: true });
+    expect(recordRefusal(ran)).toBeNull();
+    expect(recordRefusal(journeysOf(report(undefined, false), list))).toContain(
+      "doesn't say its retries setting",
+    );
+    // With no retries a test runs once: a `flaky` there (a report made by hand) is still no pass,
+    // recorded by name, and the step stays open.
+    const handMade = journeysOf(report(0, true), list);
+    expect(recordRefusal(handMade)).toBeNull();
+    expect(handMade.retried).toEqual([race]);
+  });
+
+  /**
+   * A report of one spec, "race" at c.spec.ts:40, in the shape Playwright 1.65 writes (made with
+   * `--repeat-each=2` and `--retries=1` on a scratch spec): `entries` are its tests, one per look
+   * and repeat, each with its results by try.
+   */
+  type Entry = {
+    look: string;
+    status: string;
+    tries: string[];
+    notes?: { type: string; description?: string }[];
+  };
+  const raceReport = (entries: Entry[], config: { retries?: number; repeatEach?: number }) => ({
+    config: { projects: LOOKS.map((name) => ({ name, ...config })) },
+    suites: [
+      {
+        title: 'c.spec.ts',
+        specs: [
+          {
+            title: 'race',
+            file: 'c.spec.ts',
+            line: 40,
+            column: 3,
+            tests: entries.map((entry) => ({
+              projectName: entry.look,
+              status: entry.status,
+              annotations: entry.notes ?? [],
+              results: entry.tries.map((status, retry) => ({ retry, status, annotations: [] })),
+            })),
+          },
+        ],
+      },
+    ],
+    stats: { startTime: '2026-01-10T10:00:00Z' },
+  });
+  const raceList = {
+    suites: [
+      {
+        title: 'c.spec.ts',
+        specs: [
+          {
+            title: 'race',
+            file: 'c.spec.ts',
+            line: 40,
+            column: 3,
+            tests: LOOKS.map((look) => ({ projectName: look })),
+          },
+        ],
+      },
+    ],
+  };
+  const passedIn = (look: string): Entry => ({ look, status: 'expected', tries: ['passed'] });
+
+  it('refuses a run with repeats: a pass in one repeat never hides a failure in another', () => {
+    // `--repeat-each=2`, as Playwright writes it: two tests for each look, and in dark the first
+    // repeat failed and the second passed.
+    const repeats = raceReport(
+      LOOKS.flatMap((look) =>
+        look === 'dark'
+          ? [
+              { look, status: 'unexpected', tries: ['failed'] },
+              { look, status: 'expected', tries: ['passed'] },
+            ]
+          : [passedIn(look), passedIn(look)],
+      ),
+      { retries: 0, repeatEach: 2 },
+    );
+    const ran = journeysOf(repeats, raceList);
+    // The worst of the two is counted: the failure.
+    expect(ran).toMatchObject({ passed: 3, failed: 1, repeatEach: 2 });
+    expect(ran.repeated).toHaveLength(4);
+    expect(recordRefusal(ran)).toContain('the run had repeat-each 2');
+    expect(recordRefusal(ran)).toContain('a pass in one repeat hides a failure in another');
+    // The same test twice in a look with repeat-each 1 (a report put together by hand): refused.
+    const twice = raceReport(
+      [...LOOKS.map(passedIn), { look: 'dark', status: 'unexpected', tries: ['failed'] }],
+      { retries: 0, repeatEach: 1 },
+    );
+    expect(journeysOf(twice, raceList)).toMatchObject({ passed: 3, failed: 1 });
+    expect(recordRefusal(journeysOf(twice, raceList))).toContain(
+      'the report has 1 test more than once in a look (c.spec.ts:40 c.spec.ts › race in dark)',
+    );
+    // A report that doesn't say its repeat-each: refused.
+    const unsaid = raceReport(LOOKS.map(passedIn), { retries: 0 });
+    expect(recordRefusal(journeysOf(unsaid, raceList))).toContain("doesn't say how many times");
+    expect(
+      recordRefusal(
+        journeysOf(raceReport(LOOKS.map(passedIn), { retries: 0, repeatEach: 1 }), raceList),
+      ),
+    ).toBeNull();
+  });
+
+  it('counts an `expected` test that failed and then passed as no pass, by name', () => {
+    // The outer status says `expected`, the tries say it failed first: no pass, at retries 0 too.
+    const ran = journeysOf(
+      raceReport(
+        LOOKS.map((look) =>
+          look === 'dark'
+            ? { look, status: 'expected', tries: ['failed', 'passed'] }
+            : passedIn(look),
+        ),
+        { retries: 0, repeatEach: 1 },
+      ),
+      raceList,
+    );
+    expect(ran).toMatchObject({
+      passed: 3,
+      flaky: 1,
+      looks: ['light', 'light-200', 'dark-200'],
+      retried: [{ at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark', passed: true }],
+    });
+  });
+
+  it('excuses no skip by a pass on a retry in another look', () => {
+    // Skipped itself in the 200% looks; passed in light and dark only on a retry (its outer status
+    // `expected`, its tries failed then passed).
+    const ran = journeysOf(
+      raceReport(
+        LOOKS.map((look) =>
+          look.endsWith('-200')
+            ? {
+                look,
+                status: 'skipped',
+                tries: ['skipped'],
+                notes: [{ type: 'skip', description: 'drawn at 100%' }],
+              }
+            : { look, status: 'expected', tries: ['failed', 'passed'] },
+        ),
+        { retries: 1, repeatEach: 1 },
+      ),
+      raceList,
+    );
+    expect(ran).toMatchObject({ excused: [], skipped: 2, flaky: 2, passed: 0 });
+    expect(ran.refused.map((skip) => skip.why)).toEqual([
+      'passed in no other look',
+      'passed in no other look',
+    ]);
+  });
+
+  it('says a test that failed and then skipped itself on its retry ran more than once, not passed', () => {
+    // Real: `flaky`, its tries failed and then skipped (a `test.skip` on the retry).
+    const ran = journeysOf(
+      raceReport(
+        LOOKS.map((look) =>
+          look === 'light-200'
+            ? {
+                look,
+                status: 'flaky',
+                tries: ['failed', 'skipped'],
+                notes: [{ type: 'skip', description: 'only once' }],
+              }
+            : passedIn(look),
+        ),
+        { retries: 1, repeatEach: 1 },
+      ),
+      raceList,
+    );
+    const refusal = recordRefusal(ran) ?? '';
+    expect(refusal).toContain(
+      "1 journey ran more than once and didn't pass: c.spec.ts:40 c.spec.ts › race in light-200",
+    );
+    expect(refusal).not.toContain('passed only on a retry');
+    // Nothing passed on a retry, so the refusal doesn't say a pass on a retry is no pass.
+    expect(refusal).not.toContain('no pass');
+    expect(refusal).toContain('Each test runs once: run them again with no retries');
+  });
+
+  it('refuses repeat-each above 1 on its own, with no test twice in a look', () => {
+    // A report whose setting says 2 and that has each test once (one repeat of each kept): the
+    // setting alone refuses it (the second look at #2253).
+    const ran = journeysOf(
+      raceReport(LOOKS.map(passedIn), { retries: 0, repeatEach: 2 }),
+      raceList,
+    );
+    expect(ran.repeated).toEqual([]);
+    expect(recordRefusal(ran)).toContain('the run had repeat-each 2: each test must run once');
+  });
+
+  it('asks for the run with no retries and CI unset', () => {
+    expect(JOURNEYS_RUN).toBe('env -u CI JOURNEYS_PROJECTS=all pnpm journeys --retries=0');
+    const config = readFileSync(
+      path.join(import.meta.dirname, '../apps/desktop/journeys/playwright.config.ts'),
+      'utf8',
+    );
+    // The config is why `CI` is unset: it gives one retry when `CI` is set.
+    expect(config).toContain("retries: process.env['CI'] ? 1 : 0");
+    const docs = readFileSync(path.join(import.meta.dirname, '../docs/epics.md'), 'utf8');
+    expect(docs).toContain(JOURNEYS_RUN);
+  });
+});
+
+describe("the size check read without the Epic's allowance (the second look at #2221)", () => {
+  /** A `static` check run, and the CI run it belongs to. */
+  const check = (suite: number, conclusion: string, startedAt: string) => ({
+    name: 'static',
+    conclusion,
+    url: `${URL}/actions/runs/${suite}/job/1`,
+    sha: HEAD,
+    startedAt,
+    suite,
+  });
+  const run = (suite: number, event: string, headBranch: string) => ({
+    id: suite * 10,
+    event,
+    headBranch,
+    suite,
+  });
+  // epic/100's head is the final PR's head: a push to the Epic and the PR into main, racing.
+  const bases = { 'epic/100': ['main'], 'coord/build-25': ['main'], 'e100-l1-x': ['epic/100'] };
+
+  it('never counts a push to epic/*, however new and whatever its result', () => {
+    const pushPassedNewer = sizeCheckOf(
+      [check(1, 'failure', '2026-01-10T10:00:00Z'), check(2, 'success', '2026-01-10T10:00:06Z')],
+      [run(1, 'pull_request', 'epic/100'), run(2, 'push', 'epic/100')],
+      bases,
+    );
+    expect(pushPassedNewer).toMatchObject({
+      conclusion: 'failure',
+      event: 'pull_request',
+      runId: 10,
+    });
+    const prPassedPushFailedNewer = sizeCheckOf(
+      [check(1, 'success', '2026-01-10T10:00:00Z'), check(2, 'failure', '2026-01-10T10:00:06Z')],
+      [run(1, 'pull_request', 'epic/100'), run(2, 'push', 'epic/100')],
+      bases,
+    );
+    expect(prPassedPushFailedNewer).toMatchObject({ conclusion: 'success', event: 'pull_request' });
+    expect(
+      sizeCheckOf(
+        [check(2, 'success', '2026-01-10T10:00:06Z')],
+        [run(2, 'push', 'epic/100')],
+        bases,
+      ),
+    ).toBeNull();
+  });
+
+  it('counts a manual run without the allowance, and judges the budgets by it', () => {
+    const manual = sizeCheckOf(
+      [check(3, 'success', '2026-01-10T11:00:00Z')],
+      [run(3, 'workflow_dispatch', 'coord/build-25')],
+      bases,
+    );
+    expect(manual).toEqual({
+      conclusion: 'success',
+      url: `${URL}/actions/runs/3/job/1`,
+      sha: HEAD,
+      event: 'workflow_dispatch',
+      runId: 30,
+    });
+    // A dispatch on epic/*, or of a branch with a pull request into epic/*, has the allowance.
+    expect(
+      sizeCheckOf([check(4, 'success', 'x')], [run(4, 'workflow_dispatch', 'epic/100')], bases),
+    ).toBeNull();
+    expect(
+      sizeCheckOf([check(5, 'success', 'x')], [run(5, 'workflow_dispatch', 'e100-l1-x')], bases),
+    ).toBeNull();
+    // A pull request from a branch that went into epic/* may be that one: not counted.
+    expect(
+      sizeCheckOf([check(6, 'success', 'x')], [run(6, 'pull_request', 'e100-l1-x')], bases),
+    ).toBeNull();
+    // Another job, or a check of no CI run here, is none.
+    expect(
+      sizeCheckOf(
+        [{ ...check(7, 'success', 'x'), name: 'test' }],
+        [run(7, 'pull_request', 'epic/100')],
+        bases,
+      ),
+    ).toBeNull();
+    expect(sizeCheckOf([check(8, 'success', 'x')], [], bases)).toBeNull();
+  });
+
+  it('never counts a run that warned it was within the allowance, whatever its event (#2210)', () => {
+    // A fork's pull request into epic/* at the same commit, or a final PR retargeted from epic/*:
+    // its event and branch read as free, but its warning says it measured with the allowance.
+    const warned = { ...check(9, 'success', '2026-01-10T12:00:00Z'), allowanceUsed: true };
+    expect(sizeCheckOf([warned], [run(9, 'pull_request', 'coord/build-25')], bases)).toBeNull();
+    // An older run without the warning is the one read.
+    expect(
+      sizeCheckOf(
+        [check(3, 'success', '2026-01-10T11:00:00Z'), warned],
+        [run(3, 'workflow_dispatch', 'coord/build-25'), run(9, 'pull_request', 'coord/build-25')],
+        bases,
+      ),
+    ).toMatchObject({ runId: 30, event: 'workflow_dispatch' });
+    // The words are the size steps' own: a change to them fails here first.
+    // The string each size script prints as its warning (`console.log` of a `::warning`), not
+    // the words anywhere in the file: a copy in a comment would keep this green.
+    for (const script of ['embed-smoke', 'website-embed']) {
+      const source = readFileSync(
+        path.join(import.meta.dirname, `../apps/${script}/scripts/check-size.ts`),
+        'utf8',
+      );
+      const printed = [...source.matchAll(/console\.log\(\s*`(::warning title=[^`]*)`/g)].map(
+        (match) => match[1] ?? '',
+      );
+      expect(printed, script).toHaveLength(1);
+      expect(printed[0], script).toContain(ALLOWANCE_WARNING);
+    }
+  });
+
+  it("mirrors ci.yml's allowance: a change to the workflow's lines fails here first", () => {
+    const ci = readFileSync(path.join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8');
+    // The lines allowanceFree mirrors, word for word: change them, and change it with them.
+    for (const line of [
+      'epic=false',
+      'if [ "$EVENT" = pull_request ]; then',
+      '[[ "$BASE_REF" == epic/* ]] && epic=true',
+      'elif [[ "$REF_NAME" == epic/* ]]; then',
+      'elif [ "$EVENT" = workflow_dispatch ]; then',
+      'if grep -q \'^epic/\' <<< "$bases"; then',
+      "REDLINES_SIZE: ${{ needs.changes.outputs.epic == 'true' && 'epic' || '' }}",
+    ]) {
+      expect(ci).toContain(line);
+    }
+    const target = ci.slice(ci.indexOf('epic=false'), ci.indexOf('echo "epic=$epic"'));
+    // Every line that sets the allowance, and only those: a new one wants a rule here.
+    expect([...target.matchAll(/epic=true/g)]).toHaveLength(4);
+    expect(allowanceFree({ event: 'pull_request', headBranch: 'epic/100', bases: ['main'] })).toBe(
+      true,
+    );
+    expect(allowanceFree({ event: 'pull_request', headBranch: 'x', bases: ['epic/100'] })).toBe(
+      false,
+    );
+    expect(allowanceFree({ event: 'push', headBranch: 'main', bases: [] })).toBe(false);
+    expect(allowanceFree({ event: 'schedule', headBranch: 'main', bases: [] })).toBe(false);
+  });
+});
+
+describe('a journeys run at a later commit of main that changed only the journeys (#2210)', () => {
+  const LATER = 'd'.repeat(40);
+  /** The finished Epic, with the journeys and the look review at LATER, and how LATER stands. */
+  const at = (
+    later: Partial<NonNullable<Facts['later']>[string]> | null,
+    steps = ['journeys', 'look-review'],
+  ) => {
+    const facts = finished();
+    facts.records = facts.records.map((record) =>
+      steps.includes(record.step)
+        ? {
+            ...record,
+            sha: LATER,
+            // The recorder held the run to the merge's own journeys.
+            ...(record.step === 'journeys'
+              ? { finished: { sha: MERGE, listed: 38, skips: 2 } }
+              : {}),
+          }
+        : record,
+    );
+    if (later) {
+      facts.later = {
+        [LATER]: {
+          from: MERGE,
+          ahead: true,
+          onMain: true,
+          outside: null,
+          held: null,
+          changed: ['tests/lists.spec.ts', 'src/journey.ts'],
+          ...later,
+        },
+      };
+    }
+    return facts;
+  };
+
+  it('takes a run at a later commit of main when only the journeys changed since the merge', () => {
+    const verdicts = judge(at({}));
+    expect(verdicts['journeys']).toMatchObject({ state: 'done' });
+    expect(verdicts['journeys']?.proof).toBe(
+      `all 40 journeys of the four looks passed at ${LATER.slice(0, 9)}; the run is at ` +
+        `${LATER.slice(0, 9)}, which differs from the finished code's merge (${MERGE.slice(0, 9)}) ` +
+        "only in the journeys' folder (2 files changed in it since the merge: 1 spec, " +
+        "src/journey.ts), lists all 38 of the finished code's journeys by title and look, and " +
+        'skips only where its specs skip (2); their bodies, the harness and the scripts are the ' +
+        "fix's own review's to read",
+    );
+    expect(verdicts['look-review']).toMatchObject({ state: 'done' });
+    expect(verdicts['look-review']?.proof).toContain(
+      `it was seen at the journeys' run, at ${LATER.slice(0, 9)}, which differs from the finished ` +
+        `code's merge (${MERGE.slice(0, 9)})`,
+    );
+    expect(notDone(at({}))).toEqual({});
+  });
+
+  it('refuses it when an app file changed between the two, naming it', () => {
+    const verdicts = judge(at({ outside: 'apps/desktop/src/main.ts' }));
+    expect(verdicts['journeys']?.state).toBe('missing');
+    expect(verdicts['journeys']?.missing).toContain(
+      `between the merge ${MERGE.slice(0, 9)} and ${LATER.slice(0, 9)}, \`apps/desktop/src/main.ts\` ` +
+        "changed, which is outside the journeys' folder (`apps/desktop/journeys/`)",
+    );
+    const review = judge(at({ outside: 'apps/desktop/src/main.ts' }));
+    expect(review['look-review']?.state).not.toBe('done');
+  });
+
+  it('refuses a commit that is not on main, or not after the merge', () => {
+    expect(judge(at({ onMain: false }))['journeys']?.missing).toContain(
+      `${LATER.slice(0, 9)} isn't on main`,
+    );
+    expect(judge(at({ ahead: false }))['journeys']?.missing).toContain(
+      `${LATER.slice(0, 9)} isn't after the merge into main`,
+    );
+    expect(judge(at({ onMain: false }))['look-review']?.state).not.toBe('done');
+  });
+
+  it('takes nothing without the comparison, or one with another merge, or before the merge', () => {
+    for (const facts of [at(null), at({ from: 'e'.repeat(40) })]) {
+      expect(judge(facts)['journeys']?.missing).toContain(
+        `the recorded run is of ${LATER.slice(0, 9)}, and the finished code is ${HEAD.slice(0, 9)}: `,
+      );
+    }
+    const open = at({});
+    open.finalPr = { ...open.finalPr!, state: 'OPEN', mergeSha: null, mergedAt: null };
+    expect(judge(open)['journeys']?.state).not.toBe('done');
+  });
+
+  it('keeps the other steps on the finished code: the Quick Look check takes no later commit', () => {
+    const facts = at({});
+    facts.records = facts.records.map((record) =>
+      record.step === 'quicklook' ? { ...record, sha: LATER } : record,
+    );
+    expect(judge(facts)['quicklook']?.state).toBe('missing');
+  });
+
+  it('judges a run at the finished code as before, with no comparison', () => {
+    const facts = finished();
+    expect(facts.later).toBeUndefined();
+    expect(judge(facts)['journeys']?.proof).toBe(
+      `all 40 journeys of the four looks passed at ${HEAD.slice(0, 9)}`,
+    );
+  });
+
+  it("finds the first file outside the journeys' folder, by either name of a rename", () => {
+    const inside = `${JOURNEYS_DIR}tests/a.spec.ts`;
+    expect(JOURNEYS_DIR).toBe('apps/desktop/journeys/');
+    expect(outsideJourneys([{ filename: inside }])).toBeNull();
+    expect(outsideJourneys([])).toBeNull();
+    expect(outsideJourneys([{ filename: inside }, { filename: 'apps/desktop/src/main.ts' }])).toBe(
+      'apps/desktop/src/main.ts',
+    );
+    expect(
+      outsideJourneys([{ filename: inside, previous_filename: 'apps/desktop/src/sample.md' }]),
+    ).toBe('apps/desktop/src/sample.md');
+    // A folder whose name only starts the same is outside.
+    expect(outsideJourneys([{ filename: 'apps/desktop/journeys-old/x.ts' }])).toBe(
+      'apps/desktop/journeys-old/x.ts',
+    );
+    // 300 files is GitHub's most: one more might hide past them.
+    expect(outsideJourneys(Array.from({ length: 300 }, () => ({ filename: inside })))).toContain(
+      'GitHub lists 300 at most',
+    );
+  });
+
+  // The review of #2264: inside the folder, a later commit could leave the journeys fewer.
+
+  it('refuses a run the recorder did not hold to the merge, or held to another commit', () => {
+    for (const finished of [undefined, { sha: 'e'.repeat(40), listed: 38 }]) {
+      const facts = at({});
+      facts.records = facts.records.map((record) =>
+        record.step === 'journeys' ? { ...record, finished } : record,
+      );
+      expect(judge(facts)['journeys']?.missing).toContain(
+        `the run wasn't held to the journeys the merge ${MERGE.slice(0, 9)} lists: record it again`,
+      );
+    }
+  });
+
+  it("refuses a change to the journeys' config or package, or a spec removed or renamed", () => {
+    const missing = (held: string) => judge(at({ held }))['journeys']?.missing;
+    expect(missing('`apps/desktop/journeys/playwright.config.ts` changed')).toContain(
+      `between the merge ${MERGE.slice(0, 9)} and ${LATER.slice(0, 9)}, ` +
+        "`apps/desktop/journeys/playwright.config.ts` changed: the finished code's journeys are held",
+    );
+    // Facts read before `held` was are no comparison of it.
+    expect(judge(at({ held: undefined }))['journeys']?.state).toBe('missing');
+    const spec = `${JOURNEYS_DIR}tests/lists.spec.ts`;
+    expect(heldChange([{ filename: spec, status: 'modified' }])).toBeNull();
+    expect(heldChange([{ filename: `${JOURNEYS_DIR}tests/new.spec.ts`, status: 'added' }])).toBe(
+      null,
+    );
+    expect(heldChange([{ filename: spec, status: 'removed' }])).toBe(`\`${spec}\` was removed`);
+    expect(
+      heldChange([
+        { filename: `${JOURNEYS_DIR}tests/b.spec.ts`, previous_filename: spec, status: 'renamed' },
+      ]),
+    ).toBe(`\`${spec}\` was renamed`);
+    // The config's testMatch, grep, grepInvert, retries, repeatEach and projects; the package's
+    // dependencies: any change to either.
+    expect(
+      heldChange([{ filename: `${JOURNEYS_DIR}playwright.config.ts`, status: 'modified' }]),
+    ).toBe(`\`${JOURNEYS_DIR}playwright.config.ts\` changed`);
+    expect(heldChange([{ filename: `${JOURNEYS_DIR}package.json`, status: 'modified' }])).toBe(
+      `\`${JOURNEYS_DIR}package.json\` changed`,
+    );
+    // A harness file, or a baseline added for an added journey, is the folder's own to change.
+    const picture = `${JOURNEYS_DIR}baselines/lists.spec.ts/a.png`;
+    expect(
+      heldChange([
+        { filename: `${JOURNEYS_DIR}src/journey.ts`, status: 'modified' },
+        { filename: picture, status: 'added' },
+      ]),
+    ).toBeNull();
+    // A baseline changed, removed or renamed: the look review judged that picture.
+    for (const status of ['modified', 'removed']) {
+      expect(heldChange([{ filename: picture, status }])).toBe(
+        `the baseline \`${picture}\` was ${status}`,
+      );
+    }
+    expect(
+      heldChange([
+        {
+          filename: `${JOURNEYS_DIR}baselines/b.png`,
+          previous_filename: picture,
+          status: 'renamed',
+        },
+      ]),
+    ).toBe(`the baseline \`${picture}\` was renamed`);
+  });
+
+  it('lists the files the fix changed in the folder, the specs counted', () => {
+    expect(changedWords(['tests/a.spec.ts'])).toBe('1 file changed in it since the merge: 1 spec');
+    expect(
+      changedWords([
+        'src/journey.ts',
+        ...['a', 'b', 'c', 'd', 'e'].map((n) => `tests/${n}.spec.ts`),
+        'src/settle-lint.ts',
+        'src/settle-lint.test.ts',
+      ]),
+    ).toBe(
+      '8 files changed in it since the merge: 5 specs, src/journey.ts, src/settle-lint.ts, ' +
+        'src/settle-lint.test.ts',
+    );
+    expect(changedWords(Array.from({ length: 7 }, (_, n) => `src/${n}.ts`))).toBe(
+      '7 files changed in it since the merge: 7 other files',
+    );
+  });
+
+  it('takes no skip the finished code did not make, by what Playwright reported', () => {
+    const skip = { at: 'lists.spec.ts:40', title: 'x', look: 'dark-200', reason: 'drawn at 100%' };
+    const merge = (text: string | null) => (file: string) =>
+      file === 'lists.spec.ts' ? text : null;
+    // The merge's spec has the reason (over two lines): the finished code's skip.
+    expect(unknownSkip([skip], merge("test.skip(zoomed,\n  'drawn at 100%');"))).toBeNull();
+    // However the later commit spells it, a reason the merge's spec lacks is a new skip.
+    expect(unknownSkip([skip], merge("test.skip(zoomed, 'too slow');"))).toBe(skip);
+    expect(unknownSkip([skip], merge(null))).toBe(skip);
+    // A run recorded without the count is no later run.
+    const facts = at({});
+    facts.records = facts.records.map((record) =>
+      record.step === 'journeys' ? { ...record, finished: { sha: MERGE, listed: 38 } } : record,
+    );
+    expect(judge(facts)['journeys']?.missing).toContain("the run wasn't held to the journeys");
+  });
+
+  it('lists the journeys with every variable the config narrows them by set', () => {
+    const config = readFileSync(
+      path.join(import.meta.dirname, '../apps/desktop/journeys/playwright.config.ts'),
+      'utf8',
+    );
+    const read = new Set([...config.matchAll(/process\.env\['(\w+)'\]/g)].map(([, name]) => name!));
+    // The port and the address only say where the page is served, which `--list` never asks.
+    const served = ['JOURNEYS_PORT', 'JOURNEYS_BASE_URL'];
+    expect([...read].filter((name) => !served.includes(name)).sort()).toEqual(
+      Object.keys(LIST_ENV).sort(),
+    );
+    expect(LIST_ENV).toEqual({
+      JOURNEYS_PROJECTS: 'all',
+      JOURNEYS_LONG: '',
+      JOURNEYS_OTHER_GREP: '',
+      CI: '',
+    });
+  });
+
+  /** A `--list` report: the specs' titles, each in the looks given. */
+  const listOf = (specs: { file: string; titles: string[]; looks?: string[] }[]) => ({
+    suites: specs.map(({ file, titles, looks = LOOKS }) => ({
+      title: file,
+      specs: titles.map((title, n) => ({
+        title,
+        file,
+        line: 10 + n,
+        column: 3,
+        tests: looks.map((look) => ({ projectName: look })),
+      })),
+    })),
+  });
+  const finishedList = listOf([
+    { file: 'a.spec.ts', titles: ['one', 'two'] },
+    { file: 'b.spec.ts', titles: ['three'] },
+  ]);
+
+  it('finds a journey of the finished code that a later list lacks, whatever moved its line', () => {
+    const finishedKeys = journeyKeys(finishedList);
+    expect([...finishedKeys.values()].reduce((sum, n) => sum + n, 0)).toBe(12);
+    // A fix that moves lines and adds a journey: none missing.
+    const fixed = listOf([
+      { file: 'a.spec.ts', titles: ['zero', 'one', 'two'] },
+      { file: 'b.spec.ts', titles: ['three'] },
+    ]);
+    expect(missingJourney(finishedKeys, journeyKeys(fixed))).toBeNull();
+    // A spec deleted.
+    expect(
+      missingJourney(
+        finishedKeys,
+        journeyKeys(listOf([{ file: 'a.spec.ts', titles: ['one', 'two'] }])),
+      ),
+    ).toBe('b.spec.ts › three in light');
+    // `@long` added to a title: the config's grepInvert drops it from the list, and a renamed
+    // title is another journey.
+    expect(
+      missingJourney(
+        finishedKeys,
+        journeyKeys(
+          listOf([
+            { file: 'a.spec.ts', titles: ['one'] },
+            { file: 'b.spec.ts', titles: ['three'] },
+          ]),
+        ),
+      ),
+    ).toBe('a.spec.ts › two in light');
+    // A narrower testMatch: a spec, or a look, is no longer listed.
+    expect(
+      missingJourney(
+        finishedKeys,
+        journeyKeys(
+          listOf([
+            { file: 'a.spec.ts', titles: ['one', 'two'] },
+            { file: 'b.spec.ts', titles: ['three'], looks: ['light', 'dark'] },
+          ]),
+        ),
+      ),
+    ).toBe('b.spec.ts › three in light-200');
+  });
+
+  it('finds a skip, a fixme, an only or a `@long` that the folder adds since the merge', () => {
+    const diff = (file: string, added: string) =>
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1,2 @@\n ` +
+      `test('x', async () => {\n+${added}\n`;
+    const spec = `${JOURNEYS_DIR}tests/lists.spec.ts`;
+    expect(addedHole(diff(spec, "  test.skip(look === 'dark', 'not in dark');"))).toBe(
+      `${spec} adds \`test.skip(look === 'dark', 'not in dark');\``,
+    );
+    expect(addedHole(diff(spec, "test('two @long', async () => {"))).toContain('@long');
+    expect(addedHole(diff(spec, 'test.fixme();'))).toContain('test.fixme();');
+    expect(addedHole(diff(`${JOURNEYS_DIR}src/journey.ts`, 'test.only(x);'))).toContain(
+      'test.only(x);',
+    );
+    // The fix itself, and a vitest test of the harness's own: nothing.
+    expect(addedHole(diff(spec, '  await j.settle();'))).toBeNull();
+    expect(addedHole(diff(`${JOURNEYS_DIR}src/settle-lint.test.ts`, "it.skip('x');"))).toBeNull();
+    // A line taken away is no hole.
+    expect(addedHole(`+++ b/${spec}\n-  test.skip(true, 'gone');\n`)).toBeNull();
+  });
+
+  it("reads GitHub's comparisons, and counts one with no list of files as a file outside", async () => {
+    const facts = at(null);
+    /** The comparison of the merge with LATER answers `files` as given; main has LATER. */
+    const gh = (files: unknown) => ({
+      owner: 'o',
+      name: 'r',
+      fetch: (url: string) =>
+        Promise.resolve({
+          body: url.includes(`${MERGE}...${LATER}`)
+            ? { status: 'ahead', files }
+            : { status: 'ahead' },
+        }),
+    });
+    const read = (files: unknown) =>
+      laterAt(gh(files) as never, facts, MERGE, []).then((later) => later[LATER]);
+    expect(
+      await read([{ filename: `${JOURNEYS_DIR}tests/a.spec.ts`, status: 'modified' }]),
+    ).toEqual({
+      from: MERGE,
+      ahead: true,
+      onMain: true,
+      outside: null,
+      held: null,
+      changed: ['tests/a.spec.ts'],
+    });
+    expect((await read(undefined))?.outside).toBe("GitHub's comparison, which listed no files");
+    expect(
+      (await read([{ filename: `${JOURNEYS_DIR}package.json`, status: 'modified' }]))?.held,
+    ).toBe(`\`${JOURNEYS_DIR}package.json\` changed`);
+    // A request that fails gives no entry, and a warning: the run isn't taken.
+    const warnings: string[] = [];
+    const failing = { owner: 'o', name: 'r', fetch: () => Promise.reject(new Error('502')) };
+    expect(await laterAt(failing as never, facts, MERGE, warnings)).toEqual({});
+    expect(warnings[0]).toContain('502');
+  });
+
+  it('takes the look review only at the commit the journeys recorded', () => {
+    const facts = at({});
+    const OTHER = 'f'.repeat(40);
+    facts.records = facts.records.map((record) =>
+      record.step === 'look-review' ? { ...record, sha: OTHER } : record,
+    );
+    facts.later = {
+      ...facts.later,
+      [OTHER]: { from: MERGE, ahead: true, onMain: true, outside: null, held: null },
+    };
+    expect(judge(facts)['journeys']?.state).toBe('done');
+    expect(judge(facts)['look-review']?.missing).toContain(
+      `a later commit counts only as the journeys' own, ${LATER.slice(0, 9)}`,
+    );
+  });
+
+  describe('the recorder, on a throwaway repository', () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+        cwd,
+        encoding: 'utf8',
+      }).trim();
+    /** A repository with the journeys' folder, a list of one journey, and a fake Playwright. */
+    const repo = () => {
+      const top = mkdtempSync(path.join(tmpdir(), 'held-repo-'));
+      const journeys = path.join(top, JOURNEYS_DIR);
+      mkdirSync(path.join(journeys, 'tests'), { recursive: true });
+      mkdirSync(path.join(journeys, 'node_modules/.bin'), { recursive: true });
+      mkdirSync(path.join(top, 'docs'));
+      writeFileSync(path.join(top, '.gitignore'), 'node_modules\n');
+      writeFileSync(
+        path.join(journeys, 'tests/a.spec.ts'),
+        "test('one', () => {\n  test.skip(zoomed, 'drawn at 100%');\n});\n",
+      );
+      // The list is the merge's own: the fake Playwright prints the list.json of the folder it
+      // runs in, and fails when asked to.
+      writeFileSync(
+        path.join(journeys, 'list.json'),
+        JSON.stringify({
+          suites: [
+            {
+              title: 'a.spec.ts',
+              specs: [
+                {
+                  title: 'one',
+                  file: 'a.spec.ts',
+                  line: 1,
+                  column: 1,
+                  tests: [{ projectName: 'light' }],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const bin = path.join(journeys, 'node_modules/.bin/playwright');
+      writeFileSync(bin, '#!/bin/sh\n[ -n "$FAKE_LIST_FAILS" ] && exit 1\ncat list.json\n');
+      chmodSync(bin, 0o755);
+      git(top, 'init', '-q');
+      git(top, 'add', '.');
+      git(top, 'commit', '-q', '-m', 'merge');
+      return { top, journeys, merge: git(top, 'rev-parse', 'HEAD') };
+    };
+    const commit = (top: string, file: string, text: string) => {
+      writeFileSync(path.join(top, file), text);
+      git(top, 'add', '.');
+      git(top, 'commit', '-q', '-m', file);
+      return git(top, 'rev-parse', 'HEAD');
+    };
+    const list = (journeys: string) =>
+      JSON.parse(readFileSync(path.join(journeys, 'list.json'), 'utf8')) as unknown;
+    const scratches = () =>
+      readdirSync(tmpdir()).filter((name) => name.startsWith('journeys-finished-')).length;
+    const skip = {
+      at: 'a.spec.ts:1',
+      title: 'a.spec.ts › one',
+      look: 'dark-200',
+      reason: 'drawn at 100%',
+    };
+
+    it('holds a fix inside the folder, and leaves no scratch folder', () => {
+      const { top, journeys, merge } = repo();
+      const before = scratches();
+      const later = commit(
+        top,
+        `${JOURNEYS_DIR}tests/a.spec.ts`,
+        "test('one', () => {\n  await settle();\n  test.skip(zoomed, 'drawn at 100%');\n});\n",
+      );
+      expect(heldToFinished(top, merge, later, list(journeys), [skip])).toEqual({
+        sha: merge,
+        listed: 1,
+        skips: 1,
+      });
+      expect(scratches()).toBe(before);
+      // A commit before the merge has nothing later to hold.
+      expect(heldToFinished(top, later, merge, list(journeys), [])).toBeNull();
+      rmSync(top, { recursive: true, force: true });
+    });
+
+    it('throws for a file outside the folder, a failed list or a new skip, and cleans up', () => {
+      const { top, journeys, merge } = repo();
+      const before = scratches();
+      const docs = commit(top, 'docs/a.md', 'x\n');
+      expect(() => heldToFinished(top, merge, docs, list(journeys), [])).toThrow(
+        "`docs/a.md` changed since the merge, outside the journeys' folder",
+      );
+      const { top: top2, journeys: journeys2, merge: merge2 } = repo();
+      const fix = commit(top2, `${JOURNEYS_DIR}tests/b.ts`, 'x\n');
+      process.env['FAKE_LIST_FAILS'] = '1';
+      try {
+        expect(() => heldToFinished(top2, merge2, fix, list(journeys2), [])).toThrow(
+          `\`playwright test --list\` failed at the merge ${merge2.slice(0, 9)}`,
+        );
+      } finally {
+        delete process.env['FAKE_LIST_FAILS'];
+      }
+      expect(() =>
+        heldToFinished(top2, merge2, fix, list(journeys2), [{ ...skip, reason: 'too slow' }]),
+      ).toThrow("which the finished code's spec");
+      expect(scratches()).toBe(before);
+      rmSync(top, { recursive: true, force: true });
+      rmSync(top2, { recursive: true, force: true });
+    });
   });
 });

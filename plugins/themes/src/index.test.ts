@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// @whole-tree: reads tokens.css, which it doesn't import
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -156,6 +157,12 @@ describe('themes', () => {
     const derived = rule('[data-rl-theme]');
     expect(derived.get('--rl-note-scale')).toBe('max(1, var(--rl-text-scale, 1))');
     expect(derived.get('--rl-margin')).toBe('calc(24px * var(--rl-note-scale))');
+  });
+
+  it("works out the handles' scale there: the text size held between 75% and 150% (#2357)", () => {
+    expect(rule('[data-rl-theme]').get('--rl-mark-scale')).toBe(
+      'clamp(0.75, var(--rl-text-scale, 1), 1.5)',
+    );
   });
 
   it('author colors meet 4.5:1', () => {

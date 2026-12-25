@@ -103,6 +103,9 @@ export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] 
   let first = true;
   /** The last line of text before this one. */
   let before = '';
+  /** Whether that line is a list's: an item's, or one that goes on an item's text with no blank
+   * line between (indented under it, or not). */
+  let listed = false;
   let pos = 0;
   // Front matter, a `---` line first and the next `---` or `...` closing it, is one box.
   let front = doc.lines > 1 && /^---[ \t]*$/.test(doc.line(1).text);
@@ -122,6 +125,7 @@ export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] 
       blank = false;
       first = false;
       before = text;
+      listed = false;
       continue;
     }
     if (fenced) continue;
@@ -129,9 +133,10 @@ export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] 
       blank = true;
       continue;
     }
-    const kind = kindOf(text, before, blank);
+    const kind = kindOf(text, before, blank, listed);
     if (kind && !first && !(line < doc.lines && headsTable(text, doc.line(line + 1).text)))
       starts.push([at, kind]);
+    listed = ITEM.test(text) || (listed && !blank && !HEADING.test(text) && !OTHER.test(text));
     before = text;
     blank = false;
     first = false;
@@ -152,16 +157,24 @@ function headsTable(text: string, next: string): boolean {
 
 /**
  * The kind of space above a line of `text`, under the line of text `before` it, with a blank line
- * between them or not; null for a line that starts no block, or one counted as it is.
+ * between them or not; null for a line that starts no block, or one counted as it is. `listed`:
+ * `before` is a list's line, an item's or one that goes on an item's text, so that an item under
+ * it is the next of a tight list, whose space it keeps as one under an item's first line does
+ * (an item whose text wrapped onto lines of its own was counted without it, #1972).
  */
-export function kindOf(text: string, before: string, afterBlank: boolean): SpaceKind | null {
+export function kindOf(
+  text: string,
+  before: string,
+  afterBlank: boolean,
+  listed = ITEM.test(before),
+): SpaceKind | null {
   if (OTHER.test(text)) return null;
   const level = HEADING.exec(text)?.[0].trim().length;
   if (level) return `h${level}` as SpaceKind;
   const item = ITEM.test(text);
-  if (!afterBlank && !(item && ITEM.test(before))) return null;
+  if (!afterBlank && !(item && listed)) return null;
   if (HEADING.test(before)) return before.startsWith('# ') ? 'after-h1' : 'after-heading';
-  return item && ITEM.test(before) && !afterBlank ? 'item' : 'block';
+  return item && listed && !afterBlank ? 'item' : 'block';
 }
 
 /** A list's marker, with the indentation before it and the spaces after it, and a task's box. */
@@ -193,6 +206,8 @@ export function listLines(doc: Text, end = doc.length): [number, number, number,
   let inList = false;
   let blank = false;
   let callout = false;
+  // In a quote, whether its lines are a list's: an indented one is an item's, and hangs (#2505).
+  let quotedList = false;
   let pos = 0;
   let front = doc.lines > 1 && /^---[ \t]*$/.test(doc.line(1).text);
   let line = 0;
@@ -208,18 +223,25 @@ export function listLines(doc: Text, end = doc.length): [number, number, number,
     if (FENCE.test(text)) fenced = !fenced;
     if (fenced || FENCE.test(text)) continue;
     const quoted = QUOTED.exec(text)?.[0];
-    if (!quoted) callout = false;
+    if (!quoted) {
+      callout = false;
+      quotedList = false;
+    }
     if (BLANK.test(text)) {
       blank = true;
       continue;
     }
     if (quoted) {
       if (blank) inList = false;
-      blank = false;
       const rest = text.slice(quoted.length);
       if (/^\[!/.test(rest)) callout = true;
+      const marker = MARKER.exec(rest)?.[0];
+      const indent = /^[ \t]*/.exec(rest)![0];
+      if (marker) quotedList = true;
+      else if (blank && !indent) quotedList = false;
+      blank = false;
       if (callout || OTHER.test(rest)) continue;
-      const lead = MARKER.exec(rest)?.[0] ?? '';
+      const lead = marker ?? (quotedList ? indent : '');
       const quotes = quoted.split('>').length - 1;
       found.push([at, cols(lead), rest.slice(lead.length).replace(UNDRAWN, '').length, quotes]);
       continue;
@@ -358,6 +380,45 @@ function median(values: number[]): number | null {
 }
 
 /**
+ * A column of the lists' indentation and a quote's indent in px, read from the lines drawn in
+ * `content`, else the theme's for the text's `fontSize` and `scale`. An item's line in a quote
+ * (#2505) is neither's: its padding is the quote's and the item's hang together.
+ */
+export function indentsOf(
+  content: HTMLElement,
+  fontSize: number,
+  scale: number,
+): { mono: number; quote: number } {
+  // A column of indentation: a drawn line's, which says it in px and in columns, else the theme's
+  // (`.rl-hang`, 0.6em of the text).
+  let mono = fontSize * 0.6;
+  // Not an item's line in a quote, whose padding is the quote's too (#2505).
+  const hung = content.querySelector<HTMLElement>(
+    ':scope > .cm-line.rl-hang:not(.rl-box-in-item):not(.rl-quote)',
+  );
+  if (hung) {
+    const shown = getComputedStyle(hung);
+    const columns = parseFloat(shown.getPropertyValue('--rl-hang'));
+    const px = parseFloat(shown.paddingLeft);
+    if (columns > 0 && px > 0) mono = px / columns;
+  }
+  // A quote's indent: a drawn quote's padding and rule, else the theme's (`.rl-quote`: 18px at the
+  // text's scale, and a rule of 2), which is the same: a guess that differs from the drawn one
+  // would count every line anew each time a quote came into the window or left it (#1972).
+  let quote = 18 * scale + 2;
+  // Not an item's line in a quote, whose padding is its hang's too (#2505).
+  const quoted = content.querySelector<HTMLElement>(
+    ':scope > .cm-line.rl-quote:not(.rl-callout):not(.rl-hang)',
+  );
+  if (quoted) {
+    const shown = getComputedStyle(quoted);
+    const px = (parseFloat(shown.paddingLeft) || 0) + (parseFloat(shown.borderLeftWidth) || 0);
+    if (px > 0) quote = px;
+  }
+  return { mono, quote };
+}
+
+/**
  * What the lines of lists are counted with in `view`, read from the page: the letters CodeMirror
  * counts in a row, the column, a column of indentation and a row's height. Undefined where nothing
  * is laid out.
@@ -372,27 +433,11 @@ function wrapOf(view: EditorView): Wrap | undefined {
     (parseFloat(style.paddingRight) || 0);
   const letter = view.defaultCharacterWidth;
   if (!(width > 0 && column > 0 && letter > 0)) return undefined;
-  // A column of indentation: a drawn line's, which says it in px and in columns, else the theme's
-  // (`.rl-hang`, 0.6em of the text).
-  let mono = (parseFloat(style.fontSize) || 16) * 0.6;
-  const hung = content.querySelector<HTMLElement>(':scope > .cm-line.rl-hang:not(.rl-box-in-item)');
-  if (hung) {
-    const shown = getComputedStyle(hung);
-    const columns = parseFloat(shown.getPropertyValue('--rl-hang'));
-    const px = parseFloat(shown.paddingLeft);
-    if (columns > 0 && px > 0) mono = px / columns;
-  }
-  // A quote's indent: a drawn quote's padding and rule, else the theme's (`.rl-quote`: 18px at the
-  // text's scale, and a rule of 2), which is the same: a guess that differs from the drawn one
-  // would count every line anew each time a quote came into the window or left it (#1972).
-  const scale = parseFloat(style.getPropertyValue('--rl-text-scale')) || 1;
-  let quote = 18 * scale + 2;
-  const quoted = content.querySelector<HTMLElement>(':scope > .cm-line.rl-quote:not(.rl-callout)');
-  if (quoted) {
-    const shown = getComputedStyle(quoted);
-    const px = (parseFloat(shown.paddingLeft) || 0) + (parseFloat(shown.borderLeftWidth) || 0);
-    if (px > 0) quote = px;
-  }
+  const { mono, quote } = indentsOf(
+    content,
+    parseFloat(style.fontSize) || 16,
+    parseFloat(style.getPropertyValue('--rl-text-scale')) || 1,
+  );
   return { perRow: Math.max(5, width / letter), column, mono, quote, line: view.defaultLineHeight };
 }
 
@@ -462,6 +507,9 @@ const roomsPlugin = ViewPlugin.fromClass(
             let n = here.number - 1;
             while (n > 1 && BLANK.test(doc.line(n).text)) n--;
             if (n < 1) continue;
+            // Only the line above is read here, not the list it goes on (`blockStarts` tracks
+            // that): an item after a wrapped item isn't sampled, which leaves the median as it is,
+            // since every item's space is the same `item` token.
             const kind = kindOf(here.text, doc.line(n).text, n < here.number - 1);
             if (!kind) continue;
             found[kind].push(parseFloat(getComputedStyle(line).paddingTop) || 0);

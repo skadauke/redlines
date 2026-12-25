@@ -13,7 +13,7 @@
 // the empty paragraph then goes as an ordinary edit of its own, which ⌘Z brings back.
 
 import { isolateHistory } from '@codemirror/commands';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import {
   Annotation,
   type ChangeDesc,
@@ -46,7 +46,7 @@ import {
 import { openBlockFacet, refusedEditEffect, trackingField } from '../tracked/typing.ts';
 import { EMPTY_ITEM, MARKER, unsoundEmptyItem, unsoundEmptyLine } from './empty-item.ts';
 import { BLANK } from './hidden.ts';
-import { blockAt, isGapLine, loose, type Span } from './structure.ts';
+import { blockAt, isGapLine, loose, type Span, treeThrough } from './structure.ts';
 
 /** The empty paragraph, or the empty line, that Return opened, while it is open. */
 interface OpenBlock {
@@ -268,10 +268,10 @@ type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 function inHolder(state: EditorState, pos: number): boolean {
   for (
-    let node: ReturnType<typeof syntaxTree>['topNode'] | null = syntaxTree(state).resolveInner(
+    let node: ReturnType<typeof syntaxTree>['topNode'] | null = treeThrough(
+      state,
       pos,
-      1,
-    );
+    ).resolveInner(pos, 1);
     node;
     node = node.parent
   ) {
@@ -307,6 +307,9 @@ function emptyParagraphAt(state: EditorState): OpenBlock | null {
   return { empty: { from: line.from, to: line.to }, pressedIn: null };
 }
 
+/** A line that is a marker's opener alone, after a container's syntax: a carrier's line. */
+const OWN_LINE_OPENER = /^[> \t]*<!--(?:ins|sub|del|fmt|hl|cmt) [^]*?-->[ \t]*$/;
+
 /**
  * The empty paragraph right above the block the caret is in, when ⌘Z or ⇧⌘Z has just put it back
  * (a Return at a block's start, taken back, and Undone: the caret is in the block under it, where
@@ -318,9 +321,39 @@ function emptyParagraphAbove(tr: Transaction): OpenBlock | null {
   const { main } = state.selection;
   if (!main.empty || state.field(viewModeField, false) === 'raw') return null;
   const { doc } = state;
-  const block = blockAt(state, main.head);
+  // On an opener's own line, the block is the one its carrier opens, under the blank line.
+  const at = doc.lineAt(main.head);
+  const carried =
+    OWN_LINE_OPENER.test(at.text) &&
+    at.number + 2 <= doc.lines &&
+    gap(state, doc.line(at.number + 1))
+      ? doc.line(at.number + 2).from
+      : main.head;
+  // On the empty paragraph itself, where the caret is put out of the opener's hidden line: the
+  // block is the one under the opener's own line.
+  const under =
+    BLANK.test(at.text) &&
+    at.number + 4 <= doc.lines &&
+    gap(state, doc.line(at.number + 1)) &&
+    OWN_LINE_OPENER.test(doc.line(at.number + 2).text) &&
+    gap(state, doc.line(at.number + 3))
+      ? doc.line(at.number + 4).from
+      : null;
+  const block =
+    blockAt(state, main.head) ??
+    (carried !== main.head ? blockAt(state, carried) : null) ??
+    (under === null ? null : blockAt(state, under));
   if (!block) return null;
-  const first = doc.lineAt(block.lines.from).number;
+  let first = doc.lineAt(block.lines.from).number;
+  // An opener on a line of its own above the block, with a blank line after it, is its carrier
+  // (format §3.3): the empty paragraph is above it (the review of #2541).
+  while (
+    first >= 5 &&
+    OWN_LINE_OPENER.test(doc.line(first - 2).text) &&
+    gap(state, doc.line(first - 1))
+  ) {
+    first -= 2;
+  }
   const line = first >= 3 ? doc.line(first - 2) : null;
   if (!line || !BLANK.test(line.text) || inHolder(state, line.from)) return null;
   if (
@@ -543,8 +576,15 @@ export function requestedLine(tr: Transaction, request: OpenRequest): Line {
     // line at the run's edge. The line the key planned is the one at its place in the run.
     return tr.newDoc.line(line.number - at.index + request.locate.index);
   }
-  // A blank line the mapping found stays (the tracked layer's markers round it change its context).
-  if (BLANK_LINE.test(line.text) || sameLocate(at, request.locate)) return line;
+  if (sameLocate(at, request.locate)) return line;
+  // A blank line the mapping found stays (the tracked layer's markers round it change its context),
+  // but for one past the text the key planned round it, where the write replaced that text whole
+  // and the mapping put the line after it (⌘↩ in an item of a list with text after it, #2230):
+  // there, the line that reads as the planned one, if the write has one.
+  if (BLANK_LINE.test(line.text)) {
+    const past = at && at.above !== request.locate.above && at.above === request.locate.below;
+    return (past && locatedLine(tr, request.locate, line.number)) || line;
+  }
   return locatedLine(tr, request.locate, line.number) ?? line;
 }
 
@@ -610,6 +650,11 @@ const openBlockField = StateField.define<OpenBlock | null>({
     if (tr.state.field(viewModeField, false) === 'raw') return null;
     const request = tr.annotation(openAnnotation);
     if (request && tr.docChanged) return requested(tr, request);
+    // Undo and Redo bring back a text this session had: what was open in it then is open again, or
+    // nothing, as it was (#2572: Redo made the item a Return wrote into the file an open one, or
+    // wrote the paragraph ⌘↩ had open into it).
+    const known = openAsItWas(tr);
+    if (known !== undefined) return known;
     if (!tr.docChanged) {
       // A selection that moves onto an empty paragraph of the record's (⌘Z after a take-back puts
       // it there with a change) is found below; a caret that only moves keeps what is open.
@@ -662,6 +707,10 @@ export const recordField = StateField.define<readonly Taken[]>({
         },
       ];
     }
+    // Undo and Redo bring back the Returns of the text they bring back, with what was open in it
+    // (`openAsItWas`, #2572): the file the open block leaves out is what it was.
+    const seen = seenAgain(tr);
+    if (seen && tr.state.field(openBlockField, false) === seen.open) return seen.record;
     // Any other edit ends it: typing, a command, a decision, an agent's edit.
     return tr.docChanged ? [] : record;
   },
@@ -693,6 +742,46 @@ const openedDocs = StateField.define<readonly Opened[]>({
       : [...list.slice(-19), entry];
   },
 });
+
+/** A text of this session's, and what was open in it, the last few (`openAsItWas`). */
+interface Seen {
+  doc: Text;
+  open: OpenBlock | null;
+  /** The Returns of `recordField` then: while a block is open, they say what the file holds. */
+  record: readonly Taken[];
+}
+
+const seenDocs = StateField.define<readonly Seen[]>({
+  create: () => [],
+  update(list, tr) {
+    if (startsOver(tr)) return [];
+    const open = tr.state.field(openBlockField, false) ?? null;
+    const record = tr.state.field(recordField, false) ?? [];
+    const last = list.at(-1);
+    if (last && last.doc === tr.newDoc && last.open === open && last.record === record) return list;
+    const entry = { doc: tr.newDoc, open, record };
+    return last?.doc === tr.newDoc ? [...list.slice(0, -1), entry] : [...list.slice(-39), entry];
+  },
+});
+
+/**
+ * What was open in the text the person's own Undo or Redo brings back, when this session had that
+ * text: its open block, where the selection is in it, or null. Undefined where it can't tell (a
+ * text it hadn't, a selection out of the block, an agent's step, which `openedAgain` answers).
+ */
+function openAsItWas(tr: Transaction): OpenBlock | null | undefined {
+  const entry = seenAgain(tr);
+  if (!entry) return undefined;
+  if (entry.open === null) return null;
+  return inOpen(entry.open, tr.newSelection) ? entry.open : undefined;
+}
+
+/** The text of this session's that the person's own Undo or Redo brings back, if it had it. */
+function seenAgain(tr: Transaction): Seen | undefined {
+  if (!tr.docChanged || (!tr.isUserEvent('undo') && !tr.isUserEvent('redo'))) return undefined;
+  if (agentOf(tr) !== null || tr.startState.field(viewModeField, false) === 'raw') return undefined;
+  return tr.startState.field(seenDocs, false)?.findLast((seen) => seen.doc.eq(tr.newDoc));
+}
 
 /** The record of the open document that Undo or Redo of an agent's step has brought back, if it has. */
 function reopened(start: EditorState, tr: Transaction): Opened | null {
@@ -770,7 +859,20 @@ function removal(state: EditorState, open: OpenBlock): ChangeSet | null {
   const n = line.number;
   const tight = tightListAround(state, line);
   if (tight) return going(tight);
-  const other = plainBlank(n - 1) ? n - 1 : plainBlank(n + 1) ? n + 1 : n;
+  // The blank line that goes with it is one of the same quotes, where one is beside it: at a quote's
+  // first line in an item, the line above is the item's and the one below the quote's (`  First.⏎⏎
+  // > ⏎  >⏎  > a`), and the item's taken out made `  >` of it, a change no mark holds (#2088).
+  const quotes = (k: number) => (doc.line(k).text.match(/>/g) ?? []).length;
+  const alike = (k: number) => plainBlank(k) && quotes(k) === quotes(n);
+  const other = alike(n - 1)
+    ? n - 1
+    : alike(n + 1)
+      ? n + 1
+      : plainBlank(n - 1)
+        ? n - 1
+        : plainBlank(n + 1)
+          ? n + 1
+          : n;
   const a = Math.min(n, other);
   const b = Math.max(n, other);
   let from: number;
@@ -864,7 +966,7 @@ function splitRejection(state: EditorState, line: Line, id: string): ChangeSet {
   const text = doc.toString();
   const marker = /^[ \t>]*(?=(?:[-*+]|\d{1,9}[.)])[ \t]*$)/.exec(line.text)?.[0].length ?? 0;
   // The item's parent, and what stands in front of its marker: from a tree that reaches the item.
-  const tree = ensureSyntaxTree(state, line.to, 50) ?? syntaxTree(state);
+  const tree = treeThrough(state, line.to);
   let node: SyntaxNode | null = tree.resolveInner(line.from + marker, 1);
   while (node && node.name !== 'ListItem') node = node.parent;
   let parent: SyntaxNode | null = node?.parent ?? null;
@@ -889,7 +991,10 @@ function splitRejection(state: EditorState, line: Line, id: string): ChangeSet {
 function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
   const { doc } = state;
   if (line.number < 2 || !removableLine(doc, line)) return null;
-  const above = doc.line(line.number - 1);
+  // The breaks Shift-Return wrote again on the line (#2338): lines of only a backslash, which go
+  // with it, up to the line whose break the first one was.
+  let above = doc.line(line.number - 1);
+  while (above.number > 1 && /^[ \t>]*\\$/.test(above.text)) above = doc.line(above.number - 1);
   const parsed = state.field(parsedField, false);
   // The insertion of the author's own that holds the break and the line, whole: its rejection
   // takes the split and the ledger's entries with it. Only markers stand between its opener and
@@ -972,7 +1077,11 @@ function tightListAround(state: EditorState, line: Line): { from: number; to: nu
   // The line below starts an item of a list that the text above is in.
   const marker = /^[ \t>]*(?=(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))/.exec(below.text);
   if (!marker) return null;
-  let item: SyntaxNode | null = syntaxTree(state).resolveInner(below.from + marker[0].length, 1);
+  // The tree through the item below: on the state after a decision it can stop short (#2172).
+  let item: SyntaxNode | null = treeThrough(state, below.from).resolveInner(
+    below.from + marker[0].length,
+    1,
+  );
   while (item && item.name !== 'ListItem') item = item.parent;
   const list = item?.parent;
   if (!item || !list || item.from !== below.from + marker[0].length) return null;
@@ -1139,7 +1248,7 @@ export function takeBack(
   view: EditorView,
   userEvent = 'delete.backward.block',
   place?: (state: EditorState) => number | null,
-  isolate: 'full' | 'before' = 'full',
+  isolate: 'full' | 'before' | 'none' = 'full',
 ): boolean {
   const { state } = view;
   const record = state.field(recordField, false) ?? [];
@@ -1163,7 +1272,8 @@ export function takeBack(
     annotations: [
       trackedEditAnnotation.of(true),
       takeBackAnnotation.of(true),
-      isolateHistory.of(isolate),
+      // ('none': joins the step before it, a take-back that goes on one already made.)
+      ...(isolate === 'none' ? [] : [isolateHistory.of(isolate)]),
     ],
     userEvent,
     scrollIntoView: true,
@@ -1190,6 +1300,30 @@ export function closeOpen(view: EditorView, selection: EditorSelection): boolean
   const back = takeBackSpec(view.state, selection);
   if (!back) return false;
   view.dispatch({ ...back.spec, scrollIntoView: true });
+  return true;
+}
+
+/**
+ * Takes the open block away as an edit in the history, the record ended, for a key that then acts
+ * elsewhere and joins this step (⌘↩ with the open block away from the caret, #2464): one ⌘Z brings
+ * both back, the block as it was. False when nothing is open or it can't go.
+ */
+export function takeAwayForKey(view: EditorView): boolean {
+  const { state } = view;
+  if (!openBlock(state)) return false;
+  const changes = takeBackChanges(state, true);
+  if (!changes) return false;
+  view.dispatch({
+    changes,
+    selection: state.selection.map(changes),
+    effects: [setOpenEffect.of(null), endRecordEffect.of(null)],
+    annotations: [
+      isolateHistory.of('before'),
+      trackedEditAnnotation.of(true),
+      takeBackAnnotation.of(true),
+      Transaction.userEvent.of('delete.selection'),
+    ],
+  });
   return true;
 }
 
@@ -1243,6 +1377,7 @@ export function openBlocks(): Extension {
     openBlockField,
     madeItems,
     openedDocs,
+    seenDocs,
     recordField,
     pointerField,
     reopeningCaret,

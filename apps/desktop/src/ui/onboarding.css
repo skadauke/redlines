@@ -5,28 +5,41 @@
  */
 
 /* Higher than the alert's, and never taller than the Preferences window it is in: its words scroll
-   when they must, and the buttons stay in view (#1323). */
+   when they must, and the buttons stay in view (#1323). Never wider than the window either, at the
+   window's own size (#2232): the width is taken from the window, not from whatever box holds the
+   sheet, and what is in it shrinks to it. Its top stays under the window buttons; its spacing is a
+   little tighter than the alert's, so that the first card, with the line that says where its name
+   came from, fits the 560 by 440 point Preferences window without scrolling (#2232). */
 .rl-sheet.rl-onb {
   display: flex;
   flex-direction: column;
-  width: min(460px, calc(100% - 32px));
-  max-height: calc(100vh - 36px - 12px);
+  width: min(460px, calc(100% - 32px), calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  min-width: 0;
+  max-height: calc(100vh - 36px - 8px);
   margin-top: 36px;
+  padding-top: 14px;
 }
 
 /* What scrolls is clipped at its edge, and a field is as wide as it is: the room around it, taken
    back by the margin so that nothing moves, is where a focused field's outline, the first color's
    ring and a box's are drawn whole (#1868). A field the keys scroll to keeps that room too. */
 .rl-onb-content {
+  min-width: 0;
   min-height: 0;
   margin: -6px;
   padding: 6px;
   overflow-y: auto;
   scroll-padding: 6px;
+  /* Where a Mac shows scroll bars always (a mouse, a remote session), the bar takes its width from
+     the start, and the words and fields are laid out in what is left: never under the bar (#2232). */
+  scrollbar-gutter: stable;
 }
 
 .rl-onb .rl-sheet-buttons {
   flex: none;
+  flex-wrap: wrap;
+  margin-top: 12px;
 }
 
 .rl-onb-step {
@@ -40,27 +53,47 @@
 }
 
 .rl-onb-fields {
-  --rl-onb-fields-gap: 10px;
+  --rl-onb-fields-gap: 8px;
   display: grid;
+  /* Name and handle side by side (#2351); where they came from, and the color, under both. */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: var(--rl-onb-fields-gap);
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .rl-onb-label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 4px;
   color: var(--rl-ink-2);
   font-size: var(--rl-size-ui-small);
+}
+
+/* A field, or the agent's select, is as wide as the card's text and no wider: it shrinks with it. */
+.rl-onb .rl-sheet-field {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .rl-onb-label .rl-sheet-field {
   margin-top: 0;
 }
 
+/* The sample of your color sits close under the swatches it shows. */
+.rl-onb .rl-color-sample {
+  margin-top: 2px;
+}
+
 .rl-onb-note {
   margin-top: 8px;
+  overflow-wrap: anywhere;
   color: var(--rl-ink-2);
   font-size: var(--rl-size-ui-small);
+}
+
+.rl-onb-fields > :nth-child(n + 3) {
+  grid-column: 1 / -1;
 }
 
 .rl-onb-fields .rl-onb-from {
@@ -99,6 +132,8 @@
 .rl-onb-install-words {
   display: grid;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .rl-onb-install-title {
@@ -118,6 +153,131 @@
 
 .rl-onb-skip-all {
   margin-right: auto;
+}
+
+/* The welcome and the offer to try it (#2351): no count, their words in the middle. */
+.rl-onb-centered .rl-onb-content {
+  text-align: center;
+}
+
+.rl-onb-icon {
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 8px;
+}
+
+.rl-onb-centered .rl-onb-title {
+  font-size: 18px;
+}
+
+.rl-onb-tagline,
+.rl-onb-lede {
+  margin: 8px 0 0;
+}
+
+/* The website's red line, in the theme's red: the one accent. */
+.rl-onb-accent {
+  color: var(--rl-red);
+}
+
+.rl-onb-lede {
+  color: var(--rl-ink-2);
+  text-wrap: pretty;
+}
+
+.rl-onb-ahead {
+  margin: 12px 0 0;
+}
+
+/* The agents found, one row each. */
+.rl-onb-agents {
+  display: grid;
+  margin-top: 12px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 7px;
+}
+
+.rl-onb-agent {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+}
+
+.rl-onb-agent + .rl-onb-agent {
+  border-top: 1px solid var(--rl-rule);
+}
+
+.rl-onb-agent-name {
+  font-weight: 700;
+}
+
+.rl-onb-agent-where {
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-onb-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-onb-pick .rl-sheet-field {
+  width: auto;
+  margin-top: 0;
+}
+
+.rl-onb-agents ~ .rl-onb-install {
+  margin-top: 12px;
+}
+
+/* A small page of the document to try, drawn as the editor draws it, in the margin's colors. */
+.rl-onb-paper {
+  margin: 14px auto 0;
+  max-width: 340px;
+  padding: 12px 16px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 7px;
+  background: var(--rl-page, Canvas);
+  text-align: left;
+  font-size: var(--rl-size-ui-small);
+  line-height: 1.45;
+}
+
+.rl-onb-paper-title {
+  font-weight: 700;
+  font-size: var(--rl-size-ui);
+}
+
+.rl-onb-paper p {
+  margin: 6px 0 0;
+}
+
+.rl-onb-paper-bar {
+  padding-left: 8px;
+  border-left: 2px solid var(--rl-onb-author);
+}
+
+.rl-onb-paper ins,
+.rl-onb-paper del {
+  color: var(--rl-onb-author);
+}
+
+.rl-onb-paper ins {
+  text-decoration: underline;
+}
+
+.rl-onb-paper del {
+  text-decoration: line-through;
+}
+
+.rl-onb-paper-turn {
+  color: var(--rl-ink-2);
 }
 
 .rl-tour-target {
@@ -162,14 +322,7 @@
   transform: rotate(225deg);
 }
 
-/* Beside what it points at (the sidebar's tabs): the arrow on the left edge. */
-.rl-tour-card-right::before {
-  top: calc(var(--rl-tour-arrow, 24px) - 5px);
-  left: -6px;
-  transform: rotate(-45deg);
-}
-
-/* With nothing to point at (the palette, which opens in the middle of the window): no arrow. */
+/* With nothing to point at (the last card, or a change that is gone): in the middle, no arrow. */
 .rl-tour-card-free::before {
   display: none;
 }
@@ -195,4 +348,66 @@
 .rl-chat-tip .rl-sheet-buttons {
   flex: none;
   margin: 0;
+}
+
+/* What the person has done of a card's step (#2351): a line when it is done, and the views' ticks. */
+.rl-tour-progress:empty {
+  display: none;
+}
+
+.rl-tour-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.rl-tour-tick {
+  padding: 1px 8px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 10px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-tour-tick::before {
+  content: '○ ';
+}
+
+.rl-tour-tick.is-seen {
+  color: var(--rl-ink);
+}
+
+.rl-tour-tick.is-seen::before {
+  content: '✓ ';
+}
+
+.rl-tour-done {
+  color: var(--rl-ink);
+}
+
+/* The last card stands in the middle of the window, its words centered. */
+.rl-tour-card-last {
+  text-align: center;
+}
+
+.rl-tour-card-last .rl-sheet-buttons {
+  justify-content: center;
+}
+
+/* The keys of the card's buttons while the keys are in the document (#2351). */
+.rl-tour-keys {
+  margin-top: 8px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+/* Words for a screen reader only: the card as it comes, and a view's tick that was seen. */
+.rl-tour-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

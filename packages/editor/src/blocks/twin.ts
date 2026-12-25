@@ -11,7 +11,7 @@
 // change and one step to undo, made before the command's own.
 
 import { isolateHistory } from '@codemirror/commands';
-import { forceParsing, syntaxTree } from '@codemirror/language';
+import { forceParsing } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorSelection, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
@@ -24,8 +24,8 @@ import {
   type TwinKind,
 } from '@redlines/format';
 import { trackedEditAnnotation } from '../tracked/field.ts';
-import { contextFor, rawIsReadOnly, trackingField } from '../tracked/typing.ts';
-import { blockAt, type Span } from './structure.ts';
+import { contextFor, trackingField } from '../tracked/typing.ts';
+import { blockAt, type Span, treeThrough } from './structure.ts';
 
 /** An HTML block with a twin (`twin`), or the reason it has none (`reason`). */
 export interface TwinHere {
@@ -59,7 +59,7 @@ function findTwin(state: EditorState, pos: number): TwinHere | null {
   if (pos < 0 || pos > state.doc.length) return null;
   // Most positions are not in HTML at all: look at the syntax tree before reading blocks.
   for (
-    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1);
+    let node: SyntaxNode | null = treeThrough(state, pos).resolveInner(pos, -1);
     ;
     node = node.parent
   ) {
@@ -80,12 +80,8 @@ function findTwin(state: EditorState, pos: number): TwinHere | null {
   }
   const { kind } = read.twin;
   if (block.containers.length > 0) return { lines: block.lines, kind, reason: IN_CONTAINER };
-  if (rawIsReadOnly(state)) return { lines: block.lines, kind, reason: RAW };
   return { lines: block.lines, kind, twin: read.twin };
 }
-
-const RAW =
-  'Raw is read-only while Track Changes is on. Turn Track Changes off to change this HTML as Markdown.';
 
 /** Why a structure command can't run at the caret because of the HTML it is in, or undefined. */
 export function twinReason(state: EditorState, kinds: readonly TwinKind[]): string | undefined {

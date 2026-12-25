@@ -5,6 +5,7 @@
 // unless the host sets --rl-caret.
 
 import { EditorView } from '@codemirror/view';
+import { markPx } from './handles.ts';
 
 /** The advance of one monospace (Cousine) character, which lines list text up with its source. */
 const MONO = '0.6em';
@@ -110,6 +111,15 @@ function spaceRules(): ThemeSpec {
     const above = { paddingTop: `calc(${space(kind)} + var(--rl-above, 0px))` };
     rules[`.cm-line.rl-space-${kind}`] = above;
     rules[`.rl-struck.rl-space-${kind}, .rl-struck > .rl-space-${kind}`] = above;
+    if (kind === 'h1' || kind === 'heading') {
+      // Blocks struck under a heading, above the line that took its place (a list replaced whole):
+      // the heading's space is above them, and the line under them is a block apart from them, as
+      // the old and the new are (#2193). The line keeps the class the text alone would give it.
+      rules[`.rl-struck-blocks:has(+ .cm-line.rl-space-${kind}) > .rl-struck:first-child`] = above;
+      rules[`.rl-struck-blocks + .cm-line.rl-space-${kind}`] = {
+        paddingTop: `calc(${space('block')} + var(--rl-above, 0px))`,
+      };
+    }
     rules[`.cm-line.rl-space-${kind}-below`] = { paddingBottom: space(kind) };
     // A table under a table: the space is room above the second table's first row, in its box,
     // with the room a table keeps above itself and the room that stood around the space while it
@@ -316,12 +326,14 @@ export const baseThemeSpec: ThemeSpec = {
       'radial-gradient(circle at 2px 1.5px, var(--rl-grammar) 1px, transparent 1.4px)',
   },
   '.rl-h-del, .rl-h-s, .rl-h-strike': { textDecoration: 'line-through' },
+  // The chip of an element GitHub drops grows with the text it stands in, as the margin notes do:
+  // 13 px at 100%, 26 px at 200% (#2029).
   '.rl-html-chip': {
     display: 'inline-block',
-    fontSize: 'var(--rl-size-ui-small)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
     color: 'var(--rl-ink-2)',
     backgroundColor: 'var(--rl-tint)',
-    borderRadius: '5px',
+    borderRadius: 'calc(5px * var(--rl-note-scale, 1))',
     padding: '0 0.4em',
     cursor: 'default',
   },
@@ -603,6 +615,17 @@ export const baseThemeSpec: ThemeSpec = {
   '.cm-line .cm-widgetBuffer:has(+ .rl-image-own), .cm-line .rl-image-own + .cm-widgetBuffer': {
     position: 'absolute',
   },
+  // In a list item, on a line an item's indentation starts, and in a quote, the bullet, the
+  // indentation or the hidden `>` is drawn before the picture: as a block, the picture made a line box
+  // of them above it, and stood a line too low (#2332). There it fills the rest of the line, beside
+  // them.
+  '.cm-line.rl-hang > .rl-image-own, .cm-line.rl-li > .rl-image-own, .cm-line.rl-quote > .rl-image-own':
+    {
+      display: 'inline-block',
+      width: '100%',
+      boxSizing: 'border-box',
+      verticalAlign: 'top',
+    },
   '.rl-image-own.rl-image-center': { textAlign: 'center' },
   '.rl-image-own.rl-image-right': { textAlign: 'right' },
   '.rl-image-frame': {
@@ -635,7 +658,7 @@ export const baseThemeSpec: ThemeSpec = {
     position: 'absolute',
     top: '0',
     bottom: '0',
-    width: '14px',
+    width: markPx(14),
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -654,8 +677,8 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-image-handle::before': {
     content: '""',
     boxSizing: 'border-box',
-    width: '6px',
-    height: '32px',
+    width: markPx(6),
+    height: markPx(32),
     maxHeight: '60%',
     border: '1px solid var(--rl-ink-3)',
     borderRadius: '3px',
@@ -671,16 +694,18 @@ export const baseThemeSpec: ThemeSpec = {
   },
   '.rl-image-frame:hover .rl-image-handle, .rl-image:not(.rl-image-own):hover .rl-image-handle, .rl-image-resizing .rl-image-handle':
     { opacity: '1' },
+  // The handles' lengths follow the text size within limits (`markPx`, #2357); their lines don't.
   // The object handle of a picture on a line of its own (#1883), the table's at its top left: a
   // 24 px reach outside the corner, whose 20 px square is drawn as every handle is (#1893), with six
-  // dots. Hidden, it takes no press: shown with the resize handles, and with the keyboard's focus.
+  // dots. Hidden, it takes no press: shown with the resize handles. It takes no focus, as the
+  // table's doesn't: the keyboard selects and moves a picture without it.
   '.rl-image-move': {
     position: 'absolute',
     right: '100%',
     bottom: '100%',
     boxSizing: 'border-box',
-    width: '24px',
-    height: '24px',
+    width: markPx(24),
+    height: markPx(24),
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -700,7 +725,12 @@ export const baseThemeSpec: ThemeSpec = {
     borderRadius: '6px',
     backgroundColor: 'var(--rl-card)',
   },
-  '.rl-image-move svg': { position: 'relative', pointerEvents: 'none' },
+  '.rl-image-move svg': {
+    position: 'relative',
+    width: markPx(8),
+    height: markPx(12),
+    pointerEvents: 'none',
+  },
   '.rl-image-move:hover': { color: 'var(--rl-ink)' },
   '.rl-image-move:hover::before': {
     backgroundColor: 'var(--rl-pressed)',
@@ -711,14 +741,22 @@ export const baseThemeSpec: ThemeSpec = {
     backgroundColor: 'var(--rl-ink-2)',
     borderColor: 'var(--rl-ink-2)',
   },
-  '.rl-image-move:focus-visible': { outline: 'none' },
-  '.rl-image-move:focus-visible::before': {
-    outline: '2px solid var(--rl-ink)',
-    outlineOffset: '1px',
+  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move': {
+    opacity: '1',
+    pointerEvents: 'auto',
   },
-  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move, .rl-image-move:focus-visible':
-    { opacity: '1', pointerEvents: 'auto' },
   '.rl-image-resizing .rl-image-move': { opacity: '0', pointerEvents: 'none' },
+  // Among a paragraph's words a picture is no block: nothing moves it. In a list item's line it moves
+  // the item (#2333).
+  '.cm-line:not(.rl-hang) .rl-image:not(.rl-image-own) .rl-image-move': { display: 'none' },
+  // In a line of an item's text, the line above is the item's: the handle goes in the picture's
+  // top left corner, over nothing but the picture.
+  '.cm-line.rl-hang .rl-image:not(.rl-image-own) .rl-image-move': {
+    right: 'auto',
+    bottom: 'auto',
+    top: '2px',
+    left: '2px',
+  },
   // During a crop the picture's own handles go: the crop's are the only ones (#1893).
   '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
@@ -744,6 +782,9 @@ export const baseThemeSpec: ThemeSpec = {
     fontSize: 'var(--rl-size-ui-small)',
     lineHeight: '1.4',
     whiteSpace: 'nowrap',
+    // A list item's line hangs its text with a negative indent, which the pill would take on: its
+    // text far to the left of it, the pill as narrow as its padding (#2335).
+    textIndent: '0',
     pointerEvents: 'none',
   },
 
@@ -754,6 +795,10 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-hang': {
     paddingLeft: `calc(var(--rl-hang) * ${MONO})`,
     textIndent: `calc(var(--rl-hang) * -${MONO})`,
+  },
+  // An item in a quote (#2505) hangs after the quote's bar and padding, as it does at the margin.
+  '.rl-quote.rl-hang': {
+    paddingLeft: `calc(var(--rl-quote-in) + var(--rl-hang) * ${MONO})`,
   },
   // A box in a list item (a Quarto callout, #1538; code and a quote, #1551): it starts where the
   // item's text does, `--rl-box` columns in at the text's size (a heading's columns are wider), and
@@ -1118,17 +1163,38 @@ export const baseThemeSpec: ThemeSpec = {
   // One tint for every selection: over a row or a column a change has made (the author's tint, which
   // an inserted row's cells and an inserted column's have), the selection's blue wins and the text
   // keeps the readable ink (#522).
+  // An inserted column's tint is a background image of its own (#2280, `tracked/decorations.ts`),
+  // which the plainer rule above loses to: the selection's image is given again here, where it
+  // outranks every tint, with the column's tinted gap (its box shadow) taken away (#2453).
   '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
     backgroundColor: 'transparent',
+    backgroundImage: 'linear-gradient(Highlight, Highlight)',
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: '0 0',
+    backgroundSize: `calc(100% - ${s(8)}) 100%`,
+    boxShadow: 'none',
     color: 'HighlightText',
     textDecorationColor: 'currentColor',
   },
+  '&.rl-cell-selecting .rl-trow > .rl-tc:last-child:has(.rl-sel)': { backgroundSize: '100% 100%' },
+  // Simple draws an inserted column as its author's color alone (`rl-ins-col-plain`), which the
+  // selection's ink takes: selected, the column's dividing line at its left is drawn in that color,
+  // 2 px wide, as the change bar in the margin is, so that it still reads as pending (#2193). Each
+  // row's cell draws its piece of the line, and the pieces meet down the column. A first column has
+  // no dividing line: its bar is at its left edge.
+  '&.rl-cell-selecting .rl-trow > .rl-tc.rl-ins-col-plain:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::after':
+    { borderLeft: '2px solid var(--rl-color)' },
+  '&.rl-cell-selecting .rl-trow > .rl-tc.rl-ins-col-plain:nth-child(1 of .rl-tc):has(.rl-sel)': {
+    boxShadow: 'inset 2px 0 0 var(--rl-color)',
+  },
   // The same for a change inside a selected cell (inserted, deleted or formatted text): its author's
   // color on the selection's blue would be unreadable, so it takes the ink as the cell's text does.
-  '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel) :is(.rl-ins, .rl-del, .rl-fmt)': {
-    color: 'inherit',
-    textDecorationColor: 'currentColor',
-  },
+  // (Simple's inserted text, `rl-ins-plain`, is colored and nothing more: it takes the ink too.)
+  '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel) :is(.rl-ins, .rl-ins-plain, .rl-del, .rl-fmt)':
+    {
+      color: 'inherit',
+      textDecorationColor: 'currentColor',
+    },
   '.rl-sel': { color: 'inherit' },
   // The text highlight stays out of the table's rows while cells are selected: the cells are the
   // selection. The page's own highlight of the text between the first and the last cell reached
@@ -1169,6 +1235,7 @@ export const baseThemeSpec: ThemeSpec = {
       backgroundColor: INACTIVE_SELECTION,
     },
   '&:not(.cm-focused):not(:focus-within).rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
+    backgroundImage: `linear-gradient(${INACTIVE_SELECTION}, ${INACTIVE_SELECTION})`,
     color: 'inherit',
   },
   '&:not(.cm-focused):not(:focus-within) .rl-th .rl-tc:has(.rl-sel)': { color: 'var(--rl-ink-2)' },

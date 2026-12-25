@@ -199,6 +199,44 @@ function click(editor: Editor, x: number, y: number, init: MouseEventInit = {}):
   return down.defaultPrevented;
 }
 
+/**
+ * Where a press at (x, y) was prevented on its way down: not yet at the window, and already at the
+ * document, where only capture listeners added before this one have heard it. The window's context
+ * menu adds its own there at start and prevents the right-click's presses only (button 2, and a
+ * Control-click on a Mac), never a plain press: a press prevented there as a right-click's press is
+ * and a plain one is not was prevented by it.
+ */
+function pressedThrough(
+  editor: Editor,
+  x: number,
+  y: number,
+  init: MouseEventInit,
+): { prevented: boolean; byTheContextMenu: boolean } {
+  // The two presses that only compare go no further than the document, so the bar never hears them.
+  const at = (more: MouseEventInit, stop = false) => {
+    let window_ = false;
+    let doc = false;
+    const onWindow = (event: Event) => (window_ = event.defaultPrevented);
+    const onDocument = (event: Event) => {
+      doc = event.defaultPrevented;
+      if (stop) event.stopImmediatePropagation();
+    };
+    window.addEventListener('mousedown', onWindow, true);
+    document.addEventListener('mousedown', onDocument, true);
+    const prevented = click(editor, x, y, more);
+    window.removeEventListener('mousedown', onWindow, true);
+    document.removeEventListener('mousedown', onDocument, true);
+    return { prevented, early: !window_ && doc };
+  };
+  const press = at(init);
+  const right = at({ button: 2, buttons: 2 }, true);
+  const plain = at({}, true);
+  return {
+    prevented: press.prevented,
+    byTheContextMenu: press.early && right.early && !plain.early,
+  };
+}
+
 async function open(editor: Editor, view: 'clean' | 'simple' | 'redlines' | 'raw'): Promise<void> {
   editor.setTracking(false, { inFile: false });
   editor.reloadDoc(DOC);
@@ -360,7 +398,13 @@ const CHECKS: { name: string; run: (editor: Editor) => Promise<Result> }[] = [
         { shiftKey: true },
         { ctrlKey: true },
       ]) {
-        if (click(editor, target.x, target.y, init) || editor.getUiState().view !== 'simple') {
+        // A Control-click on a Mac is the right-click's press: the window's context menu takes it
+        // on its way down, at the document, and keeps it from moving the selection
+        // (`ui/context-menu.ts`, #1575). So it may come back prevented, but only if the context
+        // menu prevented it, before it reached the bar; the bar doesn't take it either way.
+        const way = pressedThrough(editor, target.x, target.y, init);
+        const taken = way.prevented && !('ctrlKey' in init && way.byTheContextMenu);
+        if (taken || editor.getUiState().view !== 'simple') {
           problems['modifier'] = Object.keys(init)[0];
         }
       }

@@ -44,6 +44,10 @@ pub(crate) const ABOUT_WINDOW: &str = "about";
 /// holds no document either.
 pub(crate) const OPENCLAW_SETUP_WINDOW: &str = "openclaw-setup";
 
+/// The label of the first run's window (`src/welcome/main.ts`, #2350): the onboarding's welcome,
+/// three questions and offer to try it (#2351), by themselves. It holds no document either.
+pub(crate) const WELCOME_WINDOW: &str = "welcome";
+
 /// How the labels of the document windows opened after the main one begin: `doc-1`, `doc-2` and
 /// on (`Registry::next_label`).
 const DOCUMENT_LABEL: &str = "doc-";
@@ -54,10 +58,15 @@ pub(crate) fn is_document_window(label: &str) -> bool {
     label == MAIN_WINDOW || label.starts_with(DOCUMENT_LABEL)
 }
 
-/// The windows that hold no document and stay while the app runs: Preferences, About and the
-/// OpenClaw setup. The app quits when its last window is gone, so these close with the last document
+/// The windows that hold no document and stay while the app runs: Preferences, About, the
+/// OpenClaw setup and the first run's window. The app quits when its last window is gone, so these close with the last document
 /// window, or they would keep it running behind a menu bar that can do nothing.
-const WITHOUT_DOCUMENT: [&str; 3] = [PREFERENCES_WINDOW, ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW];
+const WITHOUT_DOCUMENT: [&str; 4] = [
+    PREFERENCES_WINDOW,
+    ABOUT_WINDOW,
+    OPENCLAW_SETUP_WINDOW,
+    WELCOME_WINDOW,
+];
 
 /// The windows to close now that the window `closed` is gone and no document window is left: those
 /// without a document, but for `closed` itself.
@@ -109,6 +118,11 @@ pub struct WindowStart {
     /// (`Entry::untouched`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     acknowledgements: bool,
+    /// The window shows Welcome to Redlines (#2351): the app's own document to try it in, which its
+    /// page ships. It can be edited, but it has no file and never has unsaved edits, so no question
+    /// is asked about it, and a file the app is given doesn't take its place (`Entry::untouched`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    welcome: bool,
 }
 
 impl WindowStart {
@@ -129,6 +143,7 @@ impl WindowStart {
             text,
             session: false,
             acknowledgements: false,
+            welcome: false,
         })
     }
 }
@@ -171,8 +186,10 @@ impl Entry {
         self.path.is_none()
             && !self.dirty
             && (self.reported || self.start.text.is_none())
-            // The acknowledgements are something to read, though no file holds them.
+            // The acknowledgements are something to read, and Welcome to Redlines something to try,
+            // though no file holds them.
             && !self.start.acknowledgements
+            && !self.start.welcome
     }
 
     /// A window opened for text, in the first moments before its page has said what it holds. The
@@ -294,6 +311,15 @@ impl Registry {
         self.entries
             .iter()
             .find(|entry| entry.start.acknowledgements)
+            .map(|entry| entry.label.clone())
+    }
+
+    /// The window that shows Welcome to Redlines, if one is open and still shows it: there is only
+    /// ever one. A window whose copy was saved holds a file of the person's, and is no longer it.
+    fn welcome(&self) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|entry| entry.start.welcome && entry.path.is_none())
             .map(|entry| entry.label.clone())
     }
 
@@ -738,6 +764,30 @@ pub fn open_acknowledgements(app: AppHandle) -> Result<(), String> {
         .map_err(|error| format!("Can't open the acknowledgements: {error}"))
 }
 
+/// Opens Welcome to Redlines in a window of its own, or brings it forward: there is only ever one
+/// (#2351). Help › Welcome to Redlines opens it when the window it is chosen in holds a document;
+/// an untouched window shows it itself. Its page makes the document from the text it ships
+/// (`WindowStart::welcome`). One call at a time, as `open_acknowledgements`.
+#[tauri::command(async)]
+pub fn open_welcome_document(app: AppHandle) -> Result<(), String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let open = app.state::<Windows>().lock().welcome();
+    if let Some(label) = open {
+        bring_forward(&app, &label);
+        return Ok(());
+    }
+    let start = WindowStart {
+        welcome: true,
+        ..WindowStart::default()
+    };
+    open_document_window(&app, start)
+        .map(|_| ())
+        .map_err(|error| format!("Can't open Welcome to Redlines: {error}"))
+}
+
 /// What this window was opened for, as often as its page asks: a page that reloads starts with the
 /// same text as before (`WindowStart::text`).
 #[tauri::command]
@@ -819,12 +869,20 @@ pub fn quit_all(app: AppHandle) {
         }
         return;
     }
+    remember_for_next_version(&app);
     if app.state::<Windows>().lock().finish_asking() {
         #[cfg(target_os = "macos")]
         macos::answer(true);
     } else {
         app.exit(0);
     }
+}
+
+/// The app is quitting, every window having answered: the files its windows hold are written down
+/// for a new version's first launch to open again (`reopen.rs`).
+fn remember_for_next_version(app: &AppHandle) {
+    let documents = app.state::<Windows>().documents();
+    crate::reopen::remember(app, documents);
 }
 
 /// A window said Cancel, or couldn't ask: the app keeps running, and macOS, if it asked, hears so.
@@ -944,6 +1002,8 @@ pub mod macos {
         }
         let asking = app.state::<Windows>().lock().begin_terminating();
         let Some(asking) = asking else {
+            // Nothing unsaved, or every window has answered: the app goes.
+            super::remember_for_next_version(app);
             return NSApplicationTerminateReply::TerminateNow;
         };
         if let Err(error) = app.emit_to(asking.as_str(), "quit-requested", ()) {
@@ -1109,6 +1169,7 @@ mod tests {
             PREFERENCES_WINDOW,
             ABOUT_WINDOW,
             OPENCLAW_SETUP_WINDOW,
+            WELCOME_WINDOW,
             question,
             "",
             "doc",
@@ -1131,22 +1192,31 @@ mod tests {
             let closing: Vec<_> = left_behind(last).collect();
             assert_eq!(
                 closing,
-                [PREFERENCES_WINDOW, ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW],
+                [
+                    PREFERENCES_WINDOW,
+                    ABOUT_WINDOW,
+                    OPENCLAW_SETUP_WINDOW,
+                    WELCOME_WINDOW
+                ],
                 "{last}"
             );
         }
         // One of them closing last has nothing more to close but the others.
         assert_eq!(
             left_behind(PREFERENCES_WINDOW).collect::<Vec<_>>(),
-            [ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW]
+            [ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW, WELCOME_WINDOW]
         );
         assert_eq!(
             left_behind(ABOUT_WINDOW).collect::<Vec<_>>(),
-            [PREFERENCES_WINDOW, OPENCLAW_SETUP_WINDOW]
+            [PREFERENCES_WINDOW, OPENCLAW_SETUP_WINDOW, WELCOME_WINDOW]
         );
         assert_eq!(
             left_behind(OPENCLAW_SETUP_WINDOW).collect::<Vec<_>>(),
-            [PREFERENCES_WINDOW, ABOUT_WINDOW]
+            [PREFERENCES_WINDOW, ABOUT_WINDOW, WELCOME_WINDOW]
+        );
+        assert_eq!(
+            left_behind(WELCOME_WINDOW).collect::<Vec<_>>(),
+            [PREFERENCES_WINDOW, ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW]
         );
     }
 
@@ -1178,6 +1248,32 @@ mod tests {
         let capability: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/about.json")).unwrap();
         assert_eq!(capability["windows"], serde_json::json!([ABOUT_WINDOW]));
+    }
+
+    #[test]
+    fn the_first_run_is_a_window_of_its_own_that_opens_hidden_with_a_capability_of_its_own() {
+        // `open_welcome` builds it from the config, hidden: its page sizes it to its screen and
+        // shows it once it is styled (src/welcome/main.ts, #2350). It is not Preferences.
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let window = config["app"]["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|window| window["label"] == WELCOME_WINDOW)
+            .expect("the first run has a window in tauri.conf.json");
+        assert_eq!(window["url"], "welcome.html");
+        assert_eq!(window["title"], "Welcome to Redlines");
+        assert_eq!(window["hiddenTitle"], true);
+        assert_eq!(window["visible"], false);
+        for fixed in ["resizable", "minimizable", "maximizable"] {
+            assert_eq!(window[fixed], false, "{fixed}");
+        }
+        let page = include_str!("../../welcome.html");
+        assert!(page.contains("<title>Welcome to Redlines</title>"), "{page}");
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/welcome.json")).unwrap();
+        assert_eq!(capability["windows"], serde_json::json!([WELCOME_WINDOW]));
     }
 
     #[test]
@@ -1457,6 +1553,30 @@ mod tests {
         assert_eq!(registry.acknowledgements(), None);
     }
 
+    fn opened_for_welcome() -> WindowStart {
+        WindowStart {
+            welcome: true,
+            ..WindowStart::default()
+        }
+    }
+
+    #[test]
+    fn welcome_to_redlines_is_found_until_its_copy_is_saved_and_takes_no_file() {
+        let mut registry = registry_of(&["main"]);
+        assert_eq!(registry.welcome(), None);
+        registry.add("doc-1", opened_for_welcome());
+        registry.report("doc-1", None, false);
+        assert_eq!(registry.welcome().as_deref(), Some("doc-1"));
+        assert_eq!(registry.start("doc-1"), opened_for_welcome());
+        // A file given to the app goes to a window of its own, not in its place.
+        let routed = registry.route(vec![allowed("/docs/a.md")]);
+        assert_eq!(routed.to_open, ["/docs/a.md"]);
+        assert!(routed.to_tell.is_empty());
+        // Saved as a file of the person's, it is an ordinary document, and Help opens another.
+        registry.report("doc-1", Some("/docs/welcome.md".to_owned()), false);
+        assert_eq!(registry.welcome(), None);
+    }
+
     #[test]
     fn the_acknowledgements_window_is_no_empty_window_for_a_file_to_take() {
         let mut registry = Registry::default();
@@ -1638,6 +1758,7 @@ mod tests {
                 text: None,
                 session: false,
                 acknowledgements: false,
+                welcome: false,
             })
         );
         assert_eq!(
@@ -1790,6 +1911,7 @@ mod tests {
                 text: None,
                 session: false,
                 acknowledgements: false,
+                welcome: false,
             })
             .unwrap(),
             serde_json::json!({ "path": "/docs/a.md", "line": 7, "text": null })
@@ -1803,6 +1925,11 @@ mod tests {
                 "text": null,
                 "acknowledgements": true,
             })
+        );
+        // And a window opened for Welcome to Redlines (#2351).
+        assert_eq!(
+            serde_json::to_value(opened_for_welcome()).unwrap(),
+            serde_json::json!({ "path": null, "line": null, "text": null, "welcome": true })
         );
         assert_eq!(
             serde_json::to_value(opened_for_text(ANSWER)).unwrap(),

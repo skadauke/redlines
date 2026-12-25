@@ -504,11 +504,13 @@ describe('pastes that are not list items go in as text', () => {
         on: { newest: '- one⏎- two⏎- a⏎⏎more⏎' },
       },
       {
+        // The lines after the first stay in the item, as the same lines pasted as Markdown do
+        // (#2191): the items are the item's own list.
         name: 'a paragraph and then items: the first line is text at the caret',
         doc: '- one⏎- two‸⏎',
         paste: 'more⏎⏎- a',
-        off: { file: '- one⏎- twomore⏎⏎- a⏎' },
-        on: { newest: '- one⏎- twomore⏎⏎- a⏎' },
+        off: { file: '- one⏎- twomore⏎⏎  - a⏎' },
+        on: { newest: '- one⏎- twomore⏎⏎  - a⏎' },
       },
       {
         name: 'list items into a paragraph outside any list (a follow-up, #510)',
@@ -613,7 +615,7 @@ describe('pasting next to bare markers, other paragraphs, pending changes and ot
         doc: '```⏎x‸⏎```⏎',
         paste: '- a',
         off: { file: '```⏎x- a⏎```⏎' },
-        on: { newest: '```⏎x- a⏎```⏎⏎' },
+        on: { newest: '```⏎x- a⏎```⏎' },
       },
     ]),
   );
@@ -658,14 +660,14 @@ describe('what follows a pasted list, where the parse is behind (#2091)', () => 
     });
   const pasted = pastedItems('- pqa\n\npqc')!;
 
-  it('goes after the list, far down a long document', () => {
+  it('goes after the last pasted item, far down a long document', () => {
     expect(pasted.at(-1)?.trailing).toEqual(['pqc']);
     const doc = `${above}- one\n- two\n`;
     const rest = planRest(stateOf(doc, doc.indexOf('two') + 3), pasted);
     expect(rest?.changes).toEqual([{ from: doc.length - 1, insert: '\n\npqc' }]);
   });
 
-  it('goes after the list where the tree is not had in time, never dropped', () => {
+  it('goes after the item where the tree is not had in time, never dropped', () => {
     for (const [tail, at, insert] of [
       ['- one\n- two\n', '- one\n- two'.length, '\n\npqc'],
       [
@@ -673,11 +675,8 @@ describe('what follows a pasted list, where the parse is behind (#2091)', () => 
         '- one\n- two\n  more\n\n  - deep'.length,
         '\n\npqc',
       ],
-      [
-        '- one\n- two\nlazy\n- three\nAfter.\n',
-        '- one\n- two\nlazy\n- three\nAfter.'.length,
-        '\n\npqc',
-      ],
+      // After the item the caret's text ended in, its lazy line with it; the next item after it.
+      ['- one\n- two\nlazy\n- three\nAfter.\n', '- one\n- two\nlazy'.length, '\n\npqc\n'],
       ['> - one\n> - two\n>\n> In the quote.\n', '> - one\n> - two'.length, '\n>\n> pqc'],
     ] as const) {
       const doc = above + tail;

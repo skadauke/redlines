@@ -74,8 +74,8 @@ and when, and the comment threads, are in a block at the end of the file.
 - **The window.** The title bar is the page: the text scrolls under it, the document icon next to
   the name drags the file, a double-click on the name renames it, and the view button (a page that shows the view) and the pen switch
   Clean and Redlines and turn Track Changes on and off. A small word count sits in the lower right
-  corner. No toolbar sits on the page: it opens from the wrench in the title bar, on right-click and from
-  the keyboard (⇧⌘P), and goes away again; Highlight is ⇧⌘H.
+  corner. No toolbar sits on the page: it opens on right-click and from the keyboard (⇧⌘P), and goes
+  away again, unless Preferences keeps it docked; Highlight is ⇧⌘H.
 - **Reviewing.** The View menu lists Clean, Redlines and Plain. A click on a change bar, or View ›
   Simple Look, switches Redlines to its simple look; a note's Accept and Reject there decide in
   place, and say what they decide. Notes in the rail follow the view, level with the text on the
@@ -254,7 +254,8 @@ the app reloads a file that changed on disk, and keeps your unsaved edits if you
 - **[Format](docs/format.md):** how tracked changes, comments and history are stored in a Markdown
   file.
 - **[Hardening](docs/hardening.md):** what the format is built to hold, what holds it, what is known
-  not to hold, and how to add a rule without loosening one.
+  not to hold, and how to add a rule without loosening one. [How an edit is checked](docs/soundness.md)
+  walks one edit through it, with the commands to run.
 - **[Releasing](docs/releasing.md):** how a release is built, signed and published, and how the app
   updates itself.
 

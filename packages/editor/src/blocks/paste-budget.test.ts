@@ -11,7 +11,11 @@ vi.mock('@codemirror/language', async (importOriginal) => {
   const language = await importOriginal<typeof import('@codemirror/language')>();
   return {
     ...language,
-    ensureSyntaxTree: (_state: unknown, _upto: number, timeout = 50) => {
+    ensureSyntaxTree: (...args: Parameters<typeof language.ensureSyntaxTree>) => {
+      const timeout = args[2] ?? 50;
+      // A reader that waits for the parse through its block (`treeThrough`, #2115) gets it: it
+      // has no budget to take from the paste's.
+      if (timeout === Infinity) return language.ensureSyntaxTree(...args);
       clock.given.push(timeout);
       clock.now += timeout;
       return null;
@@ -57,17 +61,18 @@ describe('one paste, one budget for the parser (#2091)', () => {
         spent,
       } = paste(doc, doc.indexOf('two') + 3, '- pqa\n- pqb\n\npqc', tracking);
       // The paste's own waits come to the budget at most; each of the editor's other readers of the
-      // tree (a block at a position) gives the parser at most 50 ms, as a key does.
+      // tree with a budget gives the parser at most 50 ms.
       const own = clock.given.filter((ms) => ms !== 50);
       expect(own.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(PARSE_BUDGET);
       expect(own.slice(1).every((ms) => ms === 0)).toBe(true);
       expect(spent).toBeLessThanOrEqual(
         PARSE_BUDGET + 50 * clock.given.filter((ms) => ms === 50).length,
       );
-      // The items went in as items, and what followed the list after it: no text pasted as it is.
+      // The items went in as items, and what followed them right after them, the rest of the list
+      // after it (#2342): no text pasted as it is.
       expect(pasted).toBe(true);
       expect(after.replace(/<!--[^]*?-->/g, '')).toContain(
-        '- two\n- pqa\n- pqb\n- three\n\npqc\n\nAfter.',
+        '- two\n- pqa\n- pqb\n\npqc\n\n- three\n\nAfter.',
       );
     });
   }

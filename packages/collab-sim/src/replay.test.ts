@@ -1,6 +1,9 @@
+// @not-whole-tree: the fuzz row's process runs replay-session.ts, which imports what this file imports; and the row runs only in the deep run, on every suite
 // The no-host replay merge: replicas that know the same intents have the same text, whatever order
 // they heard them in.
 
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { replayText, runReplay } from './replay.ts';
 import type { ReplayConfig } from './replay.ts';
@@ -10,6 +13,7 @@ import { makeIntent, WORKLOADS } from './workloads.ts';
 import type { Intent } from './intents.ts';
 
 const fuzz = Number(process.env['REDLINES_FUZZ'] ?? 0);
+const session = fileURLToPath(new URL('./replay-session.ts', import.meta.url));
 const SMOKE: Partial<ReplayConfig> = { clients: 3, ops: 8 };
 
 test('the text of a set of intents does not depend on the order they are given in', () => {
@@ -64,18 +68,40 @@ test.each(WORKLOADS)(
 
 test.skipIf(fuzz === 0)(
   'fuzz: replay sessions of every workload settle and converge',
-  // A synchronous run can't be stopped by its timeout, only marked after it ends: give it the deep
-  // run's own limit (deep.yml), so that a slow runner doesn't fail a run that passed.
+  // Each session runs in a process of its own (replay-session.ts), stopped when it takes far longer
+  // than the others: a session that never ends (#2629) fails the row with its name in minutes, not
+  // at the deep run's own limit (deep.yml), which the row's timeout still is.
   { timeout: 19_800_000 },
   () => {
     // REDLINES_FUZZ is the number of sessions in all, spread evenly over the workloads.
     const perCell = Math.ceil(fuzz / WORKLOADS.length);
+    const times: number[] = [];
     for (const workload of WORKLOADS) {
       for (let n = 0; n < perCell; n++) {
-        const result = runReplay({ seed: seedFor(9, n), workload });
-        const codes = new Set(result.violations.map((v) => v.code));
-        expect(codes.has('crash'), `${workload}/${n}`).toBe(false);
-        expect(codes.has('stuck'), `${workload}/${n}`).toBe(false);
+        // Ten times the median session so far, and never less than 15 minutes: the slowest honest
+        // session takes about a minute on a Mac, and a runner several times slower must not fail
+        // it as a hang, while a session that never ends still fails within 15 minutes, by name.
+        const sorted = [...times].sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+        const bound = Math.max(900_000, 10 * median);
+        const start = Date.now();
+        const run = spawnSync(process.execPath, [session, workload, String(n)], {
+          encoding: 'utf8',
+          timeout: bound,
+          maxBuffer: 1 << 24,
+        });
+        times.push(Date.now() - start);
+        expect(
+          run.error?.message,
+          `${workload}/${n} did not end within ${bound} ms`,
+        ).toBeUndefined();
+        expect(run.status, `${workload}/${n}: ${run.stderr.slice(-2000)}`).toBe(0);
+        const result = JSON.parse(run.stdout.trim().split('\n').at(-1) ?? '{}') as {
+          codes: string[];
+          converged: boolean;
+        };
+        expect(result.codes.includes('crash'), `${workload}/${n}`).toBe(false);
+        expect(result.codes.includes('stuck'), `${workload}/${n}`).toBe(false);
         expect(result.converged, `${workload}/${n}`).toBe(true);
       }
     }

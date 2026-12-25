@@ -117,11 +117,12 @@ async function checks(
     !!rect && Math.abs(rect.left - at.x) <= 1 && Math.abs(rect.top - at.y) <= 1 && inWindow(rect),
     { at, rect: plain(rect) },
   );
+  // The word is in an insertion, and a right-click in a change selects the whole change (#1576).
   report(
-    'right-click-selects-the-word',
+    'right-click-selects-the-change-the-word-is-in',
     view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to) ===
-      'comments',
-    view.state.selection.main,
+      ' and comments',
+    view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
   );
   const items = [...(palette?.querySelectorAll<HTMLElement>('.rl-toolbar-item') ?? [])];
   const commands = items.map((item) => item.dataset['command']);
@@ -221,6 +222,16 @@ async function checks(
   await sleep(50);
   report('esc-closes-the-palette', query<HTMLElement>('.rl-toolbar')?.hidden === true);
 
+  // A right-click on a plain word, in no change, selects the word (the row above is a word in a
+  // change, which selects the change, #1576).
+  const plainWord = word('every', 'Redlines shows').getBoundingClientRect();
+  rightClick(Math.round(plainWord.left + 10), Math.round(plainWord.top + plainWord.height / 2));
+  await sleep(150);
+  const chosen = view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
+  report('right-click-selects-a-plain-word', chosen === 'every', chosen);
+  escape();
+  await sleep(50);
+
   // No handle: nothing is drawn at the bottom center, and the palette stays hidden until summoned.
   report('no-handle-at-the-bottom', query<HTMLElement>('.rl-toolbar-handle') === null);
 
@@ -302,10 +313,12 @@ async function checks(
         ),
       },
     );
+    // The field offers the answer's suggested next question in its gray (#1591): the page's
+    // scripted agent suggests this one (`dev-agents.ts`).
     report(
       'keyboard-is-in-the-follow-up-field',
-      document.activeElement === field && field?.placeholder === 'Ask a follow-up',
-      field?.placeholder,
+      document.activeElement === field && field?.placeholder === 'Who decides when it ships?',
+      { focused: document.activeElement === field, placeholder: field?.placeholder },
     );
     cite?.click();
     await sleep(150);

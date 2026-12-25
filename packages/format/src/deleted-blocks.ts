@@ -10,7 +10,9 @@
 // and a view draws it as the deletion of the text that it is.
 
 import { plainPayload } from './changes.ts';
-import { CONTAINER_PREFIX } from './blocks.ts';
+import { readBlocks } from './block-read.ts';
+import type { BlockRead } from './block-read.ts';
+import { bodyStart, CONTAINER_PREFIX } from './blocks.ts';
 import { parse } from './parse.ts';
 import { readTables } from './table.ts';
 import type { TableAlign, TableRead } from './table.ts';
@@ -68,6 +70,11 @@ export interface DeletedBlock {
   text: string;
   /** The text as the stretches of the payloads it is made of, so that a view can color each. */
   pieces: DeletedPiece[];
+  /**
+   * A paragraph's columns in front of its first line, when it has any: a paragraph of a list item
+   * is indented under the item's text (#2193). A tab is four columns.
+   */
+  indent?: number;
 }
 
 /** What the file around a deletion says. */
@@ -97,6 +104,8 @@ const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const RULE = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/;
 const HEADING = /^[ \t]{0,3}(#{1,6})(?:[ \t]+(.*)|)$/;
+/** An ATX heading's closing sequence, at the end of its trimmed text (CommonMark 4.2). */
+const CLOSING_HASHES = /(?:^|[ \t]+)#+$/;
 const QUOTE = /^[ \t]*>[ \t]?(.*)$/;
 const TABLE_ROW = /^[ \t]*\|/;
 const HTML = /^[ \t]{0,3}(?:<[A-Za-z!/?]|\$\$)/;
@@ -114,6 +123,7 @@ interface Open {
   /** Lines of code, a table or HTML, which continue by their own rules. */
   other?: 'fence' | 'table' | 'html';
   fence?: string;
+  indent?: number;
 }
 
 /** The lines of a text with where each starts. */
@@ -157,6 +167,7 @@ function tablesIn(text: string): TableRead[] {
   const known = at === -1 ? undefined : recent[at];
   if (known) {
     // The one just asked about is the last to go.
+    // eslint-disable-next-line no-restricted-syntax -- one item: what `splice(at, 1)` takes.
     if (at > 0) recent.unshift(...recent.splice(at, 1));
     return known.tables;
   }
@@ -201,7 +212,12 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       const code = open.kind.kind === 'code';
       const pieces = code ? open.pieces : open.pieces.filter((piece) => piece.text !== '');
       const text = pieces.map((piece) => piece.text).join(code ? '\n' : ' ');
-      blocks.push({ kind: open.kind, text, pieces });
+      blocks.push({
+        kind: open.kind,
+        text,
+        pieces,
+        ...(open.indent ? { indent: open.indent } : {}),
+      });
     }
     open = null;
   };
@@ -273,6 +289,13 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
         continue;
       }
     }
+    // The underline of a heading that is an item's text (#2187): at the item's text's column or
+    // further in, it is the heading's, inside the item, and no rule of its own.
+    if (open?.kind.kind === 'item') {
+      const column = open.kind.indent + open.kind.width;
+      const spaces = /^ */.exec(text)![0].length;
+      if (spaces >= column && SETEXT.test(text.slice(column))) continue;
+    }
     if (RULE.test(text)) {
       close();
       open = { kind: { kind: 'other' }, pieces: [piece(line)] };
@@ -285,7 +308,10 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       const level = heading[1]!.length as 1 | 2 | 3 | 4 | 5 | 6;
       const body = heading[2] ?? '';
       const at = line.at + text.length - body.length;
-      open = { kind: { kind: 'heading', level }, pieces: [{ text: body.trim(), at }] };
+      // Without its closing sequence (`## Title ##`), which is no part of the heading's text: a run
+      // of `#`s after a space at the end, or alone.
+      const shown = body.trim().replace(CLOSING_HASHES, '');
+      open = { kind: { kind: 'heading', level }, pieces: [{ text: shown, at }] };
       close();
       continue;
     }
@@ -301,9 +327,16 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       ];
       const width = marker.length + spaces.length;
       const start = indent.length + width;
+      // An item whose text is a heading (#2187) is drawn as the item, its text without the marks.
+      // Only marks with text after them: `- #` is an item whose text is `#` (#2201's review). A
+      // heading's closing marks go too.
+      const opening = /^#{1,6}[ \t]+(?=\S)/.exec(body)?.[0] ?? '';
+      // An empty heading with closing marks (`- # #`) keeps its text as written.
+      const marks = /^#+[ \t]*$/.test(body.slice(opening.length)) ? '' : opening;
+      const text = marks ? body.slice(marks.length).replace(/[ \t]+#+[ \t]*$/, '') : body;
       open = {
         kind: { kind: 'item', marker, indent: indent.length, width },
-        pieces: [{ text: body.trim(), at: line.at + start }],
+        pieces: [{ text: text.trim(), at: line.at + start + marks.length }],
       };
       continue;
     }
@@ -332,7 +365,8 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       continue;
     }
     close();
-    open = { kind: { kind: 'paragraph' }, pieces: [piece(line)] };
+    const indent = /^[ \t]*/.exec(text)![0].replace(/\t/g, '    ').length;
+    open = { kind: { kind: 'paragraph' }, pieces: [piece(line)], ...(indent ? { indent } : {}) };
   }
   close();
   return blocks;
@@ -412,4 +446,189 @@ export function deletedTable(payload: string): { columns: number; rows: number }
   if (tables.length !== 1 || !table) return null;
   if (!isBreak(payload.slice(0, table.from)) || !isBreak(payload.slice(table.to))) return null;
   return { columns: table.aligns.length, rows: table.rows.length };
+}
+
+/** A block of old text that is whole blocks, as `wholeBlocksOf` gives it, to be drawn. */
+export interface WholeBlock {
+  /** The containers it is in, outermost first, as the block reader names them (`q` a quote, `i` an
+   * item, each with a number in the order the cut's own reading starts them); a container's own
+   * path ends with itself. */
+  path: string;
+  /** `paragraph`, `h1` to `h6`, `rule`, `fence`, `code`, `html`, or `quote` or `item` for the start
+   * of a container. */
+  kind: string;
+  /** A leaf's text as the block reader gives it (a paragraph's lines without their indentation, a
+   * heading's text, a fence's info string and lines). For an item, its marker as the page shows it
+   * in the original: a bullet as written, an ordered item's number in its list (`2.` for the
+   * second item of a list written all `1.`) with its delimiter. */
+  text: string;
+  /** For an item: whether its list is loose in the original (a blank line between two of its items,
+   * or between two blocks of one of them). */
+  loose?: boolean;
+  /** The lines of `text` (the whole text given, not the cut) it is on, the first and the last,
+   * counted from 0. */
+  first: number;
+  last: number;
+}
+
+/** A table's delimiter row, in a quote or an item or not (GFM): the block reader reads no table. */
+const DELIMITER_ROW = /^[ >]*(?:(?:[-*+]|\d{1,9}[.)]) +)*(?=[^\n]*\|)[|: -]*-[|: -]*\r?$/m;
+
+/**
+ * Whether the text from `from` to `to` in `text` is whole blocks (#2187), and if so its blocks, and
+ * the range of whole lines they are on (`from`, the start of their first line, and `to`, the end
+ * of their last, after its line break if the cut has it). The rule: the blocks of `text`, as the
+ * block reader (`readBlocks`) reads them, are the blocks of the text before those lines, then the
+ * blocks of the lines, then the blocks of the text after them, each the same leaf (paragraph,
+ * heading, rule, code, fence or HTML block), with the same text, in the same kinds of containers.
+ * The lines are read whole, each with its own quote marks, so a block is read at the container
+ * depth it really has, from every line of it, not only its first: a quote's whole paragraph is
+ * whole blocks, and a paragraph after the quote that the cut runs on into keeps the top level.
+ *
+ * The cut starts at a line's start, after its quote marks and indentation, or at the end of the
+ * line before (blank lines after it are skipped: an agent's block change starts its old text with
+ * the line break after the block above it, `Intro.<!--sub … \n\n- a-->`); it ends at a line's
+ * end or at the next line's start.
+ *
+ * Never whole, by design, so drawn struck in the line: an item without its marker line or without
+ * every line of it (an item's later paragraph or code, the text after its marker), an item nested
+ * in another whose marker the cut doesn't hold, and text that leaves the cut's quote. Undefined, too,
+ * where the reader doesn't read the text (block-read.ts: a tab, an empty item and the rest), where
+ * the text holds a table (its delimiter row: the reader reads a table as a paragraph, and the line
+ * under it as what may follow a paragraph), or where the cut touches the front matter, which is
+ * drawn as a block of its own.
+ *
+ * `text` is the original (each change in it rejected), or a window of its whole lines that starts
+ * at the top level and at the file's start or after the front matter, and goes on past the cut as
+ * far as a block after it may reach. A caller passes a window of a few lines around the cut: the
+ * text is read four times a call, about 0.1 s for a megabyte.
+ */
+export function wholeBlocksOf(
+  text: string,
+  from: number,
+  to: number,
+): { from: number; to: number; blocks: WholeBlock[] } | undefined {
+  if (from < 0 || to > text.length || from >= to) return undefined;
+  // The line breaks before the blocks: the end of the line above, and blank lines.
+  const lead = /^[ \t]*\r?\n(?:[ >\t]*\r?\n)*/.exec(text.slice(from, to));
+  if (lead && from + lead[0].length < to) from += lead[0].length;
+  const start = text.lastIndexOf('\n', from - 1) + 1;
+  if (!/^[ >]*$/.test(text.slice(start, from))) return undefined;
+  let end = to;
+  if (text[to - 1] !== '\n') {
+    const lineEnd = text.indexOf('\n', to);
+    const rest = text.slice(to, lineEnd < 0 ? text.length : lineEnd);
+    if (!/^[ \r]*$/.test(rest)) return undefined;
+    end = lineEnd < 0 ? text.length : lineEnd + 1;
+  }
+  if (DELIMITER_ROW.test(text) || start < bodyStart(text)) return undefined;
+  const whole = readBlocks(text);
+  const before = start > 0 ? readBlocks(text.slice(0, start)) : [];
+  const cut = readBlocks(text.slice(start, end));
+  const after = end < text.length ? readBlocks(text.slice(end)) : [];
+  if (!whole || !before || !cut || !after) return undefined;
+  const leaves = (blocks: readonly BlockRead[]) =>
+    blocks
+      .filter((block) => block.kind !== 'quote' && block.kind !== 'item')
+      .map((block) => `${block.path.replace(/\d+/g, '')}\u0000${block.kind}\u0000${block.text}`);
+  const own = leaves(cut);
+  if (own.length === 0) return undefined;
+  const read = leaves(whole);
+  const parts = [...leaves(before), ...own, ...leaves(after)];
+  if (read.length !== parts.length || read.some((leaf, i) => leaf !== parts[i])) return undefined;
+  // The cut's blocks, on the text's lines, its items with their marks as the original shows them.
+  const offset = lineCount(text, start);
+  const shown = itemsShown(whole);
+  const blocks: WholeBlock[] = [];
+  for (const block of cut) {
+    const first = block.first + offset;
+    const at = { ...block, first, last: block.last + offset };
+    if (block.kind !== 'item') {
+      blocks.push(at);
+      continue;
+    }
+    // An item the original's reading doesn't have where the cut's has it: never a guess.
+    const item = shown.get(`${first}\u0000${depth(block.path)}`);
+    if (!item) return undefined;
+    blocks.push({ ...at, text: item.text, loose: item.loose });
+  }
+  return { from: start, to: end, blocks };
+}
+
+/** How many line breaks come before `position`. */
+function lineCount(text: string, position: number): number {
+  let count = 0;
+  for (let i = text.indexOf('\n'); i !== -1 && i < position; i = text.indexOf('\n', i + 1)) count++;
+  return count;
+}
+
+/** How many containers a path names. */
+const depth = (path: string) => (path.match(/[qi]/g) ?? []).length;
+
+/**
+ * Each item of a reading, by its first line and depth: its marker as the page shows it (an ordered
+ * item's number in its list) and whether its list is loose (CommonMark §5.3).
+ */
+function itemsShown(blocks: readonly BlockRead[]): Map<string, { text: string; loose: boolean }> {
+  const isContainer = (block: BlockRead) => block.kind === 'quote' || block.kind === 'item';
+  /** A block's parent: a container's path without itself, or a leaf's path. */
+  const parent = (block: BlockRead) =>
+    isContainer(block) ? block.path.replace(/[qi]\d+$/, '') : block.path;
+  // The last line of each container, with all that is in it.
+  const last = new Map<string, number>();
+  for (const block of blocks) {
+    for (const prefix of block.path.match(/[qi]\d+/g) ?? []) {
+      const path = block.path.slice(0, block.path.indexOf(prefix) + prefix.length);
+      last.set(path, Math.max(last.get(path) ?? 0, block.last));
+    }
+  }
+  const lastOf = (block: BlockRead) =>
+    isContainer(block) ? (last.get(block.path) ?? block.last) : block.last;
+  interface List {
+    type: string;
+    number: number;
+    items: BlockRead[];
+    loose: boolean;
+  }
+  const lists: List[] = [];
+  /** The list open in each container, its items' parent. */
+  const open = new Map<string, List>();
+  /** The list each item is in, by the item's path. */
+  const listOf = new Map<string, List>();
+  /** The last line of the latest child in each container (a list is one child). */
+  const childEnd = new Map<string, number>();
+  for (const block of blocks) {
+    const home = parent(block);
+    const list = open.get(home);
+    const marker = block.kind === 'item' ? /^(\d+)?(.)/.exec(block.text) : null;
+    const type = marker ? (marker[1] === undefined ? block.text : marker[2]!) : '';
+    if (marker && list?.type === type) {
+      // The next item of the list: a blank line between it and the one before makes it loose.
+      if (lastOf(list.items.at(-1)!) + 1 < block.first) list.loose = true;
+      list.items.push(block);
+      listOf.set(block.path, list);
+    } else {
+      // A new child of its container: in an item, a blank line between it and the child before
+      // makes the item's list loose.
+      const end = childEnd.get(home);
+      const owner = listOf.get(home);
+      if (owner && end !== undefined && end + 1 < block.first) owner.loose = true;
+      open.delete(home);
+      if (marker) {
+        const made = { type, number: Number(marker[1] ?? 0), items: [block], loose: false };
+        open.set(home, made);
+        lists.push(made);
+        listOf.set(block.path, made);
+      }
+    }
+    childEnd.set(home, lastOf(block));
+  }
+  const shown = new Map<string, { text: string; loose: boolean }>();
+  for (const list of lists) {
+    list.items.forEach((item, i) => {
+      const text = /^\d/.test(item.text) ? `${list.number + i}${list.type}` : item.text;
+      shown.set(`${item.first}\u0000${depth(item.path)}`, { text, loose: list.loose });
+    });
+  }
+  return shown;
 }

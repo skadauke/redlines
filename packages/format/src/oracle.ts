@@ -7,12 +7,14 @@ import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { expect } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { asJudged } from './micromark-read.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { bodyOf, everyOrder, exactly } from './test-helpers.ts';
 import { newestView } from './views.ts';
+import { pushAll } from './many.ts';
 
 /** The block-level tags micromark writes, and the names of CommonMark's HTML blocks (§4.6). */
 const BLOCK_TAGS =
@@ -40,7 +42,8 @@ const BOX_THEN_BREAK = new RegExp(
  * break, a closing tag or a hard break, and at the start of a cell). */
 export function readAs(text: string): string {
   return (
-    micromark(text, {
+    // In a pandoc file a div's fences are lines of their own (`asJudged`, #2268).
+    micromark(asJudged(text), {
       allowDangerousHtml: true,
       extensions: [gfmStrikethrough(), gfmTable()],
       htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
@@ -69,9 +72,50 @@ export function readAs(text: string): string {
       // A space at the start of a cell (after a marker that starts it) shows nowhere.
       .replace(/(<t[dh](?: [^>]*)?>)[ \t]+/g, '$1')
       .replace(/\n\s*\n/g, '\n')
+      // A line break between a block's end and its item's end shows nowhere. micromark writes none
+      // after the code of a loose nested item (`</pre></li>`) and one where an HTML block (a closer
+      // alone on its line) stood after it (`</pre>\n</li>`): one reading (#2424). Not inside a raw
+      // block (a `<pre>` written in the file, unclosed), whose line breaks are its text.
+      .replace(
+        new RegExp(`(</(?:${BLOCK_TAGS})>)\\n+(?=</li>)`, 'gi'),
+        (all, end: string, at: number, html: string) =>
+          insideRaw(html.slice(0, at + end.length)) ? all : end,
+      )
       .trim()
   );
 }
+
+/** The openers and closers of HTML whose white space is its text: `<pre>` and its old names, a
+ * text area, and raw text (`readAs`). */
+const RAW_TAG = /<(\/?)(pre|listing|xmp|plaintext|textarea|script|style)(?=[\s/>]|$)/gi;
+
+/** Whether the end of `html` stands inside a raw HTML block, whose white space is its text: a
+ * `<pre>`, `<listing>`, `<xmp>`, `<plaintext>`, `<textarea>`, `<script>` or `<style>` opened and
+ * not closed before it (#2441's review). */
+function insideRaw(html: string): boolean {
+  // Openers and closers by name, in order: an opener's name ends at white space, a slash, `>` or the
+  // text's end (`<pre>`, `<pre/>`, `<pre⏎`, `<PRE class="a>b">`), a closer may hold white space
+  // before its `>` (`</pre >`). `<pre>` and `<listing>` nest, each closed by its own closer; inside
+  // raw text (`<textarea>`, `<script>`, `<style>`, `<xmp>`) every tag but its own closer is text;
+  // and `<plaintext>` never closes (#2441's review, round 3).
+  const open: string[] = [];
+  for (const tag of html.matchAll(RAW_TAG)) {
+    const name = (tag[2] ?? '').toLowerCase();
+    const closer = tag[1] === '/';
+    const top = open.at(-1);
+    if (top === 'plaintext') break;
+    if (top !== undefined && RAW_TEXT.has(top)) {
+      if (closer && name === top) open.pop();
+      continue;
+    }
+    if (!closer) open.push(name);
+    else if (top === name) open.pop();
+  }
+  return open.length > 0;
+}
+
+/** Elements whose content is text up to their own closer. */
+const RAW_TEXT = new Set(['textarea', 'script', 'style', 'xmp']);
 
 /** Whether the body of a file reads as its newest view does. */
 export const readsAsNewest = (text: string): boolean =>
@@ -107,7 +151,7 @@ export function expectEveryOrderRead(label: string, text: string, path = ''): st
         refused.push(step);
         continue;
       }
-      refused.push(...expectEveryOrderRead(label, next, step));
+      pushAll(refused, expectEveryOrderRead(label, next, step));
     }
   }
   return refused;
@@ -116,6 +160,8 @@ export function expectEveryOrderRead(label: string, text: string, path = ''): st
 /** Every order of decisions reads alike, exactly, and none is stuck, and the files on the way
  * read as their newest view (micromark). */
 export function expectSound(label: string, text: string): void {
+  // (every mark has its ledger entry: one without reads as nobody's, `by: unknown`, #2598)
+  expect(missingEntries(text), `${label}: marks without a ledger entry`).toEqual([]);
   const { outcomes, stuck } = everyOrder(text, exactly);
   for (const [decided, results] of outcomes) {
     expect([...results], `${label}: ${decided}`).toHaveLength(1);
@@ -165,5 +211,58 @@ export function expectWidened(
     want = applyChanges(want, reject(want, mark.id));
   }
   expect(bodyOf(back).trimEnd(), `${label}: rejects back`).toBe(bodyOf(want).trimEnd());
+  expect(lostAuthors(before, after), `${label}: marks that lost their author`).toEqual([]);
   return after;
+}
+
+/** The ids of the marks of `text`, in its body and in its payloads, that have no ledger entry. (A
+ * marker in a payload whose id has no entry is read as text, `payload-mark`, format §3.12: it is
+ * one of them.) */
+export function missingEntries(text: string): string[] {
+  return [...unentered(parse(text))];
+}
+
+function unentered(read: ReturnType<typeof parse>): Set<string> {
+  const ids = new Set<string>();
+  for (const warning of read.warnings) {
+    if (warning.id === undefined) continue;
+    const entered =
+      Object.hasOwn(read.ledger.marks, warning.id) ||
+      read.ledger.comments.some((thread) => thread.id === warning.id);
+    if (warning.code === 'missing-entry' || (warning.code === 'payload-mark' && !entered))
+      ids.add(warning.id);
+  }
+  return ids;
+}
+
+/** Who each mark of `text` is by, in its body and in its payloads, where its entry says. */
+function authorsOf(text: string): Map<string, string> {
+  const read = parse(text);
+  const by = new Map<string, string>();
+  for (const mark of [...read.marks, ...payloadMarksOf(read).map((found) => found.mark)]) {
+    if (mark.entry.by !== 'unknown' && !by.has(mark.id)) by.set(mark.id, mark.entry.by);
+  }
+  return by;
+}
+
+/**
+ * The marks of `before` with an author that are in `after` with none, or with another (#2598):
+ * `id: by → by`. A mark that the write took out of the file is not one: what is left of it is
+ * checked by the rest.
+ */
+export function lostAuthors(before: string, after: string): string[] {
+  const was = authorsOf(before);
+  const read = parse(after);
+  const ids = new Set([
+    ...[...read.marks, ...payloadMarksOf(read).map((found) => found.mark)].map((mark) => mark.id),
+    ...unentered(read),
+  ]);
+  const now = authorsOf(after);
+  const lost: string[] = [];
+  for (const [id, by] of was) {
+    if (!ids.has(id)) continue;
+    const after = now.get(id) ?? 'unknown';
+    if (after !== by) lost.push(`${id}: ${by} → ${after}`);
+  }
+  return lost;
 }

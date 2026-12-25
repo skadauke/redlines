@@ -1870,9 +1870,10 @@ describe("typing at the start of a block's text under another person's block cha
     applyChanges(text, how(text, id));
 
   // The arrow keys and Home leave the caret on the left of the hidden opener of an item's or a
-  // quote's block change; typing there goes behind it, as with the caret on its right. Each row:
-  // the file once `x` is typed, whether ArrowRight stops on the left of the opener, and whether
-  // Home puts the caret where text can be typed.
+  // quote's block change, or on its right; typing there goes behind it either way. Each row: the
+  // file once `x` is typed, whether ArrowRight stops on the left of the opener, and whether Home
+  // puts the caret where text can be typed: since #2309 it rests past an item's bullet and a
+  // quote's marks, never in front of them, so x is written in every row.
   it.each([
     [
       'p to ul',
@@ -1880,7 +1881,7 @@ describe("typing at the start of a block's text under another person's block cha
       { kind: 'block', to: 'ul' },
       'Intro\n\n- <!--fmt m2bd was=p-->\n  <!--ins k3x9-->\n  x<!--/k3x9-->Title here<!--/m2bd-->\n\nEnd',
       true,
-      false,
+      true,
     ],
     [
       'ul to ol',
@@ -1888,7 +1889,7 @@ describe("typing at the start of a block's text under another person's block cha
       { kind: 'block', to: 'ol' },
       'Intro\n\n1. <!--fmt m2bd was=ul-->\n   <!--ins k3x9-->\n   x<!--/k3x9-->Title here<!--/m2bd-->\n\nEnd',
       true,
-      false,
+      true,
     ],
     [
       'ul to task',
@@ -1896,14 +1897,14 @@ describe("typing at the start of a block's text under another person's block cha
       { kind: 'block', to: 'task' },
       'Intro\n\n- first\n- [ ] <!--fmt m2bd was=ul-->\n  <!--ins k3x9-->\n  x<!--/k3x9-->Title here<!--/m2bd-->\n\nEnd',
       true,
-      false,
+      true,
     ],
     [
       'p to quote',
       'Intro\n\nTitle here\n\nEnd\n',
       { kind: 'block', to: 'quote' },
       'Intro\n\n> <!--fmt m2bd was=p-->\n>\n> <!--ins k3x9-->\n>\n> x<!--/k3x9-->Title here<!--/m2bd-->\n\nEnd',
-      true,
+      false,
       true,
     ],
     [
@@ -2421,6 +2422,14 @@ describe("text typed after another person's pending line break (#107, #276)", ()
       const place = before.indexOf('beta');
       caret(editor, file.indexOf('beta'));
       type(editor, typed);
+      // A space at the start of a paragraph's or a quote's text after a blank line, which no
+      // reader shows, is written as nothing, where the block's replacement took Bo's split into
+      // its old text (#2302): in these three, the file stays as it was.
+      const nothing = ['a paragraph after a blank line', 'a quote', 'a quote in a list item'];
+      if (typed === ' ' && nothing.includes(name)) {
+        expect(docText(editor), name).toBe(file);
+        continue;
+      }
       expect(newestView(docText(editor)).text, `${name}: ${typed}`).toBe(
         `${before.slice(0, place)}${typed}${before.slice(place)}`,
       );

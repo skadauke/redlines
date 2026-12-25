@@ -1,0 +1,56 @@
+# Keeps the one shared copy of the archives of the browsers' system packages, which website.yml's
+# pull requests restore and never save (#2195).
+#
+# GitHub's cache is scoped by branch: a run restores what was saved on its own branch or on the
+# default branch, and a pull request's run also what was saved on its base branch; what a pull
+# request saves, only that pull request's reruns can restore. And on the default branch only a push,
+# a schedule or a manual dispatch (among others) may save. So the copy is saved here: on main and on
+# each Epic's branch, when a push changes Playwright's version or how the packages are installed,
+# every week for the runner's new image, and by hand. When the copy for this image and version is
+# there already, the job restores it and installs nothing.
+name: Website system packages
+
+on:
+  push:
+    branches: [main, 'epic/**']
+    paths:
+      - 'website/package-lock.json'
+      - '.github/actions/browser-system-packages/**'
+      - '.github/workflows/website-system-packages.yml'
+  schedule:
+    # Mondays, after the runner's weekly image.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-system-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  archives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version website.yml reads from its installed `@playwright/test`, from the lockfile, and
+      # only Playwright's command line, not the site's dependencies.
+      - name: Fetch Playwright's command line
+        id: playwright
+        run: |
+          version=$(node -p "require('./website/package-lock.json').packages['node_modules/@playwright/test'].version")
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" "playwright@$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install the browsers' system packages and save their archives
+        timeout-minutes: 6
+        uses: ./.github/actions/browser-system-packages
+        with:
+          playwright: ${{ runner.temp }}/playwright/node_modules/.bin/playwright
+          version: ${{ steps.playwright.outputs.version }}
+          save: 'true'

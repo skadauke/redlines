@@ -1,14 +1,14 @@
 // What the toolbar holds (issues #313, #504, #1374): Ask and Comment, then a row of menus,
-// Ask Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit, whose items are commands of the registry, by id, so that the
-// toolbar, the Format menu and the shortcuts never disagree about names, keys or whether an item is
-// there. An item whose command isn't registered is left out, and appears when its command lands; a
+// Ask Comment | Insert · Format · [Paragraph] · [Table] · [Image] · Review · Edit, whose items are commands of the registry, by id, so that the
+// toolbar, the menu bar and the shortcuts never disagree about names, keys or whether an item is
+// there. The menus are the menu bar's, in its order, with its names (#2358, AGENTS.md: the palette
+// and the menus agree): `apps/desktop/src/menu-alignment.test.ts` holds the two to each other. An item whose command isn't registered is left out, and appears when its command lands; a
 // menu with none left is not drawn. The pure part: `shownBar` says what is in the bar for a state,
 // and `index.ts` draws.
 //
 // Table and Image (#552, #553) are in the bar only where the selection is in a table or holds an
-// image. Parts that come later keep their place: Insert holds a slot for Collapsible Section
-// (`block.collapsible`) and Image one for Alt Text… (`image.altText`), each shown when its command
-// is registered.
+// image. Parts that come later keep their place: Image holds one for Alt Text… (`image.altText`), shown when
+// its command is registered.
 
 import type { EditorState } from '@codemirror/state';
 import {
@@ -24,7 +24,7 @@ import { holds as selectionHolds, type Holds } from './convert.ts';
 import type { ToolbarIcon } from './icons.ts';
 import { ariaShortcut, formatShortcut } from './shortcuts.ts';
 
-export type MenuId = 'insert' | 'review' | 'list' | 'table' | 'image' | 'format' | 'edit';
+export type MenuId = 'insert' | 'format' | 'paragraph' | 'table' | 'image' | 'review' | 'edit';
 
 /** What a toolbar item may ask of the registry, besides its own command. */
 interface Context {
@@ -56,6 +56,10 @@ interface ItemSpec {
   side?: string;
   /** A word drawn beside the item where the selection has it done already ("Added"), or undefined. */
   note?: (state: EditorState) => string | undefined;
+  /** Drawn as its label alone, a short button in a line of them (the headings' H1 to H6). */
+  compact?: true;
+  /** In the menu only where it can run (Check Item in a checklist), not grayed elsewhere. */
+  onlyWhenOn?: true;
 }
 
 interface MenuSpec {
@@ -152,41 +156,51 @@ export const MENUS: readonly MenuSpec[] = [
       one({ command: 'image.insert', icon: 'image' }),
       one({ command: 'block.table', icon: 'table' }),
       one({ command: 'block.code', icon: 'code-block' }),
-      one({ command: 'block.quote', icon: 'quote', label: 'Quote' }),
-      one({ command: 'block.alert', icon: 'alert', label: 'Callout' }),
-      // A later lane's: the item appears when its command is registered.
-      one({ command: 'block.collapsible', icon: 'collapsible' }),
+      one({ command: 'block.alert', icon: 'alert' }),
+      one({ command: 'block.details', icon: 'collapsible' }),
+      one({ command: 'block.rule', icon: 'rule' }),
+      // The app's (main.ts): it says, where the document isn't Quarto's, what it is for.
+      one({ command: 'citation.insert', icon: 'citation' }),
     ],
   },
   {
-    id: 'review',
-    label: 'Review',
+    id: 'format',
+    label: 'Format',
     rows: [
-      one({ command: 'highlight.toggle', icon: 'highlight' }),
+      one({ command: 'format.bold', icon: 'bold' }),
+      one({ command: 'format.italic', icon: 'italic' }),
+      one({ command: 'format.strike', icon: 'strike' }),
+      one({ command: 'format.code', icon: 'code' }),
+      one({ command: 'format.sub', icon: 'subscript' }),
+      one({ command: 'format.sup', icon: 'superscript' }),
+      one({ command: 'format.clear', icon: 'clear' }),
+    ],
+  },
+  {
+    id: 'paragraph',
+    label: 'Paragraph',
+    // Where the selection holds a paragraph, a heading or a list item: what these make of a block.
+    shownWhen: ({ holds }) => holds.paragraph || holds.item || holds.heading,
+    rows: [
+      one({ command: 'block.body', icon: 'paragraph' }),
+      // The six headings in one line (#2358): each names itself and its key in its hint.
+      [1, 2, 3, 4, 5, 6].map((level): ItemSpec => ({
+        command: `block.h${level}`,
+        icon: 'command',
+        label: `H${level}`,
+        compact: true,
+      })),
+      one({ command: 'block.quote', icon: 'quote' }),
+      one({ command: 'block.ul', icon: 'bullets', caption: 'List' }),
+      one({ command: 'block.ol', icon: 'numbers' }),
+      one({ command: 'block.task', icon: 'checkboxes' }),
+      // Where they can run: Check on a checklist's item; Indent and Outdent in an item of a list,
+      // and in a quote's own block, where they change its level (#2388).
+      one({ command: 'block.check', icon: 'check', onlyWhenOn: true }),
       [
-        { command: 'change.accept', icon: 'accept', label: 'Accept' },
-        { command: 'change.reject', icon: 'reject', label: 'Reject' },
+        { command: 'block.indent', icon: 'indent', label: 'Indent', onlyWhenOn: true },
+        { command: 'block.outdent', icon: 'outdent', label: 'Outdent', onlyWhenOn: true },
       ],
-      one({ command: 'review.start', icon: 'review' }),
-    ],
-  },
-  {
-    id: 'list',
-    label: 'List',
-    // Only where the selection holds a paragraph or a list item, which a list can be made of.
-    shownWhen: ({ holds }) => holds.paragraph || holds.item,
-    rows: [
-      one({ command: 'block.ul', icon: 'bullets', label: 'Bullets' }),
-      one({ command: 'block.ol', icon: 'numbers', label: 'Numbers' }),
-      one({ command: 'block.task', icon: 'checkboxes', label: 'Checkboxes' }),
-      one({
-        command: 'block.body',
-        icon: 'no-list',
-        label: 'No List',
-        // Body is already what a paragraph is: removing a list from one has nothing to do.
-        reason: (_state, { holds }) =>
-          holds.item ? undefined : 'This is not a list, so there is nothing to remove.',
-      }),
     ],
   },
   {
@@ -262,7 +276,10 @@ export const MENUS: readonly MenuSpec[] = [
     id: 'image',
     label: 'Image',
     // Only where an image is under the caret or in the selection; its commands say so themselves.
-    shownWhen: (context) => context.canRun('image.align.left'),
+    // A picture among words has the menu too, its alignments disabled with their reason (#2333):
+    // a step of its size runs on it.
+    shownWhen: (context) =>
+      context.canRun('image.align.left') || context.canRun('image.size.bigger'),
     rows: [
       [
         {
@@ -281,15 +298,15 @@ export const MENUS: readonly MenuSpec[] = [
         { command: 'image.align.right', icon: 'align-right', label: 'Right', side: 'align image' },
       ],
       [
+        // A step of about 12% narrower or wider, as ⇧⌘, and ⇧⌘. make it (#2344).
         {
-          command: 'image.size.small',
-          icon: 'size-small',
-          label: 'Small',
+          command: 'image.size.smaller',
+          icon: 'size-smaller',
+          label: 'Smaller',
           caption: 'Size',
           side: 'image size',
         },
-        { command: 'image.size.medium', icon: 'size-medium', label: 'Medium', side: 'image size' },
-        { command: 'image.size.large', icon: 'size-large', label: 'Large', side: 'image size' },
+        { command: 'image.size.bigger', icon: 'size-bigger', label: 'Bigger', side: 'image size' },
       ],
       one({ command: 'image.size.original', icon: 'original-size', label: 'Original Size' }),
       // Edit in Preview is the editor's own (#525), where the host can open files. Alt Text… is the
@@ -307,16 +324,23 @@ export const MENUS: readonly MenuSpec[] = [
     ],
   },
   {
-    id: 'format',
-    label: 'Format',
+    id: 'review',
+    label: 'Review',
     rows: [
-      one({ command: 'format.bold', icon: 'bold' }),
-      one({ command: 'format.italic', icon: 'italic' }),
-      one({ command: 'format.strike', icon: 'strike' }),
-      one({ command: 'format.code', icon: 'code' }),
-      one({ command: 'format.sub', icon: 'subscript' }),
-      one({ command: 'format.sup', icon: 'superscript' }),
-      one({ command: 'format.clear', icon: 'clear' }),
+      // In the menu bar's order (#2358): Accept All Changes and Stop Tracking, then Review Changes,
+      // Next and Previous, then the change at the caret. A line's two items drop the noun their
+      // line shares: Accept Change is Accept here.
+      one({ command: 'review.acceptAllStop', icon: 'acceptAll' }),
+      one({ command: 'review.start', icon: 'review' }),
+      [
+        { command: 'review.next', icon: 'next', label: 'Next' },
+        { command: 'review.previous', icon: 'previous', label: 'Previous' },
+      ],
+      [
+        { command: 'change.accept', icon: 'accept', label: 'Accept' },
+        { command: 'change.reject', icon: 'reject', label: 'Reject' },
+      ],
+      one({ command: 'highlight.toggle', icon: 'highlight' }),
     ],
   },
   {
@@ -326,9 +350,22 @@ export const MENUS: readonly MenuSpec[] = [
       one({ command: 'edit.cut', icon: 'cut', keys: '⌘X' }),
       one({ command: 'edit.copy', icon: 'copy', keys: '⌘C' }),
       one({ command: 'edit.paste', icon: 'paste', keys: '⌘V' }),
+      one({ command: 'edit.pastePlain', icon: 'pastePlain' }),
     ],
   },
 ];
+
+/**
+ * The order of the menu bar's commands, menu by menu, from the palette's menus (#2358): the menu bar
+ * lists a menu's registered commands in this order, and those it doesn't name after them. The Table
+ * menu keeps its own order: the palette's is a grid of row and column pairs.
+ */
+export const MENU_ORDER: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  MENUS.filter((menu) => menu.id !== 'table').map((menu) => [
+    menu.id,
+    menu.rows.flat().map((spec) => spec.command),
+  ]),
+);
 
 /** An item as it is shown now. */
 export interface ShownItem {
@@ -356,6 +393,8 @@ export interface ShownItem {
   side: string | null;
   /** A word drawn where the keys are, for what is done already ("Added"); null for most. */
   note: string | null;
+  /** Drawn as its label alone, in a line of short buttons. */
+  compact: boolean;
 }
 
 interface ShownMenu {
@@ -398,6 +437,7 @@ function shown(
     caption: spec.caption ?? null,
     side: spec.side ?? null,
     note: spec.note?.(state) ?? null,
+    compact: spec.compact === true,
   };
 }
 
@@ -419,7 +459,9 @@ export function shownBar(
   };
   const item = (spec: ItemSpec): ShownItem[] => {
     const command = byId.get(spec.command);
-    return command ? [shown(spec, command, state, context)] : [];
+    if (!command) return [];
+    const found = shown(spec, command, state, context);
+    return spec.onlyWhenOn && !found.enabled ? [] : [found];
   };
   const menus = MENUS.flatMap((menu) => {
     if (menu.shownWhen && !menu.shownWhen(context)) return [];

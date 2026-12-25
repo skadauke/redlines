@@ -31,6 +31,7 @@ export type { Eol } from './changes.ts';
 export { markerRanges } from './markers.ts';
 export type { MarkerRange } from './markers.ts';
 import type { MarkerRange } from './markers.ts';
+import { minOf } from './many.ts';
 
 /** The words for a kind of mark. */
 export const KIND_WORDS: Record<MarkKind, string> = {
@@ -207,11 +208,17 @@ function joinChanges(
 /** The refusal of a change that would hide other changes in code or an HTML comment: in the words
  * of a decision, or of an edit, which can be made in Plain instead. A decision that would hide the
  * markers of a comment, which no decision takes away, says to delete the comment (`comment`). */
-export function hiddenError(removing: boolean, comment = false): EditError {
+export function hiddenError(
+  removing: boolean,
+  comment = false,
+  /** The ids of the marks it would hide, where they are known. */
+  marks?: readonly string[],
+): EditError {
   if (removing && comment) {
     return new EditError(
       'Accepting this would lose a comment next to it. Delete or resolve the comment first.',
       'would-hide-marks',
+      marks,
     );
   }
   return new EditError(
@@ -219,6 +226,7 @@ export function hiddenError(removing: boolean, comment = false): EditError {
       ? 'This decision would hide other changes in code or an HTML comment, where they would no longer be read. Decide the changes next to it first.'
       : 'This edit would hide other changes in code or an HTML comment, where they would no longer be read. Accept or reject them first, or edit the source in Plain with Track Changes off.',
     'would-hide-marks',
+    marks,
   );
 }
 
@@ -392,7 +400,7 @@ function assertOutOfIndentedCode(
   const limit = parsedAfter.ledgerRange?.from ?? after.length;
   if (!mayIndent(after.slice(0, limit))) return;
   const full = ledger ? applyChanges(after, ledger) : after;
-  const end = Math.min(limit, ...(ledger ?? []).map((change) => change.from));
+  const end = Math.min(limit, minOf((ledger ?? []).map((change) => change.from)));
   const views = options.views ?? viewsOnce();
   const bodyEnd = before.ledgerRange?.from ?? text.length;
   if (keepsIndentedCode(text, bodyEnd, full, changes, views)) return;
@@ -417,7 +425,12 @@ function assertOutOfIndentedCode(
   if (written && options.inCode !== undefined) throw new EditError(options.inCode, 'inside-code');
   const marks = [...before.marks, ...parsedAfter.marks];
   const comment = marks.some((mark) => mark.kind === 'cmt' && grown.includes(mark.id));
-  throw hiddenError(options.removes === true, comment);
+  // Where only comments would be hidden, their ids go with the refusal, for the editor to name
+  // whose they are: a comment has nothing to accept (#2465's review).
+  const onlyComments =
+    grown.length > 0 &&
+    grown.every((id) => marks.some((mark) => mark.id === id && mark.kind === 'cmt'));
+  throw hiddenError(options.removes === true, comment, onlyComments ? grown : undefined);
 }
 
 /** Warnings about how the markers of a mark fit together, which a change must not cause. */

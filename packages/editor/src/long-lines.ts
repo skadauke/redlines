@@ -12,6 +12,7 @@
 
 import { type EditorState, type Range, StateField, type Text } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
+import { pushAll } from './many.ts';
 
 /** A line longer than this is shortened. */
 export const LONG_LINE = 10_000;
@@ -154,7 +155,7 @@ function chipsBetween(
   let pos = from;
   for (const text of doc.iterLines(doc.lineAt(from).number, doc.lineAt(to).number + 1)) {
     const here = kept.find((chip) => chip.from >= pos && chip.from <= pos + text.length);
-    out.push(...chipsOfLine(text, pos, here ?? null).map(decorate));
+    pushAll(out, chipsOfLine(text, pos, here ?? null).map(decorate));
     pos += text.length + 1;
   }
   return out;
@@ -164,7 +165,7 @@ function build(state: EditorState): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   let pos = 0;
   for (const text of state.doc.iterLines()) {
-    if (text.length > LONG_LINE) ranges.push(...chipsOfLine(text, pos).map(decorate));
+    if (text.length > LONG_LINE) pushAll(ranges, chipsOfLine(text, pos).map(decorate));
     pos += text.length + 1;
   }
   return Decoration.set(ranges, true);
@@ -228,6 +229,23 @@ export function chipRanges(state: EditorState): { from: number; to: number }[] {
   return out;
 }
 
+// Made once, not for each editor: a theme mounts its styles in the document for good (#2194).
+const CHIP_THEME = EditorView.baseTheme({
+  '.rl-chip': {
+    display: 'inline-block',
+    padding: '0 0.5em',
+    borderRadius: '4px',
+    backgroundColor: 'var(--rl-tint)',
+    color: 'var(--rl-ink-2)',
+    fontFamily: 'var(--rl-font-ui, inherit)',
+    fontSize: 'var(--rl-size-ui-small)',
+    lineHeight: '1.6',
+    cursor: 'default',
+    userSelect: 'none',
+    whiteSpace: 'nowrap',
+  },
+});
+
 /** Shortens very long lines: see the top of this file. */
 export function longLines() {
   return [
@@ -255,20 +273,6 @@ export function longLines() {
         return true;
       },
     }),
-    EditorView.baseTheme({
-      '.rl-chip': {
-        display: 'inline-block',
-        padding: '0 0.5em',
-        borderRadius: '4px',
-        backgroundColor: 'var(--rl-tint)',
-        color: 'var(--rl-ink-2)',
-        fontFamily: 'var(--rl-font-ui, inherit)',
-        fontSize: 'var(--rl-size-ui-small)',
-        lineHeight: '1.6',
-        cursor: 'default',
-        userSelect: 'none',
-        whiteSpace: 'nowrap',
-      },
-    }),
+    CHIP_THEME,
   ];
 }

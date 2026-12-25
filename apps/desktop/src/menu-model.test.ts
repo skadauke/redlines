@@ -4,6 +4,7 @@ import {
   acceleratorFor,
   appMenuModel,
   drawnCommandsCheck,
+  GOES_TO_MOST,
   type ActionRow,
   type MenuCommands,
   type MenuModel,
@@ -37,11 +38,10 @@ function commands() {
     toggleSidebar: vi.fn(),
     showChat: vi.fn(),
     toggleTracking: vi.fn(),
-    acceptAllAndStopTracking: vi.fn(),
-    openReview: vi.fn(),
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
-    pastePlain: vi.fn(),
+    selectMore: vi.fn(),
+    selectAll: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     zoomIn: vi.fn(),
@@ -50,12 +50,11 @@ function commands() {
     biggerText: vi.fn(),
     smallerText: vi.fn(),
     actualTextSize: vi.fn(),
-    nextChange: vi.fn(),
-    previousChange: vi.fn(),
     checkForUpdates: vi.fn(),
     openAbout: vi.fn(),
     openPreferences: vi.fn(),
     showAgentLogs: vi.fn(),
+    welcomeDocument: vi.fn(),
     reportProblem: vi.fn(),
     revealCrashLog: vi.fn(),
   } satisfies MenuCommands;
@@ -186,6 +185,16 @@ describe('Open Recent', () => {
   });
 });
 
+describe('File › Close (#2350)', () => {
+  it('is the system’s Close Window, never turned off, for whichever window is in front', () => {
+    // Preferences and the first run's window have no window buttons: a person who only points closes
+    // them here. The system's item closes the key window, buttons hidden or not, as ⌘W does.
+    const rows = rowsOf(appMenuModel(commands(), registryOf()), 'File');
+    const close = rows.filter((row) => 'item' in row && row.item === 'CloseWindow');
+    expect(close).toEqual([{ item: 'CloseWindow', text: 'Close' }]);
+  });
+});
+
 describe('Simple Look (#330)', () => {
   const row = () => actionRow(appMenuModel(commands(), registryOf()), 'View', 'Simple Look');
 
@@ -246,8 +255,9 @@ describe('the menu model', () => {
       'Cut',
       'Copy',
       'Paste',
-      ['Paste as Plain Text', 'Shift+CmdOrCtrl+V'],
-      'SelectAll',
+      // ⌘A grows the selection by steps, ⇧⌘A takes everything (#2354).
+      ['Select More', 'CmdOrCtrl+A'],
+      ['Select All', 'Shift+CmdOrCtrl+A'],
     ]);
     // Simple Look is Redlines' simple look, a switch below the three views (#330).
     expect(readsAll(model, 'View')).toEqual([
@@ -273,13 +283,9 @@ describe('the menu model', () => {
       '---',
       'Enter Full Screen',
     ]);
+    // Review Changes, Next and Previous are the review's commands, which this registry hasn't.
     expect(readsAll(model, 'Review')).toEqual([
       ['Track Changes', 'Shift+CmdOrCtrl+E'],
-      ['Accept All Changes and Stop Tracking', undefined],
-      '---',
-      ['Review Changes', undefined],
-      ['Next Change', 'Alt+CmdOrCtrl+]'],
-      ['Previous Change', 'Alt+CmdOrCtrl+['],
       '---',
       ['Show Resolved Comments', undefined],
     ]);
@@ -300,6 +306,8 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Window')).toEqual(['Minimize', 'Zoom', '---', 'BringAllToFront']);
     expect(model.menus.find((menu) => menu.title === 'Window')?.windowsMenu).toBe(true);
     expect(readsAll(model, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -314,6 +322,8 @@ describe('the menu model', () => {
     const writeToLog = vi.fn();
     const dev = appMenuModel({ ...commands(), writeToLog, revealDevLog: vi.fn() }, registryOf());
     expect(readsAll(dev, 'Help')).toEqual([
+      ['Welcome to Redlines', undefined],
+      '---',
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
@@ -332,6 +342,10 @@ describe('the menu model', () => {
     actionRow(again, 'Help', 'Replay Onboarding').action();
     expect(replay).toHaveBeenCalledOnce();
     expect(readsAll(release, 'Help').flat().join()).not.toMatch(/Onboarding/);
+    // Welcome to Redlines is in every build (#2351).
+    const welcome = commands();
+    actionRow(appMenuModel(welcome, registryOf()), 'Help', 'Welcome to Redlines').action();
+    expect(welcome.welcomeDocument).toHaveBeenCalledOnce();
     actionRow(dev, 'Help', 'Write to Log…').action();
     expect(writeToLog).toHaveBeenCalledOnce();
   });
@@ -420,8 +434,6 @@ describe('the menu model', () => {
     expect(c.zoomIn).toHaveBeenCalledOnce();
     click('View', 'Zoom Out');
     expect(c.zoomOut).toHaveBeenCalledOnce();
-    click('Edit', 'Paste as Plain Text');
-    expect(c.pastePlain).toHaveBeenCalledOnce();
     click('View', 'Show Sidebar');
     expect(c.toggleSidebar).toHaveBeenCalledOnce();
     click('File', 'Back');
@@ -430,16 +442,8 @@ describe('the menu model', () => {
     expect(c.goForward).toHaveBeenCalledOnce();
     click('Review', 'Track Changes');
     expect(c.toggleTracking).toHaveBeenCalledOnce();
-    click('Review', 'Accept All Changes and Stop Tracking');
-    expect(c.acceptAllAndStopTracking).toHaveBeenCalledOnce();
-    click('Review', 'Review Changes');
-    expect(c.openReview).toHaveBeenCalledOnce();
-    click('Review', 'Next Change');
-    expect(c.nextChange).toHaveBeenCalledOnce();
     click('Review', 'Show Resolved Comments');
     expect(c.toggleResolved).toHaveBeenCalledOnce();
-    click('Review', 'Previous Change');
-    expect(c.previousChange).toHaveBeenCalledOnce();
     click('Redlines', 'Preferences…');
     expect(c.openPreferences).toHaveBeenCalledOnce();
     click('Help', 'Report a Problem…');
@@ -472,16 +476,6 @@ describe('the menu model', () => {
     // Any document with a rail can show them.
     expect(resolved.enabled?.(state({ hasRedlines: false })) ?? true).toBe(true);
 
-    // Accept All Changes and Stop Tracking waits for a change to accept, in the selection or the
-    // document: the editor says (`canAcceptAll`), and no refusal stands in for it.
-    const accept = actionRow(model, 'Review', 'Accept All Changes and Stop Tracking');
-    expect(accept.enabled?.(state({ canAcceptAll: false }))).toBe(false);
-    expect(accept.enabled?.(state({ canAcceptAll: true }))).toBe(true);
-
-    const next = actionRow(model, 'Review', 'Next Change');
-    expect(next.enabled?.(state({ hasRedlines: false }))).toBe(false);
-    expect(next.enabled?.(state({ hasRedlines: true }))).toBe(true);
-
     // Back and Forward are gray where the window's history has nowhere to go (#1865).
     const back = actionRow(model, 'File', 'Back');
     const forward = actionRow(model, 'File', 'Forward');
@@ -490,6 +484,27 @@ describe('the menu model', () => {
     expect(back.enabled?.(state({ canGoBack: true }))).toBe(true);
     expect(forward.enabled?.(state({ canGoBack: true }))).toBe(false);
     expect(forward.enabled?.(state({ canGoForward: true }))).toBe(true);
+    // Each names the file it goes to, as the title bar does, and is plain with nowhere to go (#2341).
+    expect(back.textFor?.(state())).toBe('Back');
+    expect(forward.textFor?.(state())).toBe('Forward');
+    expect(back.textFor?.(state({ canGoBack: true, backTo: 'Build 25.md' }))).toBe(
+      'Back to “Build 25.md”',
+    );
+    expect(forward.textFor?.(state({ canGoForward: true, forwardTo: 'Long document.md' }))).toBe(
+      'Forward to “Long document.md”',
+    );
+    // A name left over from a step that is gone isn't shown.
+    expect(back.textFor?.(state({ canGoBack: false, backTo: 'Build 25.md' }))).toBe('Back');
+    // A long name loses its middle, and keeps its start and its extension.
+    const long = `${'Quarterly planning notes for the harbor office '.repeat(3)}final.md`;
+    const named = back.textFor?.(state({ canGoBack: true, backTo: long })) ?? '';
+    expect(named).toMatch(/^Back to “Quarterly planning .*….*final\.md”$/);
+    expect(Array.from(named).length).toBe('Back to “”'.length + GOES_TO_MOST);
+    // An emoji is never cut in two.
+    const emoji = `${'🌊'.repeat(60)}.md`;
+    const cut = back.textFor?.(state({ canGoBack: true, backTo: emoji })) ?? '';
+    expect(Array.from(cut).length).toBe(Array.from('Back to “”').length + GOES_TO_MOST);
+    expect(cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 
     // One name for the sidebar, which holds the files and the chat (#1892).
     const sidebar = actionRow(model, 'View', 'Show Sidebar');
@@ -615,7 +630,7 @@ describe('the menu model', () => {
     expect(readsAll(model, 'Table')).toEqual([['Insert Row Below', 'CmdOrCtrl+Enter']]);
     // After what the menu already holds, set apart from it.
     expect(readsAll(model, 'Edit').slice(-3)).toEqual([
-      'SelectAll',
+      ['Select All', 'Shift+CmdOrCtrl+A'],
       '---',
       ['Find', 'CmdOrCtrl+F'],
     ]);
@@ -798,5 +813,78 @@ describe('Undo and Redo in the Edit menu', () => {
     expect(redo.textFor?.(field)).toBe('Redo');
     expect(undo.enabled?.(field)).toBe(true);
     expect(redo.enabled?.(field)).toBe(true);
+  });
+});
+
+describe('the commands the menu bar and the palette share (#2358)', () => {
+  it('puts Paste as Plain Text beside Paste, and the Review rows where they were before they were commands', () => {
+    const registry = registryOf([
+      command('edit.pastePlain', {
+        title: 'Paste as Plain Text',
+        shortcut: 'Shift-Mod-v',
+        menu: 'edit',
+        group: 'clipboard',
+      }),
+      command('review.acceptAllStop', {
+        title: 'Accept All Changes and Stop Tracking',
+        menu: 'review',
+        group: 'decide',
+      }),
+      command('review.start', { title: 'Review Changes', menu: 'review', group: 'go' }),
+      command('review.next', {
+        title: 'Next Change',
+        shortcut: 'Alt-Mod-]',
+        menu: 'review',
+        group: 'go',
+      }),
+      command('review.previous', {
+        title: 'Previous Change',
+        shortcut: 'Alt-Mod-[',
+        menu: 'review',
+        group: 'go',
+      }),
+      command('change.accept', { title: 'Accept Change', menu: 'review', group: 'decide' }),
+      command('change.reject', { title: 'Reject Change', menu: 'review', group: 'decide' }),
+      command('highlight.toggle', { title: 'Highlight', menu: 'review', group: 'mark' }),
+    ]);
+    // The palette's order, which puts the review's rows first: the menu bar places them by its own.
+    const model = appMenuModel(commands(), registry, {
+      order: {
+        review: [
+          'review.acceptAllStop',
+          'review.start',
+          'review.next',
+          'review.previous',
+          'change.accept',
+          'change.reject',
+          'highlight.toggle',
+        ],
+      },
+    });
+    const edit = model.menus.find((menu) => menu.title === 'Edit')!.rows;
+    const texts = edit.map((row) => ('item' in row ? row.item : 'text' in row ? row.text : ''));
+    expect(texts.slice(texts.indexOf('Paste'), texts.indexOf('Paste') + 3)).toEqual([
+      'Paste',
+      'Paste as Plain Text',
+      'Select More',
+    ]);
+    expect(texts.filter((text) => text === 'Paste as Plain Text')).toHaveLength(1);
+    expect(actionRow(model, 'Edit', 'Paste as Plain Text').accelerator).toBe('Shift+CmdOrCtrl+V');
+    // The whole Review menu, in the order it had before these rows were commands.
+    expect(readsAll(model, 'Review')).toEqual([
+      ['Track Changes', 'Shift+CmdOrCtrl+E'],
+      ['Accept All Changes and Stop Tracking', undefined],
+      '---',
+      ['Review Changes', undefined],
+      ['Next Change', 'Alt+CmdOrCtrl+]'],
+      ['Previous Change', 'Alt+CmdOrCtrl+['],
+      '---',
+      ['Show Resolved Comments', undefined],
+      '---',
+      ['Accept Change', undefined],
+      ['Reject Change', undefined],
+      '---',
+      ['Highlight', undefined],
+    ]);
   });
 });

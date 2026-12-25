@@ -40,7 +40,8 @@ node scripts/epic-close.mjs <epic> --waits walk "the Test Drive needs the Mac's 
 - The Quick Look check and the look review are seen at a commit, which the one who saw them says:
   `--sha <commit>`, or the clean checkout `--prove` runs in. The script never fills in the Epic's
   head for them, and GitHub must know the commit. A proof of other code doesn't count, unless only
-  inert files (below) changed since.
+  inert files (below) changed since, or, for the look review, it is at the later commit of main
+  that the journeys' run recorded (below).
 - A proof is dated by its comment's last edit: an old comment edited later counts from the edit.
 - The walk and the Test Drive page count only when written after the test build; the page's source
   must name the build's commit, as its build tag does.
@@ -51,9 +52,15 @@ node scripts/epic-close.mjs <epic> --waits walk "the Test Drive needs the Mac's 
 of the finished code, then record the run there:
 
 ```sh
-JOURNEYS_PROJECTS=all pnpm journeys
+env -u CI JOURNEYS_PROJECTS=all pnpm journeys --retries=0
 node scripts/epic-close.mjs <epic> --record journeys
 ```
+
+The run has no retries (#2210). The journeys' Playwright config gives one retry when `CI` is set
+(`retries: process.env['CI'] ? 1 : 0` in `apps/desktop/journeys/playwright.config.ts`), so the
+command unsets `CI`, and `--retries=0` says it whatever the config says. A retry turns a timing race
+into a pass on the second try, which is no pass; a test that ran more than once and didn't pass
+(its retry failed or skipped itself) is named as that.
 
 It reads Playwright's report (`apps/desktop/journeys/test-results/results.json`, or `--report` inside
 the same checkout's `apps/desktop/journeys`) and the checkout's commit. It holds the report against
@@ -61,12 +68,89 @@ the suite's own list at that commit (`playwright test --list` with every look, a
 without `@long`), journey by journey and look by look. It refuses:
 
 - a checkout with uncommitted changes, or a report older than the commit;
-- a partial run: a journey of the list absent from the report (a `-g`, a spec file, a look left
-  out, a run cut short) or skipped.
+- a partial run: a journey of the list absent from the report (a `-g`, a spec file, a shard, a
+  look left out, a run cut short) or skipped, but for the skips below;
+- a report that doesn't say its retries setting (its config's projects), and a run with retries
+  above 0 in which any test ran more than once: run it again with none. A run with retries in which
+  every test passed on its first try is recorded, and its proof says so;
+- a report that doesn't say its `repeatEach`, a run with `--repeat-each` above 1, and a report
+  that has one test more than once in a look: a pass in one repeat would hide a failure in
+  another. Each test runs once; where a report has it twice, the worst of the two is counted.
 
-The proof records how many journeys were listed and how many passed, passed on a second try,
-failed, were skipped or were absent, and the step is done only when every listed journey passed in
-all four looks. A journeys proof without these counts is none.
+A skipped journey is excused only when both hold:
+
+- the skip is the test's own `test.skip` with a reason: the report's annotation of the test in
+  that look has the type `skip` and a description. A skip with no reason, a `test.fixme`, or a
+  test skipped by a `.only` elsewhere is not;
+- the same test (its file, place and titles) ran and passed on its first try in
+  another of the four looks of the same report (a pass in any other project of a report excuses
+  nothing). So a journey skipped in all four looks is never excused, nor one that failed or is
+  absent everywhere else. Two tests at one place, made in a loop, are told apart by their titles.
+
+The journeys that skip themselves in the 200% looks (the window zoom drawn at 100%, a margin the
+wide text column leaves no room for) are the case this is for. When a run is refused, the recorder
+lists each skip it didn't excuse, and why.
+
+**A run at a later commit of main** (#2210). When a journey of the finished code is wrong, not the
+app, its test is fixed on main and the journeys run again there. That run counts for the finished
+code when, and only when, the script reads on GitHub that:
+
+- the final PR has merged, and the run's commit comes after its merge commit;
+- main has the run's commit;
+- every file changed between the merge and the run's commit is under `apps/desktop/journeys/`, by
+  both names of a rename, in a comparison that lists its files and lists fewer than 300 (GitHub
+  lists no more);
+- within the folder, a few things are held as the finished code has them: no spec file under
+  `tests/` was removed or renamed; no baseline picture under `baselines/` was changed, removed or
+  renamed (the look review judged those; one added, for an added journey, is fine); and neither
+  `playwright.config.ts` (its `testMatch`, `grep`, `grepInvert`, `retries`, `repeatEach`, projects)
+  nor `package.json` changed at all.
+
+And the recorder, in the run's checkout, holds the run to the finished code's own journeys before it
+writes the proof. It lists the journeys at the merge commit from that commit's own files (`git
+archive` of the merge into a scratch folder, with the checkout's installed packages, which the
+later commit can't change without changing the lockfile, outside the folder), so nothing the later
+commit holds changes that list. The run's list must have every journey of it, by its titles, in
+every look (a fix may move lines and add journeys), and the folder's changes since the merge may
+add no `.skip(`, `.fixme(`, `.only(` or `@long` (the harness's own vitest tests apart), so the run
+excuses only the skips the finished code had. The proof records the merge and how many journeys it
+lists, and the check takes no later run without them. The skips are held by what Playwright
+reported, too, however a skip is spelled: each skip the run excuses must be one the merge's own spec
+file makes, with the same reason, and the proof records how many there were. Both lists are made with
+every variable the config narrows them by set (`JOURNEYS_PROJECTS=all`, and `JOURNEYS_LONG`,
+`JOURNEYS_OTHER_GREP` and `CI` empty), whatever the shell has. The run must otherwise be the whole,
+plain run above.
+
+That is all a later run is held to: the journeys' titles in each look, their skips, the baselines,
+the config and the package. **What it is not held to:** the tests' bodies and assertions (a test can
+keep its title and lose what it checks), the harness in `src/` (a `settle()` or a matcher made to do
+nothing), `scripts/` (what `pnpm journeys` runs), and tolerances. No list of titles can hold those.
+The guard for them is the fix PR's own review, which is why the fix is a small PR of its own, and why
+the step's line lists what it changed.
+
+The step's line names both commits and what changed between them: "the run is at <commit>, which
+differs from the finished code's merge (<merge>) only in the journeys' folder (8 files changed in it
+since the merge: 5 specs, src/journey.ts, src/settle-lint.ts, src/settle-lint.test.ts), lists all
+<n> of the finished code's journeys by title and look, and skips only where its specs skip (<k>);
+their bodies, the harness and the scripts are the fix's own review's to read". The specs are
+counted, the other files named (or counted, past six), so a fix of one test reads as one.
+Anything else refuses the run, naming the first file outside the folder, the changed setting or
+spec or baseline, the added skip, a skip the merge's spec doesn't make, or the missing journey. The look review takes a later commit only when it is
+the one the journeys' run recorded. No other step takes a later commit; the Quick Look check stays
+on the finished code.
+
+Like every field of a proof, `finished` is the claim of the owner's account, which is also the
+account any agent running as the owner writes with: the check takes it as written, as it does the
+counts.
+
+The proof records how many journeys were listed and how many passed on their first try, passed
+only on a retry (each by its file, line, titles and look), failed, were skipped or were absent; the
+run's retries setting; and each excused skip with its file and line, its titles, its look and its
+reason. The step is done only when every listed journey passed on its first try in all four looks
+or was excused; a journey that passed only on a retry keeps it open, by name. Its line counts the
+excused skips and names each. A journeys proof without these counts or its retries setting is
+none, and so is one whose excused skip lacks its titles, look or reason, or that excuses one test
+in all four looks.
 
 **What the script reads for itself** is read on GitHub each time, never taken from a comment:
 
@@ -81,6 +165,76 @@ issue, between `<!-- epic-close:list -->` and its end mark. `--close` closes the
 the whole list and its proofs as the last comment), its milestone and the postmortem, and does
 nothing while any step isn't done. Nothing else ticks a box or closes the Epic: not the postmortem
 workflow, and not a coordinator. `--dry-run` prints what either would send.
+
+**A pinned build's final PR (#2210):** the final PR is the pull request from `epic/<n>` into main.
+When the build is pinned at one commit of the Epic's branch with fixes on top (Epic #1899's #2177
+merged that from `coord/build-25`), name the branch it merges from `coord/build-<b>` and name the
+pull request on the Epic's issue:
+
+```sh
+node scripts/epic-close.mjs <epic> --final <PR> --dry-run   # what it would write; then without
+node scripts/epic-close.mjs <epic> --assume-final <PR>      # the list, judged as if it were named
+```
+
+`--final` writes a comment of the owner's, in the style of `--prove`, recording the pull request
+and the pinned commit: the newest commit `epic/<n>` and its head share, read before the branch is
+deleted at clean-up. It refuses a pull request that doesn't go into main, was closed unmerged, is
+from a fork, was opened by someone else than the repository's owner, or brings no commit of
+`epic/<n>` that main didn't already have, and says which. The closing check, the scorecard
+(`The final PR`, and main's 24 hours), `epic-fixes.mjs` (its Fixes list) and the postmortem
+workflow all read it in place of a pull request from
+`epic/<n>`, through `scripts/epic-final.mjs`. The finished code is then the named pull request's
+head, and its merge commit after the merge, as `epic/<n>`'s head is otherwise: the full CI and deep
+runs are read on its branch as well as on `epic/<n>`, and a run at the pinned commit counts only if
+nothing but inert files changed between it and the head. Without the comment, nothing changes.
+
+- **Write the comment before the pull request merges.** The postmortem workflow reads it once, at
+  the merge, and opens the postmortem only if the Epic's issue is open and its milestone, titled
+  `Epic #<n>…`, is open too. Named after the merge, the postmortem is opened by hand:
+  `gh workflow run epic-postmortem.yml -f epic=<n>`. If GitHub fails the workflow while it looks
+  (a rate limit), the run fails, red, rather than finding no Epic.
+- `--final` warns when the pinned commit is behind `epic/<n>`'s tip, with how many commits the pull
+  request leaves out (right for a pinned build, wrong for a mistaken number), and writes anyway.
+- Only the comment's own mark is read: a line of its own, not quoted (`> <!-- epic-close …`),
+  indented or in a code block. The same holds for proofs.
+- The clean-up step `remote-branches` asks for the named pull request's branch to be deleted too
+  (for Epic #1899, `coord/build-25`), before `epic/<n>`, which goes last.
+
+**The size budgets** (`budgets`) are done when no bundled code changed after each budget was last
+set, or when a `CI / static` job that ran WITHOUT the Epic's allowance passed at the finished code
+(#2210). That job runs both size steps. Only two kinds of run count, as `ci.yml`'s target step
+decides the allowance (`allowanceFree` in `epic-close.mjs` mirrors its lines, and a test fails when
+they change apart): the final PR's own run (`pull_request` from a branch with no pull request into
+`epic/*`), and a manual dispatch of a branch that isn't `epic/*` and has no pull request into one.
+A push to `epic/*` runs `static` with the allowance at the same commit as the final PR's head, and
+never counts, however new and whatever its result. Nor does a passing run that warned a bundle was
+over its budget "within the Epic's allowance" (the size steps' own words, read from the check
+run's annotations): its event and branch can read as free when they weren't (a fork's pull request
+into `epic/*`, or a final PR retargeted from `epic/*` with no new push). Of the runs that count,
+the newest decides:
+failed, skipped, or none at all, and nothing ticks. The step's line names the run it counted (its
+event and id), and says that a budget may then sit up to one KB above what the code measures (on
+Epic #1899, embed-smoke is 704 KB against 703 KB by the rule); the next sweep sets it again.
+
+**The Fixes list** (`epic-fixes.mjs`) reads a lane PR as a person writes it and the final PR as
+GitHub reads it (#2210):
+
+- In a lane PR, a closing word inside double quotes on one line (straight or curly) is an example
+  or a title, not a closing (`"does not close #5"`, `**"Fixes #1926" not earned**`). A closing word
+  followed by a condition, `until`, `as soon as`, or `after` or `once` before "that", "this", "it"
+  or a number (`Close #1850 after that run`), closes nothing yet. "Fixes #12 when …", "… if …",
+  "… after an undo" or "… once the list is empty" says what a real fix fixes, and counts.
+  Quoted, conditional, and after a negation: each is listed under "Read before the merge", to
+  check by hand, and none is a problem of the list; `final-pr` says how many are left to read.
+  GitHub doesn't close by a lane PR merged into `epic/<n>` either.
+- In the final PR, every closing word counts as GitHub counts it, quotes and all, and one after a
+  negation is still a problem: reword it.
+- With a named final PR, lane PRs merged into `epic/<n>` that its pinned commit doesn't hold
+  aren't in it: those merged after the pin was dated are asked of GitHub one by one (is the merge
+  commit an ancestor of the pin?), since a pin pushed or rebased is dated before it landed. Their
+  issues are listed under "After the pin" for the next Epic, and are neither fixed nor missing.
+  An issue fixed before the pin that the final PR leaves out is still a problem, and so is one the
+  final PR closes that only a later lane PR fixes.
 
 ## The order of the steps
 
@@ -142,7 +296,7 @@ until [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$n" ]; do sleep 60; done; t
 | `generatedAt` | When the state was read |
 | `head` | The finished code the steps are judged on: the final PR's head, else the branch's |
 | `done`, `stepsDone`, `stepsTotal` | Whether every closing step is done, and how many are |
-| `milestone`, `finalPr`, `postmortem` | Each with its number or title, link and state; null when there is none yet |
+| `milestone`, `finalPr`, `postmortem` | Each with its number or title, link and state; null when there is none yet. `finalPr` also says whether the Epic's issue `named` it, and its `pinned` commit (#2210) |
 | `scope` | Every issue of the milestone, but the Epic's and the postmortem: `number`, `title`, `url`, `state`, `lane`, `size` and `risk` (the newest `Size:` line, #1824, of its body or a comment by the owner or a collaborator, and `sizeSource`, `body` or `comment`), `needsStephan`, and the pull requests that name it (`prs`: `number`, `url`, `state`, `draft`, and `fixes`, whether it closes the issue or is only "Part of" it) |
 | `scopeCounts` | How many issues are in each state |
 | `lanes` | Each lane: `id`, `name`, `model`, the scope's `issues` in its row of the Epic's table, its `open` pull requests, how many `merged`, what it does `now`, and `lastActive` |
@@ -204,7 +358,7 @@ There is one sweep per Epic: it replaced the one at the close. Its proof is the 
 
 **It covers:**
 
-- every open issue, oldest first, with old backlog among them;
+- every open issue, oldest first, with the whole `Backlog` milestone among them;
 - the issues, comments and pull requests that anyone but the owner wrote since the last sweep, on
   closed issues too;
 - the app's problem reports.
@@ -222,9 +376,39 @@ listed on #1856):
 | A bug we can reproduce | An issue of our own, sized, into the Epic |
 | A bug we can't reproduce | One question, for the log or the file's shape; closed after two weeks without an answer |
 | An idea that fits the design | A question for Stephan, with its mock |
-| Old backlog | Done in this Epic, folded into another issue, or closed. What two sweeps kept isn't kept a third time without a reason |
+| Old backlog | Taken into the Epic, kept in `Backlog`, merged with another issue, or closed. What two sweeps kept isn't kept a third time without a reason |
 
 The project owes no one a feature: not every contribution helps it, and some would harm it.
+
+### The milestone is the scope
+
+The Epic's milestone is the Epic's scope, and nothing else. It holds what the Epic sets out to
+finish: fixes for lanes, issues that need a design, and what the coordinator or the owner do in it.
+
+- An issue that is put off (`class:defer`) leaves the milestone the moment it is put off, and goes
+  to the milestone named `Backlog`.
+- So does a study nobody will do in this Epic, and a new finding the Epic will not fix.
+- The opening sweep of every Epic reads the whole `Backlog` again. For each issue it takes it into
+  the Epic, keeps it in `Backlog`, merges it with another or closes it.
+- Numbers reported for an Epic are its milestone's numbers.
+
+### Needs a design is a queue
+
+`class:needs-design` is a queue, not a parking place. An issue with the label gets a written
+proposal within a day:
+
+- what happens today;
+- two or three real options;
+- a recommendation;
+- the picture, drawn wherever something is looked at.
+
+Where the options differ in what a person sees, in what the format promises or in scope, the owner
+decides, on the Decisions page. Where a person could not tell the options apart, the coordinator
+decides, and writes the decision on the issue. Either way the issue then becomes `class:fix-now`.
+
+No issue is left out of an Epic only because it carries this label. The same holds for what a pull
+request closed after three review rounds leaves behind: it is an issue that needs a design, and it
+joins the queue.
 
 ### The reader of other people's text
 

@@ -25,6 +25,7 @@ import type {
   Author,
   DocumentKind,
   Editor,
+  EditorCommand,
   EditorOptions,
   MarkdownDialect,
   MetPerson,
@@ -40,12 +41,14 @@ import {
   commandTitles,
   createCommandRegistry,
   disabledReasons,
+  inPlain,
 } from './commands.ts';
 import { followText } from './anchor.ts';
 import { agentIntent, agentIntentAnnotation } from './tracked/agent-intent.ts';
 import { rebaseAgentEdit } from './tracked/agent-rebase.ts';
 import { htmlWithoutComments } from './html-comments.ts';
-import { untrackedAskFacet } from './tracked/ask.ts';
+import { askAccept, untrackedAskFacet } from './tracked/ask.ts';
+import { heldByOthers, heldQuestion } from './tracked/held-others.ts';
 import { frontMatter, inFrontMatter } from './blocks/front-matter.ts';
 export { dialectFacet } from './dialect.ts';
 export { inFrontMatter };
@@ -57,6 +60,7 @@ export {
   setFold,
 } from './blocks/containers.ts';
 import { tabItems } from './blocks/tab-items.ts';
+import { boundedNesting, cutLineGuard } from './nesting.ts';
 import { quotedHtmlBlocks } from './blocks/quoted-html.ts';
 import { tableMarkers } from './table/markers.ts';
 import { imageFetcherFacet, images, imageSpot } from './images.ts';
@@ -64,6 +68,7 @@ export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
 export { dropProjectImage, leaveProjectImage, overProjectImage } from './images.ts';
 import { blockKeys, canOpenAround, openAround } from './blocks/keys.ts';
 import { blankRun, openBlock, openBlocks, takeBackChanges, throughOpen } from './blocks/open.ts';
+import { caretPastContainerSyntax } from './blocks/prefix-caret.ts';
 import { emptyLineTyping } from './blocks/shift-line.ts';
 import { typedSyntax } from './blocks/typed.ts';
 import { lineChanges } from './diff.ts';
@@ -96,6 +101,7 @@ import {
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
 import { guardCoords } from './coords-guard.ts';
+import { drawnScrollAnchor } from './scroll-anchor.ts';
 import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
@@ -107,6 +113,7 @@ import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
+import { selectSteps } from './select-steps.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
 import { blockSelection } from './block-selection.ts';
@@ -119,13 +126,16 @@ import { tableLayout } from './table/layout.ts';
 import { tableStops } from './table/stops.ts';
 import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
+import { parseAhead } from './blocks/parse-ahead.ts';
 import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
-import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
+import { CROP_NO_IMAGE, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
+import { prepareDialect } from './grid-tables.ts';
 import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
   imageOpening,
+  picturesLoadedAhead,
   pictureFinding,
   imageReader,
   imageResolver,
@@ -193,7 +203,11 @@ import {
 
 export type * from './api.ts';
 export { followText } from './anchor.ts';
+// What Accept All Changes and Stop Tracking accepts, for the app's command's reason (#2358).
+export { changesToAccept };
+export { selectByStep, selectEverything } from './select-steps.ts';
 export { blockStartAt } from './blocks/structure.ts';
+export { openingCaret } from './blocks/opening-caret.ts';
 export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
@@ -232,7 +246,14 @@ export { includedHeadings, type IncludedHeading } from './preview/quarto-include
 export { includeTextsField } from './preview/include-texts.ts';
 export { columnsPosAt } from './preview/quarto-columns.ts';
 export { pictureAt } from './preview/image.ts';
-export { handleDots, objectHandleDescription, objectHandleLabel } from './preview/handles.ts';
+export {
+  handleDots,
+  markPx,
+  markScale,
+  markScaleOf,
+  objectHandleDescription,
+  objectHandleLabel,
+} from './preview/handles.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -243,8 +264,15 @@ export {
   type DocumentViewKind,
 } from './clipboard/document-html.ts';
 export { indentItems } from './blocks/keys.ts';
-export { indentReason } from './blocks/tab.ts';
-export { askingAhead, commandsSettled, disabledReasonOf, isAskingAhead } from './commands.ts';
+export { indentReason, QUOTE_ALERT_TYPE, QUOTE_DEEPEST, quoteTabAt } from './blocks/tab.ts';
+export {
+  askingAhead,
+  commandsSettled,
+  disabledReasonOf,
+  IN_PLAIN,
+  inPlain,
+  isAskingAhead,
+} from './commands.ts';
 export { READ_ONLY_DOCUMENT } from './read-only.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
@@ -300,6 +328,7 @@ export {
 export {
   boxChange,
   chooseViewEffects,
+  hasRedlines,
   isChange,
   markupViewFacet,
   menuViewOf,
@@ -379,6 +408,7 @@ export {
 } from './tracked/rederive-tables.ts';
 export type { AnchoredPaste, AnchoredReview, AnchoredTable } from './tracked/rederive-tables.ts';
 export type { Intent, IntentEdit, StepsIntent, TypingIntent, Unnamed } from './tracked/intent.ts';
+export { heldByOthers, heldLine, type HeldBy } from './tracked/held-others.ts';
 export {
   askAccept,
   askUntrackedEdit,
@@ -443,6 +473,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const readOnlyCompartment = new Compartment();
   let dialect: MarkdownDialect = options.dialect ?? 'gfm';
   let kind: DocumentKind = options.kind ?? 'markdown';
+  void prepareDialect(dialect, options.gridTables);
   let author = options.author;
   /** Who decided which marks, for "Ada accepted this a moment ago" (tracked/decided.ts). */
   const decided = new DecidedLog();
@@ -489,6 +520,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     extensions: [
       GFM,
       tabItems,
+      boundedNesting,
       quotedHtmlBlocks,
       tableMarkers,
       frontMatter,
@@ -536,9 +568,13 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     // Before the blocks' keys, which Return would else replace a selected HTML block with a line.
     htmlBlockKeys,
     openBlocks(),
+    // A caret put in front of a quote's marks or an item's marker rests past them (#2309).
+    caretPastContainerSyntax,
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),
+    // ⌘A by steps after the table's own ⌘A, ⇧⌘A the whole document (#2354).
+    selectSteps(),
     blockKeys(),
     // After the keys, which it watches the break of, as an update listener.
     breakCorrection(options.correctWord, () => typing?.spellCheck === true),
@@ -590,6 +626,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.math ? mathFacet.of(options.math) : [],
     quartoDocuments(),
     imageSelection(),
+    // Pictures loaded before they are drawn, so none comes in blank (#2330).
+    picturesLoadedAhead(),
     // Pictures counted at their height before they are drawn (#1431).
     pictureEstimates(),
     // The space between blocks counted before a block is drawn (#1502).
@@ -664,6 +702,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       )
         report();
     }),
+    // On a line the parse's depth bound cut, no edit is planned from the tree. Last of the editor's
+    // own: among filters of one precedence CodeMirror runs the last registered first, so the guard
+    // tells before any other filter (the hidden lines' backstop among them) drops an edit unsaid.
+    cutLineGuard,
     options.extensions ?? [],
   ];
   /** Extensions added after the editor was made (`addExtension`), each once, in order. */
@@ -678,6 +720,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     const state = EditorState.create({
       doc: loaded.doc,
       extensions: [
+        // First of all: every key, typed text and command meets a tree through its block (#2115).
+        parseAhead(),
         commandKeysCompartment.of(commandKeymap),
         loaded.extension,
         plainOnlyCompartment.of(plainOnlyFacet.of(kind === 'plain-only')),
@@ -737,7 +781,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       redo: redoName(state),
       canUndo: undoHasSomething(state),
       canRedo: redoHasSomething(state),
-      canAcceptAll: acceptable > 0,
+      // Plain decides nothing (#2356): it draws no change.
+      canAcceptAll: acceptable > 0 && !inPlain(state),
       acceptAllCount: acceptable,
     };
   };
@@ -757,6 +802,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   // The lines not drawn are counted from a plain line of text, never from one of the document's
   // (#1875), from the first measure on.
   steadyTextSize(view);
+  drawnScrollAnchor(view);
   // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
   guardCoords(view);
   shownLook = lookOf(view.state);
@@ -800,15 +846,67 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.onUiState?.(ui);
   }
   /**
+   * Accept All Changes and Stop Tracking. With a selection it accepts the changes the selection
+   * touches, and one that holds other people's pending changes settles them too: the person is
+   * asked first, as at Accept (#2325), unless `asked`. With a caret it accepts every change, theirs
+   * included, and asks nothing. `done` runs once the changes are accepted: now, or at the answer.
+   */
+  const acceptAndStopAsked = (asked: boolean, done?: () => void): 'done' | 'asked' | false => {
+    // Plain is text only (#2356): nothing is accepted there, nor asked about, also where the ask
+    // was answered after the view went to Plain.
+    if (inPlain(view.state)) return false;
+    const { now } = view.state.facet(editSourceFacet);
+    const { from, to } = view.state.selection.main;
+    if (!asked && from !== to && view.state.facet(untrackedAskFacet)) {
+      const parsed = view.state.field(parsedField);
+      const marks = changesToAccept(view.state);
+      const deciding = new Set(marks.map((mark) => mark.id));
+      const held = heldByOthers(parsed, marks, author.handle, deciding);
+      if (held.length) {
+        askAccept(view, {
+          title: heldQuestion(parsed, marks, held, author.handle),
+          confirm: 'Accept',
+          make: () => void acceptAndStopAsked(true, done),
+        });
+        return 'asked';
+      }
+    }
+    const tr = acceptAndStop(view.state, {
+      author,
+      time: `${now().toISOString().slice(0, 16)}Z`,
+    });
+    if (!tr) return false;
+    view.dispatch(tr);
+    if (saveTracking) trackingChosen = false;
+    done?.();
+    return 'done';
+  };
+  /**
    * Applies a decision as one step to undo, apart from the typing around it. `seen` is each
    * mark's signature as the person saw it; without it, the marks as they are now. A mark that
-   * changed since, or is gone, is left alone and says why (the review guard, §4.4).
+   * changed since, or is gone, is left alone and says why (the review guard, §4.4). Accepting a
+   * replacement that holds other people's pending changes asks first (#2325), unless `asked`.
    */
   const decide = (
     decision: 'accept' | 'reject',
     id: string | readonly string[],
     seen?: readonly string[],
     bulk = false,
+    asked = false,
+    done?: () => void,
+  ): DecisionOutcome => {
+    const outcome = decideNow(decision, id, seen, bulk, asked, done);
+    // Once the decision is made: not while the person is asked, nor when nothing was decided.
+    if (outcome.applied.length) done?.();
+    return outcome;
+  };
+  const decideNow = (
+    decision: 'accept' | 'reject',
+    id: string | readonly string[],
+    seen: readonly string[] | undefined,
+    bulk: boolean,
+    asked: boolean,
+    done: (() => void) | undefined,
   ): DecisionOutcome => {
     const who = author;
     const { random, now } = view.state.facet(editSourceFacet);
@@ -830,6 +928,22 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       message: skippedMessage(text, one, decided),
     }));
     if (guarded.apply.length === 0) return { applied: [], skipped };
+    if (decision === 'accept' && !asked && view.state.facet(untrackedAskFacet)) {
+      // Accepting a replacement keeps its new text, which reads the words of the pending changes
+      // its old text holds, whatever is decided on them: the person is asked first (#2325).
+      const parsed = view.state.field(parsedField);
+      const applying = new Set(guarded.apply);
+      const marks = parsed.marks.filter((mark) => applying.has(mark.id));
+      const held = heldByOthers(parsed, marks, author.handle, applying);
+      if (held.length) {
+        askAccept(view, {
+          title: heldQuestion(parsed, marks, held, author.handle),
+          confirm: 'Accept',
+          make: () => void decide(decision, id, seen, bulk, true, done),
+        });
+        return { applied: [], skipped };
+      }
+    }
     const keep = guarded.apply.length === ids.length;
     // A file with line breaks of more than one kind is decided on its own text, so that what a
     // payload names comes back as it was (#924).
@@ -945,10 +1059,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     view,
     commands,
     getDoc: () => fileText(view.state),
+    prepare: (next) => prepareDialect(next, options.gridTables),
     setKind: (next, nextDialect = 'gfm') => {
       if (next === kind && nextDialect === dialect) return;
       kind = next;
       dialect = nextDialect;
+      void prepareDialect(dialect, options.gridTables);
       view.dispatch({
         effects: [
           plainOnlyCompartment.reconfigure(plainOnlyFacet.of(kind === 'plain-only')),
@@ -960,6 +1076,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     setDoc: (doc, next, nextDialect) => {
       kind = next ?? 'markdown';
       dialect = nextDialect ?? 'gfm';
+      void prepareDialect(dialect, options.gridTables);
       view.setState(stateFor(loadFile(doc, plain())));
       trackingChosen = null;
       shownLook = lookOf(view.state);
@@ -1147,22 +1264,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       view.dispatch({ effects: peopleCompartment.reconfigure(peopleFacet.of(next)) });
       tellNewPeople();
     },
-    accept: (id) => {
-      decide('accept', id);
+    accept: (id, done) => {
+      decide('accept', id, undefined, false, false, done);
     },
-    acceptAllAndStopTracking: () => {
-      const { now } = view.state.facet(editSourceFacet);
-      const tr = acceptAndStop(view.state, {
-        author,
-        time: `${now().toISOString().slice(0, 16)}Z`,
-      });
-      if (!tr) return false;
-      view.dispatch(tr);
-      if (saveTracking) trackingChosen = false;
-      return true;
-    },
-    reject: (id) => {
-      decide('reject', id);
+    acceptAllAndStopTracking: (done) => acceptAndStopAsked(false, done),
+    reject: (id, done) => {
+      decide('reject', id, undefined, false, false, done);
     },
     decideSeen: (decision, ids, seen, options) =>
       decide(decision, ids, seen, options?.bulk === true),
@@ -1240,11 +1347,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       {
         id: 'image.crop',
         title: 'Crop Image',
+        menu: 'image',
+        group: 'edit',
         // ⌘K crops a selected picture; everywhere else it is Link… (#1884).
         shortcut: 'Mod-k',
         keyWhere: (state) => selectedImage(state) !== null,
         disabledReason: (state) => {
-          if (state.field(viewModeField) === 'raw') return CROP_RAW;
           const image = imageInSelection(state);
           if (image === null) return CROP_NO_IMAGE;
           // A crop points the picture at a copy, and its address is in a link definition (#1849).
@@ -1260,11 +1368,20 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   if (openImage) {
     // For a host's Image menu (a host that has one gives `openImage`): the image under the caret or
     // in the selection, its size and its alignment.
-    commands.register(imageSizeCommands(options.onNotice));
+    // The menu bar's Format › Image (#2358), in the palette's Image menu's order.
+    commands.register(
+      imageSizeCommands(options.onNotice).map((command): EditorCommand => ({
+        ...command,
+        menu: 'image',
+        group: command.id.startsWith('image.align.') ? 'align' : 'size',
+      })),
+    );
     commands.register([
       {
         id: 'image.edit',
         title: 'Edit Image in Preview',
+        menu: 'image',
+        group: 'edit',
         disabledReason: (state) =>
           localImageAt(state) === null
             ? 'Select an image in the document to edit it in Preview.'

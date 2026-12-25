@@ -5,6 +5,7 @@
 // parser: it knows prefixes, bullets, quotes, ATX headings, fences, rules and table rows.
 
 import { definitionAt } from './definitions.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
 import type { DocView, MarkRange, Range, Segment } from './types.ts';
 
 /** What may come before a marker on its line without the marker starting the line's content:
@@ -1172,7 +1173,14 @@ function endsDefinitions(
     footnote = joined.startsWith('[^', consumed);
     consumed = next;
   }
-  return consumed === joined.length && !footnote && prefix === before.length;
+  // (Up to three spaces past the container's prefix are the paragraph's own white space, which
+  // CommonMark leaves out: an opener after them still starts an HTML block, #1997.)
+  return (
+    consumed === joined.length &&
+    !footnote &&
+    prefix <= before.length &&
+    /^ {0,3}$/.test(before.slice(prefix))
+  );
 }
 
 /** A thematic break, after the indentation of the block it is in. */
@@ -1656,6 +1664,51 @@ function closerLineRange(text: string, close: Range): Range {
   return FENCE_CLOSE_IN.test(text.slice(at, lineEnd(text, at))) ? taken : close;
 }
 
+/** From `at`, closers alone on their lines, then white space and the ledger or the text's end: the
+ * body ends there. */
+const BODY_END = /(?:\r?\n<!--\/\w+-->[ \t]*)*\s*(?:<!-- redlines\b|$)/y;
+function endsBody(text: string, at: number): boolean {
+  BODY_END.lastIndex = at;
+  return BODY_END.test(text);
+}
+
+/** Whether the old text of the replacement that `close` closes ends with a line break: its payload
+ * ends in `\n`, `\x0a` or `\x0d`, after an odd run of backslashes (format-changes §4). */
+function oldTextEndsInBreak(text: string, close: Range): boolean {
+  const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];
+  if (id === undefined) return false;
+  const head = `<!--sub ${id} `;
+  const open = text.lastIndexOf(head, close.from);
+  const end = text.indexOf('-->', open + head.length);
+  if (open === -1 || end === -1) return false;
+  const found = /(\\+)(?:n|x0a|x0d)$/.exec(text.slice(open + head.length, end));
+  return found !== null && (found[1] ?? '').length % 2 === 1;
+}
+
+/**
+ * Whether the line that ends at `at` is the last line of a code block at the top level (a closing
+ * fence, or a line of indented code), past closers alone on their lines under it: a closer could
+ * not share that line.
+ */
+function underCodeEnd(text: string, at: number): boolean {
+  let start = lineStart(text, at);
+  while (start > 0 && CLOSER_ALONE.test(text.slice(start, lineEnd(text, start)))) {
+    start = lineStart(text, start - 1);
+  }
+  const end = lineEnd(text, start);
+  if (/^(?:`{3,}|~{3,})[ \t]*$/.test(text.slice(start, end))) return closesFenceAt(text, start);
+  if (!/^(?: {4}|\t| {1,3}\t)/.test(text.slice(start, end))) return false;
+  return indentedCodeBlocks(text, bodyStart(text), end).some(
+    (code) => code.from < end && code.to === end,
+  );
+}
+
+/** Whether `close` is a substitution's closer: its opener is `<!--sub <id> `. */
+function isSubCloser(text: string, close: Range): boolean {
+  const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];
+  return id !== undefined && text.lastIndexOf(`<!--sub ${id} `, close.from) !== -1;
+}
+
 /**
  * The range that a closer takes away with it. A closer alone on the line after a whole tag that
  * stands alone on its line (after a blank line, or at the start of the file, with no container
@@ -1669,6 +1722,18 @@ export function closerRange(text: string, close: Range): Range {
   const next = text.indexOf('\n', close.to);
   if (text.slice(close.to, next === -1 ? text.length : next).trim() !== '') return close;
   const eol = text[close.from - 2] === '\r' ? 2 : 1;
+  // A replacement's closer alone on the body's last line, right under the last line of a code
+  // block (a closing fence, or indented code), where it could not have shared that line, and whose
+  // old text ends with no line break (§3.5, #2019): the line break in front of it is its syntax, as
+  // the file has its own final line break after the ledger. Any other closer is read as before.
+  if (
+    endsBody(text, next === -1 ? text.length : next) &&
+    isSubCloser(text, close) &&
+    !oldTextEndsInBreak(text, close) &&
+    underCodeEnd(text, close.from - eol)
+  ) {
+    return { from: close.from - eol, to: close.to };
+  }
   // A closer of a comment or a highlight alone on the last line of a div's body, right above its
   // closing fence (div-ends.ts).
   const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];

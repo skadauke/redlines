@@ -7,9 +7,9 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { ChangeSet, type EditorState, type Line, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Line, Prec, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import {
   acceptChoices,
   askAccept,
@@ -35,6 +35,10 @@ import {
   type FormatRequest,
   indentItems,
   indentReason,
+  inPlain,
+  QUOTE_ALERT_TYPE,
+  QUOTE_DEEPEST,
+  quoteTabAt,
   inFrontMatter,
   selectionInTable,
   dialectFacet,
@@ -52,16 +56,22 @@ import {
 } from '@redlines/editor';
 import {
   type BlockType,
+  CODE_LINK,
+  CODE_PICTURE,
   EditError,
   GITHUB_TYPES,
   type FormatOp,
   idsIn,
   type InlineFormat,
+  type MarkRange,
   newId,
+  drainAnchorNotices,
   drainWidenings,
   parse,
+  pendingInTheWay,
   type Person,
   type Range,
+  TAKES_IN,
   type TextChange,
   TYPE_INSIDE,
   TYPE_QUOTE_BLOCKS,
@@ -85,12 +95,6 @@ export interface FormattingOptions {
   refuse?(message: string): void;
 }
 
-const RAW_READ_ONLY =
-  'Plain is read-only while Track Changes is on. Turn Track Changes off to edit the source.';
-/** Why a format or block command is disabled in Plain while edits are tracked (Plain shows the file's
- * own text, where nothing can be marked; typing there is asked about, a command is not). */
-const RAW_FORMAT =
-  "Plain shows the file's own text, where Redlines can't mark changes. Switch to Clean or Redlines, or turn off Track Changes.";
 /** What is said where a command is disabled (design §4.1: the hint says what the thing is, then what to do). */
 const FRONT_MATTER_HINT = 'Front matter is YAML, not text to format. Select text in the body.';
 const IN_CODE_HINT = "Formatting doesn't apply inside code. Select text outside it.";
@@ -111,6 +115,21 @@ const MARKER_ONLY =
 const NOT_IN_ITEM = (what: string) =>
   `A list item can't be made into ${what}. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).`;
 const WRITE_ITEM = 'Write the item first.';
+// The fine writer's words where a paragraph's change can't be written beside pending changes in it.
+const IN_PARAGRAPH = 'Accept or reject the changes in this paragraph first.';
+// What the list commands say of the items of a level they left as they were (#2378's review).
+const ITEMS_LEFT = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  what === 'change'
+    ? `Some items of this list keep their type beside ${whose} pending change: accept or reject it, then change them.`
+    : `Some items of this list keep their type beside ${whose} ${what}: change them with Track Changes off.`;
+// Said with the question about the caret's item alone, where the level can't change, with whose mark
+// is beside it (#2378's review).
+const ONLY_THIS_ITEM = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  `The change is beside ${whose} ${what === 'change' ? 'pending change' : what}. Only this item changes: the other items of this list keep their type.`;
+// What the list commands say where a level of more than six items beside another person's comment or
+// highlight changes the caret's item alone: the number of items keeps the rest (#2378's third review).
+const ITEMS_MANY = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  `Only this item changed: with Track Changes on, a list of more than six items beside ${whose} ${what} changes one item at a time.`;
 // What a task box says when it can't change, for a click and for Check Item alike.
 const CHANGE_IN_WAY = 'A pending change in this item is in the way. Accept or reject it first.';
 const BOX_STUCK = "This box can't be changed here. Turn off Track Changes to change it.";
@@ -178,6 +197,16 @@ const INLINE_NOUN: Record<InlineFormat, string> = {
   sup: 'superscript',
 };
 
+/** A pending change's kind, as the question of a quote's level names it (#2423). */
+const MARK_NOUN: Partial<Record<string, string>> = {
+  ins: 'insertion',
+  del: 'deletion',
+  sub: 'replacement',
+  cmt: 'comment',
+  hl: 'highlight',
+  fmt: 'format change',
+};
+
 /**
  * What the question of accepting asks last, for a format change (#2080): the keys' "Make the
  * edit?" with the format's name, "Make the text bold?".
@@ -195,6 +224,7 @@ function askOf(op: FormatOp): string {
     case 'check':
       return op.checked ? 'Check the box?' : 'Uncheck the box?';
     case 'quote':
+      if (op.deeper === true) return 'Put the text one quote level deeper?';
       return op.on ? 'Put the text in a quote?' : 'Take the text out of its quote?';
     case 'indent':
       return op.by > 0 ? 'Indent the item?' : 'Outdent the item?';
@@ -314,11 +344,6 @@ function computeActiveBlocks(state: EditorState): Set<string> {
   return on;
 }
 
-/** Whether edits are tracked in Plain, which shows the file's own text and marks nothing. */
-function rawTracked(state: EditorState): boolean {
-  return state.field(trackingField, false) === true && state.field(viewModeField, false) === 'raw';
-}
-
 /** The selection, or with none the word under the caret: what a format command acts on. */
 function formatTarget(state: EditorState): Range | null {
   const { from, to, empty, head } = state.selection.main;
@@ -419,7 +444,9 @@ function blockContext(state: EditorState): { text: string; range: Range } | null
     }
   }
   a = state.doc.lineAt(a).from;
-  const tail = ledger && b < ledger.from ? `\n\n${text.slice(ledger.from)}` : '';
+  // The ledger goes with it, also where the blocks end where the ledger's lines start (a mark
+  // that closes the document's last block, the review of #2179).
+  const tail = ledger && b <= ledger.from ? `\n\n${text.slice(ledger.from)}` : '';
   return { text: text.slice(a, b) + tail, range: { from: from - a, to: to - a } };
 }
 
@@ -436,13 +463,100 @@ function onlyEmptyItems(state: EditorState): boolean {
   return true;
 }
 
+/**
+ * The list type of the items with no text at the selection, read from their markers: an empty
+ * `- [ ]` is a task item to a person, whom the editor shows its box, though Markdown reads `[ ]` as
+ * its text (C3 of #1899's sweep). Undefined where they differ or a line is no such item.
+ */
+function emptyItemsType(state: EditorState): BlockType | undefined {
+  const { from, to } = state.selection.main;
+  let type: BlockType | undefined;
+  for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
+    const line = state.doc.line(n).text;
+    if (!EMPTY_ITEM.test(line)) return undefined;
+    const kind: BlockType = /\[[ xX]\][ \t]*$/.test(line)
+      ? 'task'
+      : /\d[.)][ \t]*(?:\[[ xX]\][ \t]*)?$/.test(line)
+        ? 'ol'
+        : 'ul';
+    if (type !== undefined && type !== kind) return undefined;
+    type = kind;
+  }
+  return type;
+}
+
+/**
+ * The items of the list level that holds the selection, one caret range at each item's text start,
+ * where the selection is in one item's first paragraph and its list has more than one item: a list
+ * type change applies to all of them, and not to the lists above or the sublists below (#2339).
+ * Null otherwise.
+ */
+export function levelRanges(state: EditorState, from: number, to: number): Range[] | null {
+  return levelOf(state, from, to)?.ranges ?? null;
+}
+
+/** The level a list type changes (`levelRanges`): each item's range, the lines of each item with
+ * its sublists (`spans`), and the item that holds the level, or the list where none does
+ * (`region`). */
+export function levelOf(
+  state: EditorState,
+  from: number,
+  to: number,
+): { ranges: Range[]; spans: Range[]; region: Range } | null {
+  const tree = ensureSyntaxTree(state, Math.min(state.doc.length, to + 1), 100);
+  if (!tree) return null;
+  // The innermost item whose first paragraph holds the selection's start, read on both sides of it
+  // (at a line's end the node to the right is the next line's).
+  const innermost = (side: -1 | 1) => {
+    let node: SyntaxNode | null = tree.resolveInner(from, side);
+    while (node && node.name !== 'ListItem') node = node.parent;
+    return node;
+  };
+  const left = innermost(-1);
+  const right = innermost(1);
+  const item = left && right && right.from > left.from ? right : (left ?? right);
+  if (!item || to > item.to) return null;
+  // The selection in the item's first paragraph, not in a block nested under it.
+  // A task item's text is its Task node (GFM), not a paragraph (#2378's review).
+  // An item whose text a marker of a pending change or comment starts is read as an HTML block
+  // (`- <!--cmt cq29-->sw`): that is its text too, where it has text besides markers (#2409).
+  const textOf = (node: SyntaxNode) => {
+    const text = node.getChild('Paragraph') ?? node.getChild('Task');
+    if (text) return text;
+    const html = node.firstChild?.nextSibling;
+    if (!html || (html.name !== 'HTMLBlock' && html.name !== 'CommentBlock')) return null;
+    return state
+      .sliceDoc(html.from, html.to)
+      .replace(/<!--[^]*?-->/g, '')
+      .trim()
+      ? html
+      : null;
+  };
+  const first = textOf(item);
+  if (!first || from < item.from || to > first.to) return null;
+  const list = item.parent;
+  if (!list || (list.name !== 'BulletList' && list.name !== 'OrderedList')) return null;
+  const ranges: Range[] = [];
+  const spans: Range[] = [];
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.name !== 'ListItem') continue;
+    const text = textOf(child);
+    // An item with no text has no type to change, and a range at it would be refused.
+    if (!text) return null;
+    ranges.push({ from: text.from, to: text.from });
+    spans.push({ from: child.from, to: child.to });
+  }
+  const holder = list.parent?.name === 'ListItem' ? list.parent : list;
+  return ranges.length > 1 ? { ranges, spans, region: { from: holder.from, to: holder.to } } : null;
+}
+
 /** Why the Paragraph menu's block types can't apply where the caret is, or undefined. `formatSays` asks
  * the format what it says of the block type at the selection. */
 function blockReason(
   state: EditorState,
   to: BlockType,
   id: string,
-  formatSays: (state: EditorState, to: BlockType) => string | undefined,
+  formatSays: (state: EditorState, to: BlockType, tracking?: boolean) => string | undefined,
 ): string | undefined {
   const { from, to: end, empty } = state.selection.main;
   // On an empty paragraph the menu writes the block's syntax there; Body does nothing.
@@ -451,11 +565,27 @@ function blockReason(
   // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
   // is taken out of its list where the format can (#1601), and the click says why where it can't.
   // A bulleted or a numbered list is made of them where the format makes it (#1601).
+  // On items with no text a list type writes the new marker, the box too (C3 of #1899's sweep).
   if (onlyEmptyItems(state)) {
-    if (toggledOff || (to !== 'ul' && to !== 'ol')) return ITEM_NEEDS_TEXT_HINT;
+    const already = emptyItemsType(state);
+    if (already === undefined || already === to || (to !== 'ul' && to !== 'ol' && to !== 'task')) {
+      return ITEM_NEEDS_TEXT_HINT;
+    }
     const said = formatSays(state, to);
     if (said === PENDING) return PENDING;
-    return said === undefined ? undefined : ITEM_NEEDS_TEXT_HINT;
+    if (said === undefined) return undefined;
+    if (CONTAINER_REASONS.has(said)) return said;
+    // Your own changes the list's replacement would take in: the click asks, to make it without
+    // tracking or to accept them first (#2170), so it is not grayed (the review of #2179).
+    if (said === TAKES_IN) return undefined;
+    // Tracked, a refusal the click asks about is the click's, where the format writes it without
+    // tracking: the click asks, and Make Edit writes it so.
+    if (state.field(trackingField) && untrackedWhat(said) !== undefined) {
+      const off = formatSays(state, to, false);
+      if (off === PENDING) return PENDING;
+      if (off === undefined) return undefined;
+    }
+    return ITEM_NEEDS_TEXT_HINT;
   }
   // Grayed only where the format refuses it (#1601), so that a command the click would make is
   // never grayed: for what holds the block, in the format's words where it says them, or in the
@@ -672,6 +802,54 @@ function inlineReason(state: EditorState): string | undefined {
 }
 
 /**
+ * Why Code is off: the selection is a picture (linked or not) or an autolink and nothing else, whose
+ * Markdown Code would show in place of it (#2083). Text beside one takes the code, and the picture
+ * or the link is skipped (the format's own rule). Read from the syntax tree alone, in time linear in
+ * the selection, and stopped at the first text: the menus ask it on every selection change, where
+ * a write of the format would cost seconds on a large file (#2322's review).
+ */
+function codeReason(state: EditorState): string | undefined {
+  const reason = inlineReason(state);
+  if (reason !== undefined) return reason;
+  const range = formatTarget(state);
+  if (!range || range.from >= range.to) return undefined;
+  // Code on already: the command takes it off, which shows no Markdown.
+  if (atSelection(state).some(({ name }) => name === INLINE_NODE.code)) return undefined;
+  const textIn = (from: number, to: number) =>
+    from < to && /\S/.test(state.sliceDoc(from, to).replace(/<!--[^]*?-->/g, ''));
+  let at = range.from;
+  let found: string | undefined;
+  let text = false;
+  ensureSyntaxTree(state, range.to, 50)?.iterate({
+    from: range.from,
+    to: range.to,
+    enter: (node) => {
+      if (text) return false;
+      if (node.to <= range.from || range.to <= node.from) return undefined;
+      // The text between the nodes is read as the walk goes, once: it stops at the first.
+      if (node.from > at) {
+        if (textIn(at, node.from)) {
+          text = true;
+          return false;
+        }
+        at = node.from;
+      }
+      const picture =
+        node.name === 'Image' || (node.name === 'Link' && !!node.node.getChild('Image'));
+      if (!picture && node.name !== 'Autolink') return undefined;
+      if (node.from < range.from || range.to < node.to) {
+        text = true;
+        return false;
+      }
+      found = picture ? CODE_PICTURE : (found ?? CODE_LINK);
+      at = node.to;
+      return false;
+    },
+  });
+  return !text && found && !textIn(at, range.to) ? found : undefined;
+}
+
+/**
  * The text of the change whose marker holds `range`, which a format command takes in its place
  * (#1601): a selection of a marker is an accident of selecting. Undefined where the change has no
  * text there, as a deletion's marker holds its text in the comment.
@@ -795,13 +973,15 @@ const EMPTY_ITEM_LINE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*
 function emptyItemIn(insert: string, opener: number, first: Line, line: Line): number | null {
   let lines = insert.slice(opener).split(/\r\n?|\n/);
   let at = opener;
-  // An opener alone on its line: the new text starts on the line under it.
-  if (opener > 0 && lines.length > 1 && lines[0] === '') {
+  // An opener alone on its line: the new text starts on the line under it, after the blank line
+  // a loose list's replacement keeps there too (the review of #2179).
+  while (opener > 0 && lines.length > 1 && lines[0] === '') {
     lines = lines.slice(1);
     at += 1;
   }
   const down = line.number - first.number;
-  const target = lines[down];
+  // (The last line of the new text ends with the replacement's closer.)
+  const target = lines[down]?.replace(/<!--\/[a-z0-9]+-->$/, '');
   if (target === undefined || !EMPTY_ITEM_LINE.test(target)) return null;
   for (let n = 0; n < down; n++) at += lines[n]!.length + 1;
   return at + target.length;
@@ -817,19 +997,12 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    */
   const notice = (message: string) => {
     noticed++;
+    // A refusal: what a write tried and did not make is not told.
+    drainAnchorNotices();
     if (options.refuse) options.refuse(message);
     else options.notice(message);
   };
   const removeTheme = editor.addExtension(linkTheme);
-
-  /** Whether the selection can be edited at all: Plain is read-only while edits are tracked. */
-  const editable = (): boolean => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      notice(RAW_READ_ONLY);
-      return false;
-    }
-    return true;
-  };
 
   /** The selection, or with none the word under the caret. Null when there is neither. */
   const target = (): Range | null => {
@@ -865,6 +1038,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       userEvent,
       scrollIntoView: true,
     });
+    // Code that took another person's highlight or comment out to its edges says so (#2493).
+    for (const said of drainAnchorNotices(view.state.doc.toString())) options.notice(said);
     // A tracked change made in Clean shows in the markup view, as typing does.
     if (tracked && view.state.doc !== before && view.state.field(viewModeField) === 'clean') {
       view.dispatch({ effects: setViewModeEffect.of(view.state.facet(markupViewFacet)) });
@@ -887,10 +1062,24 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const line = doc.lineAt(head);
     // (Another change may stand beside it: the ledger's entry, at the end of the file.)
     const change = changes.find(({ from, to }) => from <= line.from && to >= line.to);
-    if (!change) return null;
-    const syntax = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?/.exec(
-      line.text,
-    )![0].length;
+    if (!change) {
+      // Written in the line (with Track Changes off): an item with no text keeps the caret after
+      // its new marker and box, where its words go, a bare marker's too (the review of #2179).
+      if (!EMPTY_ITEM_LINE.test(line.text) || head !== line.to) return null;
+      const set = ChangeSet.of(
+        changes.map(({ from, to, insert }) => ({ from, to, insert })),
+        doc.length,
+      );
+      const after = set.apply(doc);
+      const at = set.mapPos(line.to, 1);
+      const now = after.lineAt(at);
+      return at === now.to && EMPTY_ITEM_LINE.test(now.text) ? at : null;
+    }
+    // (A bare marker, `-` with nothing after it, is an item's syntax too.)
+    const syntax =
+      /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]+(?:\[[ xX]\][ \t]+)?|$)|#{1,6}[ \t]+)?/.exec(
+        line.text,
+      )![0].length;
     const start = line.from + syntax;
     const text = doc.sliceString(start, line.to);
     // The new text follows the replacement's opener.
@@ -923,20 +1112,87 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   };
 
   /**
+   * The pending changes in the quote at `pos` that a level change can't keep apart from it, and
+   * whose, in the question's words: "Bo Chen's pending insertion in this quote can't be kept apart
+   * from a tracked change of its level." Null where the quote holds none.
+   */
+  const heldInQuote = (pos: number): string | null => {
+    const { state } = view;
+    let quote: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+    while (quote && quote.name !== 'Blockquote') quote = quote.parent;
+    if (!quote) return null;
+    const parsed = state.field(parsedField);
+    const said: string[] = [];
+    for (const mark of parsed.marks) {
+      const inside = mark.segments.some(
+        ({ open, close }) => open.from >= quote.from && (close ?? open).to <= quote.to,
+      );
+      if (!inside) continue;
+      const kind = MARK_NOUN[mark.kind] ?? 'change';
+      const own = mark.entry.by === options.author.handle;
+      const person = parsed.ledger.people.find(({ handle }) => handle === mark.entry.by);
+      const words = own
+        ? `your pending ${kind}`
+        : `${person?.name ?? mark.entry.by}'s pending ${kind}`;
+      if (!said.includes(words)) said.push(words);
+    }
+    if (said.length === 0) return null;
+    const list =
+      said.length === 1 ? said[0]! : `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`;
+    return `${list[0]!.toUpperCase()}${list.slice(1)} in this quote can't be kept apart from a tracked change of its level.`;
+  };
+
+  /**
    * A tracked format change that `error` refused, and that no unit holds: where the refusal is one
    * that Track Changes can't hold and the change can be made without tracking, the person is asked
    * whether to make it so ("Formatting beside pending changes can't be tracked. Make the edit
    * without tracking?"), and Make Edit makes it (#1601). False where it isn't asked, and the
    * refusal stands.
    */
+  /** "Bo Chen's", "Bo Chen's and Cy Diaz's": whose `ids` are, by the ledger; empty where none is
+   * known. */
+  const ownersOfMarks = (ids: readonly string[] | undefined): string => {
+    if (!ids?.length) return '';
+    const read = parse(view.state.doc.toString());
+    const names: string[] = [];
+    for (const id of ids) {
+      const by = read.ledger.marks[id]?.by;
+      if (!by) continue;
+      const name =
+        by === 'unknown'
+          ? 'an unknown author'
+          : (read.ledger.people.find((person) => person.handle === by)?.name ?? by);
+      if (!names.includes(name)) names.push(name);
+    }
+    const owners = names.map((name) => `${name}'s`);
+    return owners.length > 2
+      ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
+      : owners.join(' and ');
+  };
+
   const askedUntracked = (
     error: EditError,
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose'>,
     userEvent: string,
+    detail?: string,
   ): boolean => {
     if (!view.state.field(trackingField)) return false;
-    const what = untrackedWhat(error.message);
+    const { op } = request;
+    const level = op.kind === 'quote' && (op.deeper === true || !op.on);
+    let what = untrackedWhat(error.message);
     if (what === undefined) return false;
+    // A quote's level names the pending changes it can't keep apart, and whose (#2423).
+    const named = level
+      ? heldInQuote(request.ranges[0]?.from ?? view.state.selection.main.from)
+      : null;
+    // A replacement that would hold another person's change: the question names whose, and that
+    // it stays as it is (#2488).
+    const whose = !named && error.message === TAKES_IN ? ownersOfMarks(error.marks) : '';
+    if (whose) {
+      const one = error.marks!.length === 1;
+      what = `This change can't be tracked apart from ${whose} ${one ? 'pending change' : `${error.marks!.length} pending changes`} next to it.`;
+      detail ??= one ? `${whose} change stays as it is.` : `${whose} changes stay as they are.`;
+    }
     let made;
     try {
       made = writeFormat(view.state.doc.toString(), {
@@ -953,7 +1209,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }
     if (made.changes.length === 0) return false;
     return askUntrackedEdit(view, {
-      title: untrackedTitle(what),
+      title: untrackedTitle(named ?? what),
+      ...(detail ? { detail } : {}),
       changes: made.changes,
       userEvent,
       annotations: [
@@ -971,19 +1228,36 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * pending change in this paragraph. Make the text bold?"), and Make Edit accepts them and makes
    * it. False where no set does, and the refusal stands.
    */
+  /** The accept-pending question's words, where the edit it makes is not tracked: said before
+   * the question at its end. */
+  const untrackedAfterAccepting = (title: string): string =>
+    title.replace(/(?<=[.!?]) ?([^.!?]*\?)$/, " The edit won't be tracked. $1");
+
   const askedAccept = (
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose' | 'writer'>,
     userEvent: string,
+    refusal?: EditError,
   ): boolean => {
     const { state } = view;
-    if (state.field(trackingField)) return false;
-    const written = (doc: string, ranges: readonly Range[]) => {
+    const person = personOf(options.author);
+    // With Track Changes on, only a block command that would take in the person's own changes
+    // (TAKES_IN), where nothing can be made without tracking either, asks to accept them first, as
+    // the block keys do (format §3.13, the review of #2170): then it is made tracked on the text
+    // they leave, or, where no tracked write holds there, as Track Changes off makes it. Another
+    // person's changes are never accepted for it (#2043).
+    const tracking = state.field(trackingField);
+    // Except an inline format whose replacement would take in another person's change that nothing
+    // made without tracking keeps either (#2488): theirs is in its way, and they are asked whether
+    // to accept it, as a key asks (`pendingInTheWay`, #1601).
+    const theirs = tracking && !!refusal && pendingInTheWay(refusal);
+    if (tracking && !theirs && (refusal?.message !== TAKES_IN || !person)) return false;
+    const writeOn = (doc: string, ranges: readonly Range[], tracked: boolean) => {
       try {
         const made = writeFormat(doc, {
           ...request,
           ranges,
-          tracking: false,
-          author: personOf(options.author),
+          tracking: tracked,
+          author: person,
           time: ledgerTime(new Date()),
           dialect: view.state.facet(dialectFacet),
           ...sourceOf(),
@@ -994,16 +1268,24 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         throw error;
       }
     };
-    for (const choice of acceptChoices(state, request.ranges, askOf(request.op))) {
+    const written = (doc: string, ranges: readonly Range[]) =>
+      (tracking ? writeOn(doc, ranges, true) : undefined) ?? writeOn(doc, ranges, false);
+    const only =
+      tracking && !theirs ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
+    for (const choice of acceptChoices(state, request.ranges, askOf(request.op), only)) {
       const ranges = request.ranges.map((range) => ({
         from: choice.changes.mapPos(range.from, 1),
         to: choice.changes.mapPos(range.to, -1),
       }));
       // A range inside text that accepting takes away has nowhere to go.
       if (ranges.some((range) => range.from > range.to)) continue;
-      if (!written(choice.changes.apply(state.doc).toString(), ranges)) continue;
+      const accepted = choice.changes.apply(state.doc).toString();
+      if (!written(accepted, ranges)) continue;
+      // With Track Changes on, the question says so where Make Edit can only write it untracked
+      // (#2186).
+      const untracked = tracking && !writeOn(accepted, ranges, true);
       return askAccept(view, {
-        title: choice.words.title,
+        title: untracked ? untrackedAfterAccepting(choice.words.title) : choice.words.title,
         make: (at) => {
           at.dispatch({
             changes: choice.changes,
@@ -1014,8 +1296,12 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
           // to undo, as a key's is.
           const made = written(at.state.doc.toString(), ranges);
           if (!made) return;
+          // The caret stays in its words, as any block command's does: not mapped to the
+          // replacement's start, at the top of the list (the second look at #2179).
+          const caret = at === view ? caretInReplacement(made.changes) : null;
           at.dispatch({
             changes: made.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+            ...(caret === null ? {} : { selection: { anchor: caret } }),
             annotations: [
               joinsNewestStep.of(true),
               trackedEditAnnotation.of(true),
@@ -1037,7 +1323,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
   ): boolean => {
-    if (!editable()) return false;
     const text = view.state.doc.toString();
     const person = personOf(options.author);
     try {
@@ -1056,10 +1341,44 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
-      if (askedAccept({ ranges: [range], op }, userEvent)) return true;
+      if (askedAccept({ ranges: [range], op }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }
+  };
+
+  /** The marks of other people in `range`, pending changes, comments and highlights. */
+  const othersIn = (range: Range): MarkRange[] =>
+    view.state
+      .field(parsedField)
+      .marks.filter(
+        (mark) =>
+          mark.entry.by !== options.author.handle &&
+          mark.segments.some(
+            ({ open, close }) => open.from < range.to && (close?.to ?? open.to) > range.from,
+          ),
+      );
+
+  /** Whose `marks` are (a person's name, "another person's" where the ledger names no one, or
+   * "other people's") and what they are, for words. */
+  const whoseMarks = (
+    marks: readonly MarkRange[],
+  ): [string, 'change' | 'comment' | 'highlight' | 'mark'] => {
+    const people = [...new Set(marks.map((mark) => mark.entry.by))];
+    const name =
+      people.length === 1
+        ? view.state.field(parsedField).ledger.people.find(({ handle }) => handle === people[0])
+            ?.name
+        : undefined;
+    const whose =
+      people.length > 1 ? "other people's" : name === undefined ? "another person's" : `${name}'s`;
+    const kinds = new Set(
+      marks.map((mark) =>
+        mark.kind === 'cmt' ? 'comment' : mark.kind === 'hl' ? 'highlight' : 'change',
+      ),
+    );
+    if (kinds.has('change')) return [whose, 'change'];
+    return [whose, kinds.size === 1 ? [...kinds][0]! : 'mark'];
   };
 
   /** Why a format change can't be written at `range`, or undefined where it can: asked before a menu
@@ -1067,9 +1386,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * nothing and tells no one: no notice, and ids from a source of its own, so that the ids the editor
    * draws are not spent. */
   const whyNot = (range: Range, op: FormatOp): string | undefined => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      return RAW_READ_ONLY;
-    }
     try {
       writeFormat(view.state.doc.toString(), {
         tracking: view.state.field(trackingField),
@@ -1096,32 +1412,36 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * (`settleBlockTypes`): the format's answer can take a second in a list with others' changes,
    * which no keystroke may pay for. */
   /** The block types asked ahead of time whose answers aren't known yet. */
-  const unasked = new Set<BlockType>();
+  const unasked = new Map<string, [BlockType, boolean]>();
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   /** The plugin was removed: nothing is asked any more. */
   let gone = false;
-  const blockRefusals = new WeakMap<EditorState, Map<BlockType, string | undefined>>();
+  const blockRefusals = new WeakMap<EditorState, Map<string, string | undefined>>();
   const contexts = new WeakMap<EditorState, ReturnType<typeof blockContext>>();
   const answers = new Map<string, string | undefined>();
-  const blockRefusal = (state: EditorState, to: BlockType): string | undefined => {
+  const blockRefusal = (
+    state: EditorState,
+    to: BlockType,
+    tracking = state.field(trackingField),
+  ): string | undefined => {
     let known = blockRefusals.get(state);
-    if (!known) blockRefusals.set(state, (known = new Map<BlockType, string | undefined>()));
-    if (known.has(to)) return known.get(to);
+    if (!known) blockRefusals.set(state, (known = new Map<string, string | undefined>()));
+    const key = `${to}${tracking === state.field(trackingField) ? '' : ' off'}`;
+    if (known.has(key)) return known.get(key);
     if (!contexts.has(state)) contexts.set(state, blockContext(state));
     const context = contexts.get(state);
     if (!context) return UNKNOWN;
     const { text, range } = context;
     const author = personOf(options.author);
-    const tracking = state.field(trackingField);
     const dialect = state.facet(dialectFacet);
     const question = JSON.stringify([to, range.from, range.to, tracking, dialect, author, text]);
     if (answers.has(question)) {
       const kept = answers.get(question);
-      known.set(to, kept);
+      known.set(key, kept);
       return kept;
     }
     if (isAskingAhead()) {
-      unasked.add(to);
+      unasked.set(key, [to, tracking]);
       clearTimeout(settleTimer);
       if (!gone) settleTimer = setTimeout(settleBlockTypes, SETTLE_AFTER);
       return PENDING;
@@ -1145,10 +1465,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } finally {
       // The question writes nothing: the widenings it queued would be told with the next edit.
       drainWidenings();
+      drainAnchorNotices();
     }
     answers.set(question, said);
     if (answers.size > ANSWERS_KEPT) answers.delete(answers.keys().next().value!);
-    known.set(to, said);
+    known.set(key, said);
     return said;
   };
 
@@ -1162,8 +1483,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     if (gone) return;
     const [next] = unasked;
     if (next === undefined) return;
-    unasked.delete(next);
-    blockRefusal(view.state, next);
+    unasked.delete(next[0]);
+    blockRefusal(view.state, ...next[1]);
     if (unasked.size > 0) {
       settleTimer = setTimeout(settleBlockTypes, 0);
       return;
@@ -1178,8 +1499,30 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const givenLast = new Map<string, string | undefined>();
 
   /** Inserts text as typing: an insertion with Track Changes on, plain text with it off. */
-  const insert = (changes: readonly TextChange[]): boolean =>
-    editable() && put(changes, 'input.format', false);
+  const insert = (changes: readonly TextChange[]): boolean => put(changes, 'input.format', false);
+
+  /** The write of a format change over several ranges, as one change (the changes of several ranges
+   * are decided together, format §3.7); throws the format's refusal. */
+  const writeRanges = (ranges: readonly Range[], op: FormatOp, keepTheirs = false) => {
+    const tracked = view.state.field(trackingField);
+    const text = view.state.doc.toString();
+    const group = tracked && ranges.length > 1 ? newId(idsIn(text)) : undefined;
+    // The formats of text are made at once: the format library reads the text once, and checks
+    // each cell of a table against its own marks.
+    return writeFormat(text, {
+      tracking: tracked,
+      ranges,
+      op,
+      compose: true,
+      ...(keepTheirs ? { keepTheirs } : {}),
+      writer: tracked && (op.kind === 'inline' || op.kind === 'clear') ? 'ranges' : 'tracked',
+      ...(group === undefined ? {} : { group }),
+      author: personOf(options.author),
+      time: ledgerTime(new Date()),
+      dialect: view.state.facet(dialectFacet),
+      ...sourceOf(),
+    });
+  };
 
   /**
    * Makes `op` on each of `ranges` (in the document's order) as one change and one step to undo:
@@ -1190,34 +1533,16 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     op: FormatOp,
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
+    keepTheirs = false,
   ): boolean => {
-    if (!editable()) return false;
     if (ranges.length === 0) return false;
-    const person = personOf(options.author);
-    const tracked = view.state.field(trackingField);
-    const text = view.state.doc.toString();
-    // The changes of several ranges are decided together (format §3.7).
-    const group = tracked && ranges.length > 1 ? newId(idsIn(text)) : undefined;
     try {
-      // The formats of text are made at once: the format library reads the text once, and checks
-      // each cell of a table against its own marks.
-      const { changes, intent } = writeFormat(text, {
-        tracking: tracked,
-        ranges,
-        op,
-        compose: true,
-        writer: tracked && (op.kind === 'inline' || op.kind === 'clear') ? 'ranges' : 'tracked',
-        ...(group === undefined ? {} : { group }),
-        author: person,
-        time: ledgerTime(new Date()),
-        dialect: view.state.facet(dialectFacet),
-        ...sourceOf(),
-      });
+      const { changes, intent } = writeRanges(ranges, op, keepTheirs);
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
-      if (askedAccept({ ranges, op, compose: true }, userEvent)) return true;
+      if (askedAccept({ ranges, op, compose: true }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }
@@ -1284,7 +1609,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const syntax = EMPTY_SYNTAX[to];
         return syntax === undefined ? to === 'p' : putOnEmptyLine(syntax, syntax, syntax.length);
       }
-      const toggledOff = to !== 'p' && activeBlocks(view.state).has(id);
+      // On items with no text the type is read from their markers (`emptyItemsType`).
+      const already = emptyItemsType(view.state);
+      const toggledOff =
+        to !== 'p' && (already === undefined ? activeBlocks(view.state).has(id) : already === to);
       const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
       // A list item is taken out of its list to be a heading or a quote, where the format can write
       // it (#1601); where it can't, the old words say how to do it by hand.
@@ -1294,6 +1622,149 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         atSelection(view.state).some(({ name }) => name === 'ListItem');
       // An item with no text can't change type, and the library's words are about another thing.
       const emptyItem = EMPTY_ITEM.test(view.state.doc.lineAt(from).text);
+      // A list type is the type of the list's level: every item of it changes, the lists above it
+      // and the sublists below it stay as they are (#2339).
+      const found =
+        !toggledOff && !emptyItem && (to === 'ul' || to === 'ol' || to === 'task')
+          ? levelOf(view.state, from, end)
+          : null;
+      const level = found?.ranges ?? null;
+      // A level of more than six items: the items that stand next to each other, with no lines of
+      // their own under their text (a sublist, a paragraph), as one range over their texts, which
+      // the format writes once, as one replacement, as it writes a selection over them. Item by
+      // item, it checks every order of the marks it adds in one list, which it does for up to six
+      // items, and each item is a write over the whole file (#2378's second review).
+      // Whether the level's item `i` has no lines of its own under its text (a sublist, a paragraph).
+      const alone = (i: number) => {
+        const span = found!.spans[i]!;
+        return !view.state.sliceDoc(span.from, span.to).trimEnd().includes('\n');
+      };
+      const runsOf = (ranges: readonly Range[]): Range[] => {
+        if (!found || found.ranges.length <= 6) return [...ranges];
+        const index = new Map(found.ranges.map((range, i) => [range.from, i]));
+        const runs: Range[] = [];
+        let last = -2;
+        for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
+          const i = index.get(range.from) ?? -2;
+          const end = runs[runs.length - 1];
+          if (end && i === last + 1 && alone(last) && alone(i)) end.to = range.to;
+          else runs.push({ ...range });
+          last = i;
+        }
+        return runs;
+      };
+      // Where the format can't write the whole level (an item whose lines under it a wider marker
+      // would leave behind, a numbered sublist it reads as a block in the item), the item the caret
+      // is in changes alone, as before (#2370).
+      // Where the refusal is one the editor asks about (another person's change in the level that
+      // a tracked write would take in), the whole level is asked about, and made without tracking
+      // on Make Edit.
+      // The level's write is made once: kept where it is made, its refusal read where it isn't.
+      // Another person's mark in the level or the item that holds it, with Track Changes on.
+      const theirs = found && view.state.field(trackingField) ? othersIn(found.region) : [];
+      // An item the format can change beside their marks: none of their marks on its line but
+      // comments or highlights inside its text, after its start (#2409); a mark of theirs in a
+      // sublist under it is no part of its marker's change. The format is asked only of such
+      // items, since each refusal it gives costs a whole check of the file (#2378's second review).
+      const fits = (i: number) => {
+        const span = found!.spans[i]!;
+        const line = view.state.doc.lineAt(span.from);
+        return othersIn({ from: line.from, to: line.to }).every(
+          (mark) =>
+            (mark.kind === 'cmt' || mark.kind === 'hl') &&
+            mark.segments.every(({ open }) => open.from > found!.ranges[i]!.from),
+        );
+      };
+      // Runs of items, one or more of them with lines under it: the format refuses to write a run
+      // beside another range, whose line breaks the run's replacement takes (`BREAK_PENDING`),
+      // after a whole check of the file, seconds in a large one; not asked of it (#2378's third
+      // review). The item the caret is in changes alone, as where it refuses.
+      const mixed = (runs: readonly Range[]) =>
+        runs.length > 1 && runs.some((run) => run.from < run.to);
+      let levelSays: string | undefined;
+      if (level && theirs.length > 0 && !level.every((_, i) => fits(i))) levelSays = '';
+      else if (level && mixed(runsOf(level))) levelSays = '';
+      else if (level) {
+        try {
+          const { changes, intent } = writeRanges(runsOf(level), { kind: 'block', to }, true);
+          return put(changes, 'format.block', true, intent);
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+          levelSays = error.message;
+        }
+      }
+      // Another person's mark in the level or the item that holds it, with Track Changes on: the
+      // items whose lines hold no mark of theirs change with the caret's item, as one group, where
+      // the format writes them so (#2378's review); the rest keep their type, and the person is
+      // told whose mark they keep it for. Asked of the format a few times, never once an item: each
+      // asking writes the whole file (#2378's second review). With the caret's item in their way,
+      // it is asked about alone first, and nothing is written before the answer.
+      if (found && level && levelSays !== undefined && theirs.length > 0) {
+        const op = { kind: 'block', to } as const;
+        const mine = level.reduce((at, range, i) => (range.from <= from ? i : at), 0);
+        const clean = level.filter((_, i) => i !== mine && fits(i));
+        // A write, made where the format makes it, or its refusal.
+        const tried = (ranges: readonly Range[]): boolean | string => {
+          const runs = runsOf(ranges);
+          if (mixed(runs)) return '';
+          try {
+            const { changes, intent } = writeRanges(runs, op, true);
+            return put(changes, 'format.block', true, intent);
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            return error.message;
+          }
+        };
+        // Past six items the group is written as replacements of its runs, which reach the items
+        // that hold their marks: not asked of the format (#2378's second review).
+        const reaches = level.length > 6 && level.some((_, i) => !fits(i));
+        // Where only comments or highlights of theirs are there, past six items it is the number of
+        // items that keeps the rest: a replacement of their runs would take the comment in, which
+        // the writes item by item, up to six, keep live. The notice says so (#2378's third review).
+        const many =
+          level.length > 6 && theirs.every((mark) => mark.kind === 'cmt' || mark.kind === 'hl');
+        const told = (done: boolean, count: number) => {
+          if (done && count < level.length && many) notice(ITEMS_MANY(...whoseMarks(theirs)));
+          else if (done && count < level.length) notice(ITEMS_LEFT(...whoseMarks(theirs)));
+          return done;
+        };
+        // The caret's item with every clean one, then the caret's item alone: one write each.
+        const group = [level[mine]!, ...clean].sort((a, b) => a.from - b.from);
+        if (group.length > 1 && group.length < level.length && fits(mine) && !reaches) {
+          const done = tried(group);
+          if (typeof done === 'boolean') return told(done, group.length);
+        }
+        const alone = tried([level[mine]!]);
+        if (typeof alone === 'boolean') return told(alone, 1);
+        const saysMine = alone;
+        // The caret's item, which the tracked write can't hold beside their mark: asked about
+        // alone, and made without tracking on Make Edit (#1601), where it can be made so (the fine
+        // writer's "accept or reject" is that too, #2378's review); nothing else is written
+        // before the answer, and the question says the other items keep their type.
+        const caret = view.state.selection.main;
+        const asked =
+          untrackedWhat(saysMine) !== undefined
+            ? saysMine
+            : saysMine === IN_PARAGRAPH
+              ? TAKES_IN
+              : undefined;
+        if (
+          asked !== undefined &&
+          askedUntracked(
+            new EditError(asked, 'would-hide-marks'),
+            { ranges: [{ from: caret.from, to: caret.to }], op },
+            'format.block',
+            ONLY_THIS_ITEM(...whoseMarks(theirs)),
+          )
+        ) {
+          return true;
+        }
+        // Not to be asked: the items clean of their marks change, and the caret's item's words are
+        // said; never written as a replacement that would take their mark in (#2409).
+        const wrote = clean.length > 0 && tried(clean) === true;
+        notice(saysMine);
+        return wrote;
+      }
       return format(
         { from, to: end },
         { kind: 'block', to: toggledOff ? 'p' : to },
@@ -1458,8 +1929,59 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     return format({ from, to }, { kind: 'quote', on }, 'format.block');
   };
 
+  /**
+   * Tab and Shift-Tab, Indent and Outdent in a quote (#2388): the quote one level deeper, or its
+   * innermost level taken off, as Quote takes it (format §2.6, "Quote levels"). False where they are
+   * a list's or nothing's (`quoteTabAt`), so that the key goes on; Indent and Outdent (`menu`) take
+   * a whole list in a quote too. At six levels, and on an alert's type line, Tab keeps the key and
+   * says why it does nothing (#2423). With Track Changes off, a selection writes what a caret in its
+   * blocks writes: a change of level never asks there (#2423).
+   */
+  const quoteTab = (outdent: boolean, menu = false): boolean => {
+    // Plain is the file's own text (#2356): there Tab is the text's, never a quote's level.
+    if (inPlain(view.state)) return false;
+    const level = quoteTabAt(view.state, outdent, menu);
+    if (level === null) return false;
+    // The key does nothing there, and says why, in Indent's gray words (#2423).
+    if (level === 'deepest') {
+      options.notice(QUOTE_DEEPEST);
+      return true;
+    }
+    if (level === 'alert-type') {
+      options.notice(QUOTE_ALERT_TYPE);
+      return true;
+    }
+    const { from, to } = view.state.selection.main;
+    const op = outdent
+      ? ({ kind: 'quote', on: false } as const)
+      : ({ kind: 'quote', on: true, deeper: true } as const);
+    format({ from, to }, op, 'format.indent');
+    return true;
+  };
+  // Before the core's Tab, which does nothing in a quote (`tabKey` in its block keys).
+  const removeQuoteTab = editor.addExtension(
+    Prec.highest(
+      keymap.of([
+        { key: 'Tab', run: () => quoteTab(false) },
+        { key: 'Shift-Tab', run: () => quoteTab(true) },
+      ]),
+    ),
+  );
+
+  /** How many quotes hold the block at the selection's start: the Quote item's level. */
+  const quoteDepth = (state: EditorState): number => {
+    let depth = 0;
+    for (
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(state.selection.main.from, 1);
+      node;
+      node = node.parent
+    ) {
+      if (node.name === 'Blockquote') depth++;
+    }
+    return depth;
+  };
+
   const calloutBlock = (): boolean => {
-    if (!editable()) return false;
     if (view.state.selection.main.empty || wrapRange() === null) {
       return insertBlock(
         ALERT,
@@ -1546,7 +2068,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const inserting = plan.kind === 'insert';
     const itemRange = plan.kind === 'items' ? plan.range : null;
     if (inserting) {
-      if (!editable()) return false;
       return insertBlock('```\n\n```', '```\n', 4, 0, true, insertAt(!empty));
     }
     let first = doc.lineAt(from);
@@ -1655,8 +2176,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return fields.run(...args);
     },
     disabledReason: (state: EditorState) => {
-      // Plain shows the file's own text: nothing in it can be marked (typing there is asked about).
-      if (rawTracked(state)) return RAW_FORMAT;
       // A table's cell holds inline text: the Paragraph menu's block commands are not for it.
       if (
         menu !== 'format' &&
@@ -1681,7 +2200,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title,
       shortcut,
       run: inline(format_),
-      disabledReason: inlineReason,
+      disabledReason: format_ === 'code' ? codeReason : inlineReason,
       isActive: (state) => atSelection(state).some(({ name }) => name === INLINE_NODE[format_]),
     });
 
@@ -1766,7 +2285,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * undo. An item with no text has no box to change.
    */
   const checkItems = (): boolean => {
-    if (!editable()) return false;
     const { state } = view;
     const { from, to } = state.selection.main;
     const items = taskItemsIn(state, from, to);
@@ -1950,18 +2468,23 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // Cancel on the Mac, so these take ⌥ too.
     inlineCommand('format.sub', 'Subscript', 'Mod-Alt-,', 'sub'),
     inlineCommand('format.sup', 'Superscript', 'Mod-Alt-.', 'sup'),
-    command('format', 'link', {
-      id: 'format.link',
-      title: 'Link…',
-      shortcut: 'Mod-k',
-      // Cells selected have no one range to link.
-      disabledReason: (state) =>
-        rectOf(state)
-          ? 'Cells selected have no one range to link. Select text in one cell.'
-          : undefined,
-      run: openLink,
-      isActive: (state) => linkAt(state) !== null,
-    }),
+    // In Insert, where the palette has it (#2358); still a format command, so it works in a cell.
+    {
+      ...command('format', 'link', {
+        id: 'format.link',
+        title: 'Link…',
+        shortcut: 'Mod-k',
+        // Cells selected have no one range to link.
+        disabledReason: (state) =>
+          rectOf(state)
+            ? 'Cells selected have no one range to link. Select text in one cell.'
+            : undefined,
+        run: openLink,
+        isActive: (state) => linkAt(state) !== null,
+      }),
+      menu: 'insert',
+      group: 'insert',
+    },
     command('format', 'clear', {
       id: 'format.clear',
       title: 'Clear Formatting',
@@ -1979,9 +2502,13 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     ),
     // One command for a quote (#1882), in the Paragraph menu, the toolbar and its search: checked
     // where a quote holds the selection, which it then takes off its blocks.
-    command('paragraph', 'list', {
+    command('paragraph', 'type', {
       id: 'block.quote',
-      title: 'Quote',
+      // From the second level on, the level the selection is at (#2388).
+      title: (state) => {
+        const depth = quoteDepth(state);
+        return depth >= 2 ? `Quote (Level ${depth})` : 'Quote';
+      },
       shortcut: 'Mod-Alt-q',
       structure: ['heading', 'quote', 'list'],
       run: quoteLevel,
@@ -1989,7 +2516,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }),
     blockCommand('block.ul', 'Bulleted List', 'Mod-Alt-u', 'ul', 'list'),
     blockCommand('block.ol', 'Numbered List', 'Mod-Alt-o', 'ol', 'list'),
-    blockCommand('block.task', 'Task List', 'Mod-Alt-x', 'task', 'list'),
+    blockCommand('block.task', 'Checklist', 'Mod-Alt-x', 'task', 'list'),
     command('paragraph', 'list', {
       id: 'block.check',
       title: 'Check Item',
@@ -2027,7 +2554,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }),
     command('insert', 'insert', {
       id: 'block.alert',
-      title: 'Alert',
+      title: 'Callout',
       // A new alert by the placement rule (#555), with its body's text selected, where the type is
       // changed from the menu in its title; selected blocks are wrapped in one instead.
       run: calloutBlock,
@@ -2042,9 +2569,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title: 'Indent',
       shortcut: 'Mod-]',
       structure: ['list'],
-      disabledReason: (state) => indentReason(state, false),
+      // In a quote, the quote one level deeper (#2388), as Tab.
+      disabledReason: (state) => {
+        const level = quoteTabAt(state, false, true);
+        if (level === 'deepest') return QUOTE_DEEPEST;
+        if (level === 'alert-type') return QUOTE_ALERT_TYPE;
+        return level ? undefined : indentReason(state, false);
+      },
       run: () => {
-        if (!editable()) return false;
+        if (quoteTab(false, true)) return true;
         if (indentItems(view, false)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: 1 }, 'format.indent');
@@ -2055,9 +2588,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title: 'Outdent',
       shortcut: 'Mod-[',
       structure: ['list'],
-      disabledReason: (state) => indentReason(state, true),
+      // In a quote, its innermost level taken off (#2388), as Shift-Tab.
+      disabledReason: (state) =>
+        quoteTabAt(state, true, true) ? undefined : indentReason(state, true),
       run: () => {
-        if (!editable()) return false;
+        if (quoteTab(true, true)) return true;
         if (indentItems(view, true)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: -1 }, 'format.indent');
@@ -2074,6 +2609,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     closeLinkPopover(view);
     closeCalloutMenu(view);
     removeCommands();
+    removeQuoteTab();
     removeBoxes();
     removeCalloutMenu();
     removeTheme();
@@ -2106,12 +2642,12 @@ export const plugin: Plugin = {
         { id: 'block.quote', title: 'Quote', shortcut: 'Mod-Alt-q' },
         { id: 'block.ul', title: 'Bulleted List', shortcut: 'Mod-Alt-u' },
         { id: 'block.ol', title: 'Numbered List', shortcut: 'Mod-Alt-o' },
-        { id: 'block.task', title: 'Task List', shortcut: 'Mod-Alt-x' },
+        { id: 'block.task', title: 'Checklist', shortcut: 'Mod-Alt-x' },
         { id: 'block.check', title: 'Check Item', shortcut: 'Mod-Shift-u' },
         { id: 'block.code', title: 'Code Block', shortcut: 'Mod-Alt-c' },
         { id: 'block.table', title: 'Table', shortcut: 'Mod-Alt-t' },
         { id: 'block.details', title: 'Collapsible Section' },
-        { id: 'block.alert', title: 'Alert' },
+        { id: 'block.alert', title: 'Callout' },
         { id: 'block.rule', title: 'Horizontal Rule' },
         { id: 'block.indent', title: 'Indent', shortcut: 'Mod-]' },
         { id: 'block.outdent', title: 'Outdent', shortcut: 'Mod-[' },

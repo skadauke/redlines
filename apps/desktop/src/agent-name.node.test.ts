@@ -1,3 +1,4 @@
+// @whole-tree: the app's and the plugins' sources
 // The agent is called Claude wherever the interface names it (#1870): the welcome, Preferences ›
 // Agents, the picker, Ask, the notices, the menus and the website. Claude Code is the program
 // Claude runs through, and the interface names it only in the sentences listed here, each of which
@@ -64,8 +65,10 @@ const ALLOWED: Record<string, { text: string; why: string }[]> = {
       why: "the program's plugin",
     },
   ],
+  'apps/desktop/src/menu-palette.ts': [
+    { text: "'app.agents.update-claude': 'Update Claude Code',", why: 'an update of the program' },
+  ],
   'apps/desktop/src/main.ts': [
-    { text: "title: 'Update Claude Code',", why: 'an update of the program' },
     {
       // "Claude Code 2.2.0 is available.", "Updated Claude Code.", "Couldn’t update Claude Code: …"
       text: "{ id: 'claude', name: 'Claude', program: 'Claude Code' },",

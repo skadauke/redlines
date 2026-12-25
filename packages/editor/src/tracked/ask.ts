@@ -21,6 +21,7 @@ import {
   type Text,
   Transaction,
 } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
 import { type EditorView, ViewPlugin } from '@codemirror/view';
 
 /**
@@ -65,11 +66,15 @@ export type UntrackedAnswer = 'make' | 'cancel';
 export interface UntrackedWords {
   title: string;
   detail?: string;
+  /** The button that makes the edit, where it isn't Make Edit (Accept, #2325). */
+  confirm?: string;
 }
 
 /** The words the sheet shows for an edit held for `reason`, with the edit's own title if it has one. */
 export function untrackedWords(reason: UntrackedReason, words?: UntrackedWords): UntrackedWords {
-  if (reason === 'accept-pending') return { title: words?.title ?? '' };
+  if (reason === 'accept-pending') {
+    return { title: words?.title ?? '', ...(words?.confirm ? { confirm: words.confirm } : {}) };
+  }
   const title =
     words?.title ??
     (reason === 'untrackable'
@@ -139,6 +144,40 @@ export const untrackedRunField = StateField.define<Run | null>({
   },
 });
 
+/** The top-level blocks of the document that the changed ranges of `tr` touch, as they stood
+ * before it (the whole list an item was taken out of), mapped into its new state. */
+function blocksChanged(tr: Transaction): { from: number; to: number } | null {
+  let from = Infinity;
+  let to = -Infinity;
+  tr.changes.iterChangedRanges((fromA, toA) => {
+    from = Math.min(from, fromA);
+    to = Math.max(to, toA);
+  });
+  if (from > to) return null;
+  const doc = tr.startState.doc;
+  let start = doc.lineAt(from).from;
+  let end = doc.lineAt(to).to;
+  for (let child = syntaxTree(tr.startState).topNode.firstChild; child; child = child.nextSibling) {
+    if (child.from <= to && child.to >= from) {
+      start = Math.min(start, child.from);
+      end = Math.max(end, child.to);
+    }
+  }
+  return { from: tr.changes.mapPos(start, -1), to: tr.changes.mapPos(end, 1) };
+}
+
+/** Where the last edit made without tracking on an answer was: the top-level blocks it changed,
+ * mapped through the edits since. An answer for an edit that can't be tracked holds there only,
+ * so that the same command on another list or table asks again (#2170). */
+export const untrackedPlaceField = StateField.define<{ from: number; to: number } | null>({
+  create: () => null,
+  update(place, tr) {
+    if (!tr.docChanged) return place;
+    if (tr.annotation(untrackedAnswerAnnotation)) return blocksChanged(tr) ?? place;
+    return place && { from: tr.changes.mapPos(place.from, -1), to: tr.changes.mapPos(place.to, 1) };
+  },
+});
+
 /** Whether an edit of `reason` is made at once: the person chose "Don't ask again", or answered
  * Make Edit for this run not long ago. An edit that can't be tracked for another reason than the
  * run's (another title) is asked about again. */
@@ -153,13 +192,22 @@ export function answeredAlready(
   if (!asker || reason === 'accept-pending') return false;
   if (asker.skip(reason)) return true;
   const run = state.field(untrackedRunField, false);
-  return (
-    run !== null &&
-    run !== undefined &&
-    run.reason === reason &&
-    run.title === title &&
-    now - run.at < UNTRACKED_RUN_MS
-  );
+  if (
+    run === null ||
+    run === undefined ||
+    run.reason !== reason ||
+    run.title !== title ||
+    now - run.at >= UNTRACKED_RUN_MS
+  ) {
+    return false;
+  }
+  if (reason !== 'untrackable') return true;
+  // An edit that can't be tracked rides on the answer only in the blocks it was given for: the
+  // caret, where the next edit is made, is in them (#2170).
+  const place = state.field(untrackedPlaceField, false);
+  if (!place) return true;
+  const { head } = state.selection.main;
+  return head >= place.from && head <= place.to;
 }
 
 /** The effect that records that an edit was made without tracking, which starts or keeps the run. */
@@ -281,6 +329,8 @@ export function askUntrackedEdit(
   view: EditorView,
   edit: {
     title: string;
+    /** Said under the title, before the line every such question has. */
+    detail?: string;
     changes: readonly { from: number; to: number; insert: string }[];
     userEvent: string;
     annotations: readonly Annotation<unknown>[];
@@ -306,12 +356,44 @@ export function askUntrackedEdit(
   view.dispatch({
     effects: heldEditEffect.of({
       reason: 'untrackable',
-      words: { title: edit.title },
+      words: {
+        title: edit.title,
+        ...(edit.detail ? { detail: `${edit.detail} ${UNTRACKED_DETAILS.untrackable}` } : {}),
+      },
       doc: state.doc,
       changes,
       selection: undefined,
       annotations,
       scrollIntoView: true,
+    }),
+  });
+  return true;
+}
+
+/**
+ * An edit in Plain while Track Changes is on that is made later, as a picture pasted or dropped there
+ * is, once its file is saved: asked about as typing there is (design §3.1), and `make` runs on Make
+ * Edit, or at once where the person answered already. False where there is no host to ask, and
+ * nothing is done.
+ */
+export function askRawEdit(view: EditorView, make: (view: EditorView) => void): boolean {
+  const { state } = view;
+  if (!state.facet(untrackedAskFacet)) return false;
+  const now = Date.now();
+  if (answeredAlready(state, 'raw', now)) {
+    view.dispatch({ effects: runOf('raw', now) });
+    make(view);
+    return true;
+  }
+  view.dispatch({
+    effects: heldEditEffect.of({
+      reason: 'raw',
+      doc: state.doc,
+      changes: ChangeSet.empty(state.doc.length),
+      selection: undefined,
+      annotations: [],
+      scrollIntoView: false,
+      make,
     }),
   });
   return true;
@@ -325,14 +407,14 @@ export function askUntrackedEdit(
  */
 export function askAccept(
   view: EditorView,
-  edit: { title: string; make: (view: EditorView) => void },
+  edit: { title: string; make: (view: EditorView) => void; confirm?: string },
 ): boolean {
   const { state } = view;
   if (!state.facet(untrackedAskFacet)) return false;
   view.dispatch({
     effects: heldEditEffect.of({
       reason: 'accept-pending',
-      words: { title: edit.title },
+      words: { title: edit.title, ...(edit.confirm ? { confirm: edit.confirm } : {}) },
       doc: state.doc,
       changes: state.changes([]),
       selection: undefined,

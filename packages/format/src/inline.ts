@@ -4,6 +4,7 @@
 // the other constructs the rules name, in the visible text of one paragraph, and no more.
 
 import { isPandoc } from './dialect.ts';
+import { underDivFence } from './div-ends.ts';
 import { HTML_STARTS } from './block-read.ts';
 import { isOlderPunctuation, isPunctuation, runRole } from './flanking.ts';
 import {
@@ -417,7 +418,11 @@ export function hitsIn(
   // Escapes: a backslash and the character it escapes. A backslash before a marker escapes it.
   for (let i = 0; i < w.length; i++) {
     if (w[i] !== '\\') continue;
-    if (i + 1 < w.length && w[i + 1] !== '\n') {
+    // A carriage return is the line's end too, before a line feed (CRLF) or alone (CommonMark's
+    // line endings): a backslash before it is a hard break, as before a line feed, and escapes
+    // nothing (#2456).
+    const eol = w[i + 1] === '\n' || w[i + 1] === '\r';
+    if (i + 1 < w.length && !eol) {
       hits.push({ lo: i + 1, hi: i + 1, from: i, to: i + 2, kind: 'escape' });
       i++;
     } else {
@@ -959,7 +964,10 @@ export function inspectPlace(
   if (kind === 'block') return { kind: 'block' };
   if (kind === 'continuation') {
     // Under the definitions a paragraph starts with, the marker can't go back onto their line.
-    return afterDefinitions(text, position, hidden) ? { kind: 'block' } : { kind: 'continuation' };
+    // Under a div's opening fence (pandoc), as under them: the fence is a line of its own (#2268).
+    return afterDefinitions(text, position, hidden) || underDivFence(text, position)
+      ? { kind: 'block' }
+      : { kind: 'continuation' };
   }
   if (kind === 'syntax') {
     return { kind: 'refuse', reason: SYNTAX_ONLY };

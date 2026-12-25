@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
-import { newestView } from '@redlines/format';
+import { newestView, parse } from '@redlines/format';
 import {
   checkInvariants,
   invariantProblems,
@@ -508,14 +508,16 @@ describe('a list from Word', () => {
 // The caret at every place of lists with line breaks, later paragraphs and quotes, with the pastes
 // above that are read as items now: whatever the paste writes reads as its newest view and agrees
 // in every order of decisions (the suite's invariants), with Track Changes on and off.
-describe('a list and what follows it in the paste: the items are items, and what follows goes after the list, which stays tight', () => {
+// What follows the items goes right after the last pasted item, outside the list, and the items below
+// the caret go on after it as a list (#2342): the two lists stay tight.
+describe('a list and what follows it in the paste: the items are items, and what follows goes right after them', () => {
   shapes([
     {
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc⏎',
-      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- three⏎',
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
       tight: true,
     },
     {
@@ -530,24 +532,26 @@ describe('a list and what follows it in the paste: the items are items, and what
       name: 'at the start of an item',
       doc: '- one⏎- ‸two⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- pqa⏎- pqb‸⏎- two⏎⏎pqc⏎',
-      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb</ins><split>⏎- ‸two<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- two⏎',
+      // The items and the sentence as one insertion (#2395), never the list's replacement.
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins><split>⏎⏎- two',
       tight: true,
     },
     {
       name: "in the middle of an item's text",
       doc: '- one⏎- t‸wo⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- t⏎- pqa⏎- pqb‸⏎- wo⏎- three⏎⏎pqc⏎',
-      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb</ins><split>⏎- ‸wo⏎- three<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎- t⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- wo⏎- three⏎',
+      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins><split>⏎⏎- wo⏎- three',
       tight: true,
     },
     {
       name: 'into a numbered list',
       doc: '1. one⏎2. ‸⏎3. three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '1. one⏎2. pqa⏎3. pqb‸⏎3. three⏎⏎pqc⏎',
-      on: '1. one⏎2. <ins>⏎   pqa<split>⏎3. pqb‸</ins>⏎3. three<ins><split>⏎⏎pqc</ins>',
+      // The list after the sentence goes on from the last pasted number (#2395).
+      off: '1. one⏎2. pqa⏎3. pqb‸⏎⏎pqc⏎⏎4. three⏎',
+      on: '1. one⏎2. <sub ⏎3. three>⏎   pqa<split>⏎3. pqb‸<split>⏎⏎pqc<split>⏎⏎4. three</sub>',
       tight: true,
     },
     {
@@ -562,16 +566,16 @@ describe('a list and what follows it in the paste: the items are items, and what
       name: 'into an item in a quote',
       doc: '> - one⏎> - ‸⏎> - three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '> - one⏎> - pqa⏎> - pqb‸⏎> - three⏎>⏎> pqc⏎',
-      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸</ins>⏎> - three<ins><split>⏎>⏎> pqc</ins>',
+      off: '> - one⏎> - pqa⏎> - pqb‸⏎>⏎> pqc⏎>⏎> - three⏎',
+      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸<split>⏎>⏎> pqc⏎></ins>⏎> - three',
       tight: true,
     },
     {
       name: 'into a nested item',
       doc: '- one⏎  - ‸⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎  - pqa⏎  - pqb‸⏎- three⏎⏎pqc⏎',
-      on: '- one<sub ⏎  - ><split>⏎  - pqa<split>⏎  - pqb‸</sub>⏎- three<ins><split>⏎⏎pqc</ins>',
+      off: '- one⏎  - pqa⏎  - pqb‸⏎⏎pqc⏎⏎- three⏎',
+      on: '- one<sub ⏎  - ><split>⏎  - pqa<split>⏎  - pqb‸<split>⏎⏎pqc⏎</sub>⏎- three',
       tight: true,
     },
   ]);
@@ -583,8 +587,8 @@ describe('a list, a heading and more bullets after it', () => {
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎⏎## pqb⏎⏎- pqc',
-      off: '- one⏎- pqa‸⏎- three⏎⏎## pqb⏎⏎- pqc⏎',
-      on: '- one⏎- <ins>⏎  pqa‸</ins>⏎- three<ins><split>⏎⏎## pqb<split>⏎⏎- pqc</ins>',
+      off: '- one⏎- pqa‸⏎⏎## pqb⏎⏎- pqc⏎⏎- three⏎',
+      on: '<sub - one⏎- ⏎- three>⏎- one⏎- pqa‸⏎⏎## pqb⏎⏎- pqc⏎⏎- three</sub>',
     },
     {
       name: 'at the end of an item',
@@ -622,9 +626,9 @@ describe('an item that holds code where it has no fine form: the list is replace
   ]);
 });
 
-// Where the items have no fine form in a list of tasks (an item that holds code), the paste goes in
-// as text as before: a widened change of a task can start between its marker and its box, which
-// #1993 settles in the format (#2043).
+// Where the items have a fine form in a list of tasks, they are items as anywhere; where they have
+// none (an item that holds code), the change that holds them starts after the task's box, which
+// stays in front of the opener (format §3.3, #2043).
 describe('a list of tasks: the items are items where they have a fine form', () => {
   shapes([
     {
@@ -644,6 +648,171 @@ describe('a list of tasks: the items are items where they have a fine form', () 
       tight: true,
     },
   ]);
+});
+
+describe('a list of tasks: items with no fine form, the box in front of the opener (#2043)', () => {
+  shapes([
+    {
+      name: 'an item that holds code, into an empty task',
+      doc: '- [ ] one⏎- [ ] ‸',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸',
+      on: '- [ ] one⏎- [ ] <sub >⏎  pqa⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
+      // (The closer's line, after the code, is a line of the item's indentation.)
+      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎  ',
+    },
+    {
+      name: 'an item that holds code, at the end of a done task',
+      doc: '- [ ] one⏎- [x] two‸',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸',
+      on: '- [ ] one⏎- [x] <sub two>⏎  two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
+      // (The closer's line, after the code, is a line of the item's indentation.)
+      newest: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎  ',
+    },
+    {
+      name: 'an item that holds code, into an empty task in the middle of the list',
+      doc: '- [ ] one⏎- [ ] ‸⏎- [ ] three',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- [ ] three',
+      on: '<sub - [ ] one⏎- [ ] ⏎- [ ] three>⏎- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- [ ] three</sub>',
+    },
+  ]);
+});
+
+describe('tasks pasted into an item that is no task: the box behind the marker (#2043)', () => {
+  shapes([
+    {
+      name: 'into an empty bullet item',
+      doc: '- one⏎- ‸⏎- three',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- three',
+      on: '- one<sub ⏎- >⏎- [ ] pqa<split>⏎- [x] pqb‸</sub>⏎- three',
+    },
+    {
+      name: "at an item's start",
+      doc: '- ‸one⏎- three',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- [ ] pqa⏎- [x] pqb‸⏎- one⏎- three',
+      on: '<sub - one⏎- three>⏎- [ ] pqa⏎- [x] pqb‸⏎- one⏎- three</sub>',
+    },
+    {
+      name: 'into an empty item in a quote',
+      doc: '> - one⏎> - ‸⏎> - three',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '> - one⏎> - [ ] pqa⏎> - [x] pqb‸⏎> - three',
+      on: '> - one<sub ⏎> - >⏎> - [ ] pqa<split>⏎> - [x] pqb‸</sub>⏎> - three',
+    },
+    {
+      name: 'into an empty numbered item',
+      doc: '1. one⏎2. ‸⏎3. three',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '1. one⏎2. [ ] pqa⏎3. [x] pqb‸⏎3. three',
+      on: '1. one<sub ⏎2. >⏎2. [ ] pqa<split>⏎3. [x] pqb‸</sub>⏎3. three',
+    },
+    {
+      name: "into an empty item before another person's insertion",
+      doc: '- one⏎- ‸⏎- <ins>bob</ins>three',
+      others: 'bo',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- <ins>bob</ins>three',
+      on: '- one<sub ⏎- >⏎- [ ] pqa<split>⏎- [x] pqb‸</sub>⏎- <ins>bob</ins>three',
+      newest: '- one⏎- [ ] pqa⏎- [x] pqb⏎- bobthree',
+    },
+    // The review of #2522: at an item's start after another item, the pasted items go in at the
+    // previous item's end, and no change takes the list (nor another person's mark in it).
+    {
+      name: "at a middle item's start, his insertion in a later item",
+      doc: '- one⏎- ‸two⏎- <ins>bob</ins>three',
+      others: 'bo',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- <ins>bob</ins>three',
+      on: '- one<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- two⏎- <ins>bob</ins>three',
+      newest: '- one⏎- [ ] pqa⏎- [x] pqb⏎- two⏎- bobthree',
+    },
+    {
+      name: "at a middle item's start in a quote, his insertion in a later item",
+      doc: '> - one⏎> - ‸two⏎> - <ins>bob</ins>three',
+      others: 'bo',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '> - one⏎> - [ ] pqa⏎> - [x] pqb‸⏎> - two⏎> - <ins>bob</ins>three',
+      on: '> - one<ins><split>⏎> - [ ] pqa<split>⏎> - [x] pqb‸</ins>⏎> - two⏎> - <ins>bob</ins>three',
+      newest: '> - one⏎> - [ ] pqa⏎> - [x] pqb⏎> - two⏎> - bobthree',
+    },
+    {
+      name: "at a middle item's start, his deletion in a later item",
+      doc: '- one⏎- ‸two⏎- <del two>three',
+      others: 'bo',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- <del two>three',
+      on: '- one<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- two⏎- <del two>three',
+      newest: '- one⏎- [ ] pqa⏎- [x] pqb⏎- two⏎- three',
+    },
+  ]);
+});
+
+// The review of #2522: in a list's first item the change would start at the list's start, and be
+// the list's replacement. Beside another person's mark in the list that would take it in: the plan
+// is the one the Epic had, which keeps their mark (its box, after the opener on the item's first
+// line, is drawn as text: #2545).
+describe('tasks pasted into a list’s first item beside another person’s mark: their mark kept', () => {
+  for (const [doc, body] of [
+    [
+      '- ‸one⏎- <ins>bob</ins>three',
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- <ins>bob</ins>three',
+    ],
+    ['- ‸⏎- <ins>bob</ins>two', '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- <ins>bob</ins>two'],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const run = (tc: boolean) =>
+          runScript({
+            name: doc,
+            doc: start,
+            keys: [{ paste: text('- [ ] pqa⏎- [x] pqb') }],
+            tc,
+            others: 'bo',
+            expect: {},
+          });
+        const on = run(true);
+        const off = run(false);
+        expect(on.refusals).toEqual([]);
+        // (The caret's notation reads the file's line breaks as ⏎, CRLF too.)
+        expect(on.caret).toBe(body);
+        expect(
+          parse(on.file)
+            .marks.filter((mark) => mark.entry.by === 'bo')
+            .map((m) => m.kind),
+        ).toEqual(['ins']);
+        expect(notation(newestView(on.file).text)).toBe(notation(newestView(off.file).text));
+        checkInvariants(on);
+      });
+    }
+  }
+});
+
+// The review of #2522: code items pasted into a task whose text starts with another person's
+// insertion or comment: the step after the box would take it into the replacement's old text, so
+// it isn't tried, and the key is refused as at the Epic, their mark as it was.
+describe('code items pasted into a task that starts with another person’s mark: refused', () => {
+  for (const doc of ['- [ ] <ins>bob</ins>two‸', '- [ ] one⏎- ‸[ ] <ins>bob</ins>two']) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const on = runScript({
+          name: doc,
+          doc: start,
+          keys: [{ paste: text('- pqa⏎⏎  ```⏎  pqb⏎  ```') }],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
+        expect(on.refusals.length).toBe(1);
+        expect(on.file).toBe(on.start);
+      });
+    }
+  }
 });
 
 describe("nested items and a sentence beside another person's mark: items, never text", () => {
@@ -673,9 +842,9 @@ describe("nested items and a sentence beside another person's mark: items, never
       doc: '- one<ins><split>⏎- bob‸</ins>⏎- three⏎',
       others: 'bo',
       paste: '- pqa⏎  - pqb⏎⏎pqc',
-      off: '- one<ins><split>⏎- bob</ins>⏎- pqa⏎  - pqb‸⏎- three⏎⏎pqc',
-      on: '- one<ins><split>⏎- bob</ins><ins><split>⏎- pqa<split>⏎  - pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
-      newest: '- one⏎- bob⏎- pqa⏎  - pqb⏎- three⏎⏎pqc⏎',
+      off: '- one<ins><split>⏎- bob</ins>⏎- pqa⏎  - pqb‸⏎⏎pqc⏎⏎- three',
+      on: '- one<ins><split>⏎- bob</ins><ins><split>⏎- pqa<split>⏎  - pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
+      newest: '- one⏎- bob⏎- pqa⏎  - pqb⏎⏎pqc⏎⏎- three⏎',
       tight: true,
     },
     {
@@ -684,9 +853,9 @@ describe("nested items and a sentence beside another person's mark: items, never
       others: 'bo',
       paste: '- pqa⏎- pqb⏎⏎pqc',
       // (His opener, in the older form, gets its line: format §3.3, #1974.)
-      off: '- <ins>⏎  bob</ins>one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc',
-      on: '- <ins>⏎  bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
-      newest: '- bobone⏎- pqa⏎- pqb⏎- three⏎⏎pqc⏎',
+      off: '- <ins>⏎  bob</ins>one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- three',
+      on: '- <ins>bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
+      newest: '- bobone⏎- pqa⏎- pqb⏎⏎pqc⏎⏎- three⏎',
       tight: true,
     },
     {
@@ -702,14 +871,14 @@ describe("nested items and a sentence beside another person's mark: items, never
   ]);
 });
 
-describe('what follows the list in a quote: after the list, in the quote', () => {
+describe('what follows the list in a quote: after the items, in the quote', () => {
   shapes([
     {
       name: 'a sentence, with a paragraph after the quote',
       doc: '> - one⏎> - ‸⏎> - three⏎⏎after⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '> - one⏎> - pqa⏎> - pqb‸⏎> - three⏎>⏎> pqc⏎⏎after⏎',
-      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸</ins>⏎> - three<ins><split>⏎>⏎> pqc</ins>⏎⏎after',
+      off: '> - one⏎> - pqa⏎> - pqb‸⏎>⏎> pqc⏎>⏎> - three⏎⏎after⏎',
+      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸<split>⏎>⏎> pqc⏎></ins>⏎> - three⏎⏎after',
       tight: true,
     },
   ]);
@@ -787,6 +956,159 @@ describe('the new shapes at every caret of a list', () => {
         }
         expect(failures).toEqual([]);
       }, 60_000);
+    }
+  }
+});
+
+// The differential of #2522's round 1: items that hold code, pasted at a middle item's start beside
+// another person's mark, aren't put at the previous item's end (no insertion holds code there, and
+// the write would take in the list with his mark): the plan the Epic had, his mark kept. (Its box,
+// after the replacement's opener, is read as text there, as at the Epic: #2545.)
+describe('code items pasted at a middle item’s start beside another person’s mark: his mark kept', () => {
+  for (const [doc, body] of [
+    [
+      '- one⏎- ‸two⏎- <ins>bob</ins>three',
+      '- one⏎- <sub two>⏎  [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>⏎- <ins>bob</ins>three',
+    ],
+    [
+      '> - one⏎> - ‸two⏎> - <ins>bob</ins>three',
+      '> - one⏎> - <sub two>⏎>   [ ] pqa⏎>   ```⏎>   pqb⏎>   ```‸⏎> - two</sub>⏎> - <ins>bob</ins>three',
+    ],
+    [
+      '- one⏎- ‸two⏎- <del two>three',
+      '- one⏎- <sub two>⏎  [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>⏎- <del two>three',
+    ],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const on = runScript({
+          name: doc,
+          doc: start,
+          keys: [{ paste: text('- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```') }],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
+        expect(on.refusals).toEqual([]);
+        expect(on.caret).toBe(body);
+        expect(parse(on.file).marks.filter((mark) => mark.entry.by === 'bo')).toHaveLength(1);
+        checkInvariants(on);
+      });
+    }
+  }
+});
+
+// The review of #2522, round 2. Each row: Track Changes on against off, the newest views alike, the
+// pending marks of the start all in the file, the bytes pinned, LF and CRLF.
+describe('tasks pasted beside the author’s own marks, after other blocks, and tasks with code', () => {
+  const T = '- [ ] pqa⏎- [x] pqb';
+  const C = '- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```';
+  for (const [name, doc, paste, body] of [
+    // A list's first item, her own insertion, deletion or replacement in the list: the plan the
+    // Epic had, never the list's replacement, which would take her earlier words in. (Here and
+    // after other blocks the Epic's plan puts the opener before the box: #2545.)
+    [
+      'her insertion',
+      '- ‸one⏎- <ins>three</ins>',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- <ins>three</ins>',
+    ],
+    [
+      'her insertion, an empty first item',
+      '- ‸⏎- <ins>three</ins>',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- <ins>three</ins>',
+    ],
+    [
+      'her deletion',
+      '- ‸one⏎- t<del x>hree',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- t<del x>hree',
+    ],
+    [
+      'her replacement',
+      '- ‸one⏎- t<sub x>y</sub>hree',
+      T,
+      '- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸one⏎- t<sub x>y</sub>hree',
+    ],
+    // After a previous item that ends in other than a paragraph's text: the Epic's plan.
+    [
+      'after a fence',
+      '- one⏎  ```⏎  code⏎  ```⏎- ‸two',
+      T,
+      '- one⏎  ```⏎  code⏎  ```⏎- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸two',
+    ],
+    [
+      'after indented code',
+      '- one⏎⏎      code⏎⏎- ‸two',
+      T,
+      '- one⏎⏎      code⏎⏎- <ins>⏎  [ ] pqa<split>⏎⏎- [x] pqb</ins><split>⏎⏎- ‸two',
+    ],
+    [
+      'after a quote',
+      '- one⏎  > q⏎- ‸two',
+      T,
+      '- one⏎  > q⏎- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸two',
+    ],
+    [
+      'after a nested list',
+      '- one⏎  - n⏎- ‸two',
+      T,
+      '- one⏎  - n⏎- <ins>⏎  [ ] pqa<split>⏎- [x] pqb</ins><split>⏎- ‸two',
+    ],
+    // After a paragraph's text, a hard break in it too: at the previous item's end.
+    [
+      'after a hard break',
+      '- one\\⏎  two⏎- ‸three',
+      T,
+      '- one\\⏎  two<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- three',
+    ],
+    // A numbered item's start: the pasted items numbered on, the target keeps its number (reads
+    // alike: only the first number counts).
+    [
+      'a numbered item',
+      '1. one⏎2. ‸two⏎3. three',
+      T,
+      '1. one<ins><split>⏎2. [ ] pqa<split>⏎3. [x] pqb‸</ins>⏎2. two⏎3. three',
+    ],
+    // Tasks with code in a list that holds a task: the text way, refused as at the Epic (#2545).
+    ['tasks with code in a task list', '- [ ] one⏎- ‸two', C, 'REFUSED'],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`${name}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const run = (tc: boolean) =>
+          runScript({
+            name,
+            doc: start,
+            keys: [{ paste: text(paste) }],
+            tc,
+            expect:
+              body === 'REFUSED' && tc
+                ? { refusal: "A code block can't be tracked as typed here." }
+                : {},
+          });
+        const on = run(true);
+        if (body === 'REFUSED') {
+          expect(on.refusals).toEqual(["A code block can't be tracked as typed here."]);
+          expect(on.file).toBe(on.start);
+          return;
+        }
+        const off = run(false);
+        expect(on.caret).toBe(body);
+        // (At a numbered item's start the off file numbers the target on, `4. two`, and the newest
+        // view keeps `2. two`: only the first number counts, so they read alike.)
+        if (name === 'a numbered item') {
+          expect(html(newestView(on.file).text)).toBe(html(newestView(off.file).text));
+        } else {
+          expect(notation(newestView(on.file).text)).toBe(notation(newestView(off.file).text));
+        }
+        const kept = parse(on.start).marks.map((mark) => `${mark.id}:${mark.kind}`);
+        const now = parse(on.file).marks.map((mark) => `${mark.id}:${mark.kind}`);
+        expect(now).toEqual(expect.arrayContaining(kept));
+        checkInvariants(on);
+      });
     }
   }
 });

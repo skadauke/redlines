@@ -1,3 +1,4 @@
+// @whole-tree: the format's and the plugins' sources
 // "Never add a refusal" (format §3.12, hardening.md), held by a test: every place in the sources
 // that refuses an edit (`new EditError(`, a key plan's `refusal:`, a notice) has a tier in
 // `refusals.ts`. A new refusal is a red test until it is widened, asked about, disabled or kept, and

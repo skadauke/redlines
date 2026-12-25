@@ -13,6 +13,7 @@
 // hidden text they act on the visible character beyond it, and nothing is typed after the ledger
 // at the end of the file.
 
+import { heldByOthers, heldWords } from './held-others.ts';
 import { defaultKeymap, toggleBlockComment, toggleComment } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -27,7 +28,7 @@ import {
   StateEffect,
   type StateCommand,
   StateField,
-  type Text,
+  Text,
   Transaction,
   type TransactionSpec,
 } from '@codemirror/state';
@@ -40,6 +41,15 @@ import {
 } from '@codemirror/view';
 import {
   acceptMarks,
+  ALERT_LINE,
+  applyLedgerOps,
+  emptyLedgerMap,
+  ledgerEntries,
+  type LedgerOp,
+  ledgerOps,
+  type PayloadMarks,
+  setLedgerEntries,
+  breakAtTextEnd,
   applyChanges,
   changesIn,
   type EditContext,
@@ -73,6 +83,10 @@ import {
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
+  TAKES_IN,
+  TAKES_THEIRS,
+  THEIRS_TAKEN_IN,
+  theirsInTheWayOf,
   standsWhole,
   tierOfCode,
 } from '@redlines/format';
@@ -90,6 +104,7 @@ import {
   untrackedAnswerAnnotation,
   untrackedAskFacet,
   untrackedAsking,
+  untrackedPlaceField,
   untrackedRunField,
   untrackedTitle,
   type UntrackedReason,
@@ -119,6 +134,7 @@ import {
 } from './field.ts';
 import { picturesOn } from '../picture-line.ts';
 import { calloutOf } from '../preview/callout.ts';
+import { treeThrough } from '../blocks/structure.ts';
 
 export const setTrackingEffect = StateEffect.define<boolean>();
 
@@ -641,6 +657,43 @@ export function caretKeptFromEnd(
   return end === null ? pos : Math.min(pos, end);
 }
 
+/**
+ * Where a caret asked for after `needle`, searched from `from`, goes after `changes`, a replacement
+ * of a unit that the format wrote (format §3.12): found in the newest text, which keeps the text
+ * above the unit as it was, so that the caret lands in the replacement's new text and not in the
+ * old text it holds, nor in a copy of the block above that it took in (#2202). Null where `needle`
+ * doesn't stand right at `from` in the newest text, before the changes and after them (or, with
+ * `typed`, after them only, behind the same text as before).
+ */
+export function caretAfterNewestText(
+  state: EditorState,
+  changes: readonly TextChange[],
+  from: number,
+  needle: string,
+  typed = false,
+): number | null {
+  const text = state.doc.toString();
+  const old = newestOf(parse(text));
+  const start = newestOffset(old, from);
+  const after = parse(applyChanges(text, changes));
+  const next = newestOf(after);
+  if (!next.text.startsWith(needle, start)) return null;
+  // Only text that stands right at `from`: the break after the block above, or, with `typed`, the
+  // text the key typed there, which the newest text has after the same text as before (a line
+  // break in code whose replacement closed the fenced block, #2284). A caret asked for after text
+  // further on is found in the file, as before.
+  if (
+    !old.text.startsWith(needle, start) &&
+    !(typed && next.text.slice(0, start) === old.text.slice(0, start))
+  ) {
+    return null;
+  }
+  const found = start;
+  const pos = positionAt(next, found + needle.length, 1);
+  const end = bodyEnd(after);
+  return end === null ? pos : Math.min(pos, end);
+}
+
 /** The syntax at a line's start, before its text: quote markers, indentation, a list marker, a
  * checkbox. */
 const LINE_SYNTAX = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?/;
@@ -1060,7 +1113,27 @@ function rewritten(
  * which is left out unsaid, as if it hadn't been offered.
  */
 function refused(tr: Transaction, error: EditError): TransactionSpec {
-  return tr.isUserEvent(AUTOCORRECTION) ? {} : { effects: refusedEditEffect.of(error.message) };
+  return tr.isUserEvent(AUTOCORRECTION)
+    ? {}
+    : { effects: refusedEditEffect.of(refusalWords(tr.startState, error)) };
+}
+
+/**
+ * The words of a refusal for people. An edit that would hide only other people's comments in code
+ * names whose comments they are: a comment has nothing to accept, and no question fits (#2465's
+ * review). Any other refusal in its own words.
+ */
+function refusalWords(state: EditorState, error: EditError): string {
+  if (error.code !== 'would-hide-marks' || !error.marks?.length) return error.message;
+  const parsed = state.field(parsedField);
+  const me = state.facet(authorFacet)?.handle;
+  const marks = parsed.marks.filter((mark) => error.marks!.includes(mark.id));
+  if (marks.length === 0 || marks.some((mark) => mark.kind !== 'cmt' || mark.entry.by === me)) {
+    return error.message;
+  }
+  const who = ownersOf(state, parsed, marks);
+  const one = marks.length === 1;
+  return `This edit would hide ${who} ${one ? 'comment' : 'comments'} in code, where ${one ? 'it' : 'they'} would no longer be read. Edit the source in Plain with Track Changes off instead.`;
 }
 
 /**
@@ -1193,6 +1266,12 @@ interface OpenBlockEdit {
   caret?: { at: number; length: number };
   /** Whether the open block is an empty item (else the empty paragraph). */
   item: boolean;
+  /**
+   * The empty paragraph is under a callout's marker line (`> [!NOTE]`), with the callout's text
+   * right under it: Markdown reads the marker and the text as one paragraph, so a paragraph between
+   * them parts it, which only a write of the paragraph whole holds (#2018).
+   */
+  underCallout?: true;
 }
 
 /**
@@ -1242,6 +1321,149 @@ function throughOpenBlock(state: EditorState, edits: readonly Edit[]): OpenBlock
     edit: { from: at, to: at, insert: line, main: edit.main },
     item: open.item,
   };
+}
+
+/**
+ * A single edit at the start of the block that Return opened an empty paragraph above, in a quote:
+ * typed (or deleted) right where the paragraph's take-back ends, or deleting across the
+ * whole of it (a Backspace that joins the block to the one above). The take-back, and the edit in the
+ * offsets of the file's text, the text without the paragraph, which the file has: written against
+ * the document, the edit's old text took the paragraph's lines in, and a rejection wrote them into
+ * the file (#2088's second look). Null for any other edit, and where the take-back puts any text
+ * back (a replacement the Return wrote).
+ */
+function belowOpenBlock(
+  state: EditorState,
+  edits: readonly Edit[],
+): { back: ChangeSet; edit: Edit; whole: boolean } | null {
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || (edit.insert === '' && edit.from === edit.to)) return null;
+  const open = state
+    .facet(openBlockFacet)
+    .reduce<ReturnType<OpenBlockOf>>((found, of) => found ?? of(state), null);
+  if (!open || open.item) return null;
+  const { doc } = state;
+  // Below the open paragraph's line, in a quote (at the top level the file has the fine write as it
+  // stands, and in a list item the Return's lines are already out of the file: #2288's first look).
+  const line = doc.lineAt(edit.to);
+  if (line.number <= doc.lineAt(open.to).number || !/^[ \t]*>/.test(line.text)) {
+    return null;
+  }
+  const ledger = state.field(parsedField).ledgerRange?.from ?? doc.length;
+  let start = doc.length;
+  let end = -1;
+  let inserts = false;
+  open.back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (fromA >= ledger) return;
+    if (inserted.length) inserts = true;
+    start = Math.min(start, fromA);
+    end = Math.max(end, toA);
+  });
+  if (inserts || end < 0) return null;
+  const whole = edit.from <= start && edit.to >= end && edit.from < edit.to;
+  if (!whole && edit.from !== end) return null;
+  const from = open.back.mapPos(edit.from, -1);
+  const to = Math.max(from, open.back.mapPos(edit.to, 1));
+  return { back: open.back, edit: { ...edit, from, to }, whole };
+}
+
+/**
+ * The edit below the open empty paragraph (`belowOpenBlock`), written in the file's text, with the
+ * paragraph's lines put back above it (and the ledger entry of a split that made them): the changes
+ * from the document as it stands, which leave those lines alone, so that the paragraph is still open
+ * where it was and its take-back leaves the file the edit wrote. They are recorded as they are. Null
+ * where the write would reach into those lines.
+ */
+function writtenBelowOpenBlock(
+  state: EditorState,
+  below: { back: ChangeSet; edit: Edit; whole: boolean },
+  write: (text: string, parsed: Parsed) => Tracked,
+): Tracked | null {
+  const { doc } = state;
+  const docText = doc.toString();
+  const fileText = below.back.apply(doc);
+  const text = fileText.toString();
+  const parsed = parse(text);
+  const made = write(text, parsed);
+  // An edit across the whole paragraph takes it away: the take-back, then the edit in the file.
+  if (below.whole) {
+    const changes = below.back.compose(made.changes);
+    return { changes, caret: made.caret, intent: trackedExact(state, changes) };
+  }
+  // What the edit wrote starts where it was typed, after the open lines: a write that reaches back
+  // past them (an insertion of the author's own above, that it goes on, as a split a Return in the
+  // text wrote) would put them after it, into the file (#2088's second look).
+  const ledger = parsed.ledgerRange?.from ?? text.length;
+  let reachesBack = false;
+  made.changes.iterChangedRanges((fromA) => {
+    if (fromA < below.edit.from && fromA < ledger) reachesBack = true;
+  });
+  if (reachesBack) return null;
+  // The open lines again, in front of what the edit put in where they were: the take-back's
+  // changes undone, but for the ledger's, which the ledger's entries put back below.
+  const lines: TextChange[] = [];
+  below.back.invert(doc).iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (fromA === toA && !inserted.toString().includes('<!-- redlines')) {
+      lines.push({ from: fromA, to: toA, insert: inserted.toString() });
+    }
+  });
+  const again = ChangeSet.of(lines, text.length).map(made.changes, true);
+  const withLines = again.apply(made.changes.apply(fileText)).toString();
+  const entries = ledgerEntries(withLines);
+  const before = ledgerEntries(docText);
+  const kept = ledgerEntries(text);
+  if (entries.unreadable || before.unreadable) return null;
+  for (const [id, entry] of before.marks) {
+    if (!kept.marks.has(id) && !entries.marks.has(id)) entries.marks.set(id, entry);
+  }
+  for (const [handle, person] of before.people) {
+    if (!entries.people.has(handle)) entries.people.set(handle, person);
+  }
+  const final = applyChanges(withLines, setLedgerEntries(withLines, entries));
+  // The body and the ledger apart: one stretch from the edit to the ledger's change would be taken
+  // back as a whole, and another window's letter typed in it would land after the words (#2420).
+  // (The blank lines before the ledger go with it: a ledger written new brings one.)
+  // The ledger as the file reads it: a line in the body that starts as one does (a fenced sample of
+  // the format) is no ledger (#2461).
+  const ledgerAt = (text: string) => {
+    let at = parse(text).ledgerRange?.from ?? text.length;
+    while (at > 0 && text[at - 1] === '\n') at--;
+    return at;
+  };
+  const docLedger = ledgerAt(docText);
+  const finalLedger = ledgerAt(final);
+  const changes = ChangeSet.of(
+    [
+      ...lineChanges(docText.slice(0, docLedger), final.slice(0, finalLedger)),
+      ...lineChanges(docText.slice(docLedger), final.slice(finalLedger)).map((change) => ({
+        ...change,
+        from: change.from + docLedger,
+        to: change.to + docLedger,
+      })),
+    ],
+    doc.length,
+  );
+  // The open lines untouched: what the edit wrote is after them.
+  let touched = false;
+  below.back.iterChanges((from, to) => {
+    if (doc.sliceString(from, to).includes('<!-- redlines')) return;
+    changes.iterChangedRanges((fromA, toA) => {
+      if (fromA < to && toA > from) touched = true;
+    });
+  });
+  if (touched) return null;
+  const caret = made.caret === null ? null : again.mapPos(made.caret, 1);
+  return { changes, caret, intent: trackedExact(state, changes) };
+}
+
+/**
+ * The intent of a tracked write made of exact changes: replayed as they are (`exact`), and
+ * tracked, so that the history records the marks it wrote and Undo takes them back as the
+ * person's own when another person's edit reaches them (#2461). Recorded as untracked, the step
+ * kept no marks, and Undo mapped its changes over the other person's markers.
+ */
+function trackedExact(state: EditorState, changes: ChangeSet): Omit<TypingIntent, 'id'> {
+  return { ...plainIntent(state, changes), tracking: true };
 }
 
 /**
@@ -1317,8 +1539,46 @@ function throughOpenParagraph(
     '',
   ).length;
   const at = { from: pos, to: pos, insert, main: edit.main };
-  return { back, text, edit: at, caret: { at: start, length }, item: false };
+  const underCallout = calloutParted(state, text, pos, insert);
+  return {
+    back,
+    text,
+    edit: at,
+    caret: { at: start, length },
+    item: false,
+    ...(underCallout ? { underCallout } : {}),
+  };
 }
+
+/**
+ * The head of a callout that Markdown reads as the first line of a paragraph with the text under
+ * it: a GitHub alert's marker line (`> [!NOTE]`, a title after it), whose quote's syntax is
+ * returned, or in a Quarto document a div's opening fence (`::: {.callout-note}`), whose is `''`.
+ * Null for any other line.
+ */
+export function calloutHead(state: EditorState, line: string): string | null {
+  const quote = /^(?:[ \t]*>)+[ \t]?/.exec(line)?.[0];
+  if (quote) return ALERT_LINE.test(line.slice(quote.length)) ? quote : null;
+  return state.facet(dialectFacet) === 'pandoc' && /^:{3,}[ \t]*[^:\s]/.test(line) ? '' : null;
+}
+
+/**
+ * Whether `insert`, a paragraph put at `pos`, parts a callout's head from its text (`calloutHead`):
+ * `pos` is the end of the head's line, the line after it is the callout's text in the same
+ * container, and the insertion ends in a blank line, so that the text after it stays a paragraph
+ * of the callout.
+ */
+function calloutParted(state: EditorState, text: Text, pos: number, insert: string): boolean {
+  const line = text.lineAt(pos);
+  if (pos !== line.to || line.number >= text.lines) return false;
+  const quote = calloutHead(state, line.text);
+  if (quote === null) return false;
+  const next = text.line(line.number + 1).text;
+  if (!next.startsWith(quote.trimEnd()) || BLANK_LINE.test(next)) return false;
+  return /\n[ \t>]*$/.test(insert) && /^\n[ \t>]*\n/.test(insert);
+}
+
+const BLANK_LINE = /^[ \t>]*$/;
 
 /** Whether `insert`, a paragraph break and a line of text at `pos`, the end of the last block of the
  * file's text with its line break after it, is one the writer opens under that block (#1847). */
@@ -1345,7 +1605,7 @@ function opensAtEnd(text: Text, pos: number, insert: string): boolean {
  * hasn't reached `pos`.
  */
 function splitsFromText(state: EditorState, pos: number): boolean {
-  const tree = syntaxTree(state);
+  const tree = treeThrough(state, pos);
   if (tree.length < pos) return false;
   // A Quarto div's closing fence, which a marker after it would keep from closing (#1848).
   if (
@@ -1460,8 +1720,296 @@ function emptiedParagraph(
   }
 }
 
+/** Whether the text that `changes` delete holds a mark, or a part of one, that isn't the editing
+ * author's own: its marker would be folded into the author's widened write. */
+function foldsOthers(changes: ChangeSet, parsed: Parsed, state: EditorState): boolean {
+  const author = state.facet(authorFacet)?.handle;
+  let folds = false;
+  changes.iterChangedRanges((fromA, toA) => {
+    for (const mark of parsed.marks) {
+      if (mark.entry.by === author) continue;
+      for (const segment of mark.segments) {
+        const to = segment.close?.to ?? segment.content.to;
+        if (segment.open.from < toA && to > fromA) folds = true;
+      }
+    }
+  });
+  return folds;
+}
+
+/** A callout's stretch of the text, for a write under its head (`calloutExcerpt`). */
+interface CalloutExcerpt {
+  /** The stretch's text, and the ledger with the blank line before it where the file has one. */
+  text: string;
+  /** Where the stretch starts and ends in the take-back's text. */
+  from: number;
+  to: number;
+  /** Where the body ends, in the take-back's text: before the ledger's blank line, or at the end. */
+  end: number;
+  /** Whether the file has a ledger, which the stretch's text carries. */
+  ledger: boolean;
+}
+
+const EXCERPT_MOST = 65_536;
+
+const EXCERPT_BLANK = /^[ \t]*$/;
+
+/**
+ * For tests: whether a write under a callout's head is made in the callout's stretch (`on`), and how
+ * many were (`taken`). Off, the whole text is written, as before #2176: the differential of the two
+ * holds them to the same bytes (#2183).
+ */
+export const excerptWrites = { on: true, taken: 0 };
+
+/**
+ * The stretch of the text the open paragraph's take-back leaves that a write under a callout's head
+ * reads (#2176): the callout (an alert's quote, or a Quarto div to its closing fence), the block
+ * before it and the block after it, with the ledger after them. The write and its checks read only
+ * that, so that a keystroke in the paragraph costs what the callout costs, not what the file does.
+ * Null where the stretch can't be told apart from the rest by its lines alone (the callout indented
+ * or in a list, a fence of code or an HTML comment that may run across a blank line, a stretch of
+ * more than 64 KB), or from the rest by its marks (a mark, a move or a group with a part on each
+ * side of its edge, a file the parser read with a warning, or joined from several): the whole text
+ * is written then.
+ */
+function calloutExcerpt(state: EditorState, through: OpenBlockEdit): CalloutExcerpt | null {
+  if (!excerptWrites.on) return null;
+  const { text, back } = through;
+  const parsed = state.field(parsedField);
+  if (parsed.warnings.length > 0 || parsed.earlierLedgers.length > 0) return null;
+  // Where the body ends: at the ledger's blank line, or, with no ledger yet, at the text's end, where
+  // the format writes one.
+  const ledgerRange = parsed.ledgerRange;
+  const ledger = ledgerRange ? back.mapPos(ledgerRange.from, 1) : text.length;
+  const head = text.lineAt(through.edit.from);
+  if (!/^(?:>|:{3})/.test(head.text)) return null;
+  const blank = (n: number) => EXCERPT_BLANK.test(text.line(n).text);
+  // The body's last line: the ledger's range starts at its end.
+  const last = text.lineAt(ledger).number;
+  // Up: the callout's first line, then the block before it.
+  let first = head.number;
+  while (first > 1 && !blank(first - 1)) first--;
+  while (first > 1 && blank(first - 1)) first--;
+  while (first > 1 && !blank(first - 1)) first--;
+  // Down: the end of the callout (a Quarto div's closing fence), then the block after it.
+  let end = head.number;
+  if (head.text.startsWith(':')) {
+    let depth = 0;
+    for (; end <= last; end++) {
+      const line = text.line(end).text;
+      if (/^:{3,}[ \t]*$/.test(line)) depth--;
+      else if (/^:{3,}/.test(line)) depth++;
+      if (depth === 0) break;
+    }
+    if (depth !== 0) return null;
+  }
+  while (end < last && !blank(end + 1)) end++;
+  while (end < last && blank(end + 1)) end++;
+  while (end < last && !blank(end + 1)) end++;
+  const from = text.line(first).from;
+  const to = text.line(end).to;
+  if (to > ledger || to - from > EXCERPT_MOST) return null;
+  const stretch = text.sliceString(from, to);
+  // A fence of code, or an HTML comment open at a line's end, may hold blank lines: the blocks
+  // would be read otherwise than in the file.
+  if (/^[ \t>]*(?:```|~~~)/m.test(stretch)) return null;
+  if (stretch.split('<!--').length !== stretch.split('-->').length) return null;
+  if (!apartAtEdges(parsed, back, from, to)) return null;
+  const tail = ledgerRange ? text.sliceString(ledger) : '';
+  return { text: `${stretch}${tail}`, from, to, end: ledger, ledger: !!ledgerRange };
+}
+
+/**
+ * Whether every mark of the file stands wholly inside the stretch from `from` to `to` (in the
+ * take-back's text) or wholly outside it, and every move and every group with a part inside has
+ * all its parts inside (#2183): a write in the stretch then reads every mark it decides with.
+ */
+function apartAtEdges(parsed: Parsed, back: ChangeSet, from: number, to: number): boolean {
+  const sides = new Map<string, boolean>();
+  for (const mark of parsed.marks) {
+    let side: boolean | null = null;
+    for (const segment of mark.segments) {
+      const start = back.mapPos(segment.open.from, 1);
+      const end = back.mapPos(segment.close?.to ?? segment.content.to, -1);
+      const here = start >= from && end <= to ? true : end <= from || start >= to ? false : null;
+      if (here === null || (side !== null && side !== here)) return false;
+      side = here;
+    }
+    sides.set(mark.id, side ?? false);
+  }
+  // The marks in payloads stand where their owners do.
+  const all: [MarkRange, boolean][] = parsed.marks.map((mark) => [mark, sides.get(mark.id)!]);
+  const walk = (payloads: readonly PayloadMarks[]) => {
+    for (const payload of payloads) {
+      const side = sides.get(payload.owner);
+      if (side === undefined) continue;
+      for (const mark of payload.marks) {
+        if (!sides.has(mark.id)) sides.set(mark.id, side);
+        all.push([mark, side]);
+      }
+      walk(payload.payloads);
+    }
+  };
+  walk(parsed.payloads);
+  const groups = new Map<string, boolean>();
+  for (const [mark, side] of all) {
+    const { move, group } = mark.entry;
+    if (move !== undefined && sides.get(move) !== side) return false;
+    if (group !== undefined) {
+      if (groups.has(group) && groups.get(group) !== side) return false;
+      groups.set(group, side);
+    }
+  }
+  return true;
+}
+
+/** The ids of the marks a parse read, in the body and in payloads. */
+function idsRead(parsed: Parsed): Set<string> {
+  const ids = new Set(parsed.marks.map((mark) => mark.id));
+  const walk = (payloads: readonly PayloadMarks[]) => {
+    for (const payload of payloads) {
+      for (const mark of payload.marks) ids.add(mark.id);
+      walk(payload.payloads);
+    }
+  };
+  walk(parsed.payloads);
+  return ids;
+}
+
+/**
+ * The write through the open paragraph's take-back under a callout's head, in the callout's
+ * stretch of the text (`calloutExcerpt`), mapped back to the whole text: what `track` writes
+ * there, with the same checks, which read only the stretch and the ledger (#2176).
+ */
+function trackExcerpt(
+  start: EditorState,
+  through: OpenBlockEdit,
+  excerpt: CalloutExcerpt,
+  widening: boolean | 'first',
+  tr: Transaction,
+  backward: boolean,
+): Tracked {
+  const { text, from, to, end } = excerpt;
+  const parsed = parse(text);
+  const edit = { ...through.edit, from: through.edit.from - from, to: through.edit.to - from };
+  const made = trackEdits(
+    start,
+    text,
+    parsed,
+    [edit],
+    backward,
+    tr.annotation(editGroupAnnotation) === true,
+    widening,
+  );
+  if (!through.item && deletesBody(made.changes, parsed)) {
+    if (foldsOthers(made.changes, parsed, start)) throw new FoldsOthers();
+  }
+  // The body's changes in the whole text, moved by where the stretch starts. The ledger's are not
+  // taken: the stretch's ledger is written again from the marks the stretch holds, and drops the
+  // entries of every other (#2183). Where the stretch ends before the body does, a change at its end
+  // or after it is no write of the stretch alone: the whole text is written instead.
+  const length = to - from;
+  const atEnd = to === end;
+  const comment = excerpt.ledger ? text.indexOf('<!-- redlines', length) : -1;
+  const mapped: TextChange[] = [];
+  let apart = false;
+  made.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const insert = inserted.toString();
+    // With no ledger yet, the format adds one at the stretch's end, as at the file's: it is written
+    // at the file's below.
+    if (!excerpt.ledger && fromA === length && toA === length && /^\n\n<!-- redlines/.test(insert))
+      return;
+    if (toA < length || (toA === length && (fromA < length || atEnd))) {
+      mapped.push({ from: fromA + from, to: toA + from, insert });
+    } else if (comment < 0 || fromA < comment) apart = true;
+  });
+  if (apart) throw new ExcerptApart();
+  const after = made.changes.apply(Text.of(text.split('\n'))).toString();
+  // The ledger: the whole file's, with the entries the write adds or changes, and without those of
+  // the stretch's marks it takes away; then written as every edit writes it, in the order of the
+  // body, which reads the whole body's markers once.
+  const read = idsRead(parsed);
+  const was = ledgerEntries(text);
+  const ops: LedgerOp[] = [];
+  for (const op of ledgerOps(was, ledgerEntries(after))) {
+    if (op.op === 'removeMark') {
+      if (read.has(op.id)) ops.push(op);
+    } else if (op.op === 'addMark' || op.op === 'addPerson') ops.push(op);
+    else throw new ExcerptApart();
+  }
+  // The stretch's text carries the file's whole ledger.
+  const whole = excerpt.ledger ? was : emptyLedgerMap();
+  if (whole.unreadable) throw new ExcerptApart();
+  const body = ChangeSet.of(mapped, through.text.length);
+  const bodyText = body.apply(through.text).toString();
+  let ledger: TextChange[];
+  try {
+    ledger = setLedgerEntries(bodyText, applyLedgerOps(whole, ops));
+  } catch (error) {
+    if (error instanceof EditError) throw new ExcerptApart();
+    throw error;
+  }
+  const changes = body.compose(ChangeSet.of(ledger, bodyText.length));
+  excerptWrites.taken++;
+  let caret: number | null = made.caret === null ? null : made.caret + from;
+  if (through.caret && made.caret !== null) {
+    // In the newest text, which holds the typed text whole wherever the insertion stands.
+    const offset = newestOffset(newestOf(parsed), through.caret.at - from) + through.caret.length;
+    const parsedAfter = parse(after, parsed);
+    const pos = positionAt(newestOf(parsedAfter), offset, -1);
+    const bodyEndAfter = bodyEnd(parsedAfter);
+    caret = (bodyEndAfter === null ? pos : Math.min(pos, bodyEndAfter)) + from;
+  }
+  const revert: TextChange[] = [];
+  through.back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    revert.push({ from: fromA, to: toA, insert: inserted.toString() });
+  });
+  return {
+    changes: through.back.compose(changes),
+    caret,
+    ...(made.intent ? { intent: { ...made.intent, edits: [through.edit], revert } } : {}),
+  };
+}
+
+/** A write in a callout's stretch that changes the text between the stretch and the ledger. */
+class ExcerptApart extends Error {}
+
+/**
+ * Whether a mark that isn't the editing author's stands in the paragraph of a callout's head that
+ * the open paragraph parts (`calloutParted`), from the head's line to the end of the text under it,
+ * or touches it at either edge: in the text the open paragraph's take-back leaves.
+ */
+function othersAtHead(state: EditorState, through: OpenBlockEdit): boolean {
+  const { text } = through;
+  const head = text.lineAt(through.edit.from);
+  let end = head;
+  while (end.number < text.lines && !BLANK_LINE.test(text.line(end.number + 1).text)) {
+    end = text.line(end.number + 1);
+  }
+  const author = state.facet(authorFacet)?.handle;
+  // The marks of the text the take-back leaves: the same as the document's outside the open
+  // paragraph, which holds none of its own. In the callout's stretch, where there is one (#2176).
+  const excerpt = calloutExcerpt(state, through);
+  const shift = excerpt?.from ?? 0;
+  const marks = excerpt
+    ? parse(excerpt.text).marks
+    : parse(text.toString(), state.field(parsedField)).marks;
+  const [from, to] = [head.from - 1 - shift, end.to + 1 - shift];
+  return marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (segment) => segment.open.from <= to && (segment.close?.to ?? segment.content.to) >= from,
+      ),
+  );
+}
+
 /** The write through the open paragraph's take-back, turned down for the write as typed. */
 class ThroughRefused extends Error {}
+
+/** The widened write under a callout's marker, turned down: it would fold another person's pending
+ * change into the author's replacement (#2018). */
+class FoldsOthers extends Error {}
 
 /** Whether tracked changes delete any of the body of `text` (the ledger's own changes aside). */
 function deletesBody(changes: ChangeSet, parsed: Parsed): boolean {
@@ -1489,7 +2037,16 @@ function trackedSpec(
   // Typed in the open empty block: written against the text without it, then put after its
   // take-back.
   let through = throughOpenBlock(start, edits);
-  const track = (widening: boolean | 'first', these: readonly Edit[] = edits) => {
+  const track = (widening: boolean | 'first', these: readonly Edit[] = edits): Tracked => {
+    // Under a callout's head, written in the callout's stretch of the file and mapped back (#2176).
+    const excerpt = through?.underCallout ? calloutExcerpt(start, through) : null;
+    if (through && excerpt) {
+      try {
+        return trackExcerpt(start, through, excerpt, widening, tr, backward);
+      } catch (error) {
+        if (!(error instanceof ExcerptApart)) throw error;
+      }
+    }
     const text = through ? through.text.toString() : start.doc.toString();
     const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
     const made = trackEdits(
@@ -1505,7 +2062,12 @@ function trackedSpec(
     // In the empty paragraph, a write that would replace a unit of the text round it to hold the
     // Return's break is turned down: the edit is written as typed instead, in the document as it
     // stands (#1826).
-    if (!through.item && deletesBody(made.changes, parsed)) throw new ThroughRefused();
+    // Under a callout's marker the paragraph's write is the write of the marker's paragraph whole,
+    // the author's own (#2018): taken, where it folds no other person's pending change in.
+    if (!through.item && deletesBody(made.changes, parsed)) {
+      if (!through.underCallout) throw new ThroughRefused();
+      if (foldsOthers(made.changes, parsed, start)) throw new FoldsOthers();
+    }
     let { caret } = made;
     if (through.caret && caret !== null) {
       // In the newest text, which holds the typed text whole wherever the insertion stands.
@@ -1541,15 +2103,57 @@ function trackedSpec(
   }
   // The empty paragraph's write through its take-back is tried alone first; where it has no fine
   // form, the edit is written as before, in the document as it stands.
+  let held: EditError | null = null;
+  // Under a callout's head with another person's pending change in the head's paragraph, or at its
+  // edges, no write of the author's holds the break without reading otherwise in some order of
+  // decisions: the person is asked first (#2018).
+  if (through?.underCallout && !tracked && othersAtHead(start, through)) {
+    held = breakAtTextEnd();
+    through = null;
+  }
   if (through && !through.item && !tracked) {
     try {
-      tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
+      // Under a callout's head the paragraph has no fine form: it is written as the author's
+      // replacement of the head's paragraph at once (#2018).
+      const first = through.underCallout || tr.annotation(widenFirstAnnotation) === true;
+      tracked = track(first ? 'first' : false);
     } catch (error) {
-      if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
-      through = null;
+      const turnedDown =
+        error instanceof EditError ||
+        error instanceof ThroughRefused ||
+        error instanceof FoldsOthers;
+      if (!turnedDown) throw error;
+      // Where no write of the paragraph holds it (it would fold another person's pending change in,
+      // or one ends at its edge), the person is asked to make the edit without tracking: written as
+      // typed in the document as it stands, the open paragraph's line breaks would be the file's
+      // own, which a rejection leaves behind.
+      if (through.underCallout) held = error instanceof EditError ? error : breakAtTextEnd();
+      if (!tracked) through = null;
+    }
+  }
+  // Typed at the start of the block that Return opened an empty paragraph above, in a quote or a list
+  // item (#2003): written in the file's text, without the paragraph, and the paragraph's lines put
+  // back above it, so that the take-back leaves the file Track Changes off gives, accepted. Written
+  // next to the Return's lines, the letter's insertion took them in, into the file.
+  const below = through || tracked ? null : belowOpenBlock(start, edits);
+  if (below) {
+    try {
+      tracked = writtenBelowOpenBlock(start, below, (text, parsed) =>
+        trackEdits(
+          start,
+          text,
+          parsed,
+          [below.edit],
+          backward,
+          tr.annotation(editGroupAnnotation) === true,
+        ),
+      );
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
     }
   }
   try {
+    if (held) throw held;
     try {
       tracked ??= tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
     } catch (error) {
@@ -1605,15 +2209,22 @@ function trackedSpec(
         if (asked) return asked;
       }
       // Another person's pending change in its way: asked whether to accept it, and the edit is
-      // tracked after (#1601).
+      // tracked after (#1601). So is an edit on a definition's lines that their change is in every
+      // unit of, where it can't be made untracked either (#1997).
       if (
-        pendingInTheWay(error) &&
+        (pendingInTheWay(error) || theirsInTheWayOf(error)) &&
         start.facet(untrackedAskFacet) &&
         !tr.isUserEvent(AUTOCORRECTION) &&
         tr.annotation(probeAnnotation) !== true
       ) {
         const asked = acceptedTracked(tr, edits, backward, error);
         if (asked) return asked;
+        // On a lazy line, where the edit can't be tracked after their change is accepted either:
+        // asked to be made without tracking, which keeps their change as it is (#2445).
+        if (error.message === THEIRS_TAKEN_IN) {
+          const untracked = askedUntrackable(tr, plain, backward, TAKES_IN);
+          if (untracked) return untracked;
+        }
       }
       return refused(tr, error);
     }
@@ -1797,13 +2408,31 @@ function acceptWords(
 ): UntrackedWords {
   const who = ownersOf(state, parsed, marks);
   const n = marks.length;
+  // A replacement that holds other people's pending changes settles them when accepted (#2325).
+  const held = heldByOthers(
+    parsed,
+    marks,
+    state.facet(authorFacet)?.handle ?? '',
+    new Set(marks.map((mark) => mark.id)),
+  );
+  const holds = held.length ? `, which also ${n === 1 ? 'holds' : 'hold'} ${heldWords(held)}` : '';
   // Changes of one suggestion are decided together, so some may lie outside the unit.
   const group = marks.some((mark) => mark.entry.group) ? ', with the rest of their suggestion' : '';
   if (why?.code === 'would-hide-marks' && !group) {
     const changes = n === 1 ? 'pending change' : `${n} pending changes`;
     const them = n === 1 ? 'it' : 'them';
     return {
-      title: `This edit would hide ${who} ${changes} inside code. Accept ${them} and make the edit?`,
+      title: `This edit would hide ${who} ${changes} inside code${holds}. Accept ${them} and make the edit?`,
+    };
+  }
+  // Their change around the edit, which its only tracked write would take into the author's
+  // (#2472), or a write on a lazy line that every unit would take their change into (#2445):
+  // accepted first, the edit is tracked as it is anywhere else.
+  if ((why?.message === THEIRS_TAKEN_IN || why?.message.startsWith(TAKES_THEIRS)) && !group) {
+    const changes = n === 1 ? 'pending change' : `${n} pending changes`;
+    const them = n === 1 ? 'it' : 'them';
+    return {
+      title: `This edit would take ${who} ${changes} into yours. Accept ${them} and make the edit?`,
     };
   }
   if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {
@@ -1814,11 +2443,11 @@ function acceptWords(
   if (marks.every((mark) => mark.entry.by === 'unknown')) {
     const changes = n === 1 ? 'a pending change' : `${n} pending changes`;
     return {
-      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. ${ask}`,
+      title: `This edit would accept ${changes} whose author is unknown ${where}${group}${holds}. ${ask}`,
     };
   }
   const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
-  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. ${ask}` };
+  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}${holds}. ${ask}` };
 }
 
 /** The changes that `range` touches, as `changesIn` finds them, but no comment: it has nothing to
@@ -1842,12 +2471,53 @@ function acceptPlan(
   backward: boolean,
   why?: EditError,
   tracking = false,
+  /** The marks the refusal named (`why.marks`), on Make Edit too, where `why` is gone. */
+  named = why?.marks,
 ): { tracked: Tracked; words: UntrackedWords } | null {
-  for (const { marks, where } of acceptLadder(text, parsed, edits)) {
+  // The changes a refusal that they would be taken into the author's names (#2472): those alone
+  // first, the question naming only them. Past them, the ladder, in the words of any other
+  // acceptance.
+  const first = why?.message.startsWith(TAKES_THEIRS) ? (named ?? []) : [];
+  if (first.length > 0) {
+    const marks = parsed.marks.filter((mark) => first.includes(mark.id));
+    const made =
+      marks.length === first.length && acceptedThen(state, text, marks, edits, backward, tracking);
+    // (Where the edit's write after them would take in another mark, the ladder decides it too.)
+    if (made && keepsOthers(text, parsed, first, made)) {
+      return { tracked: made, words: acceptWords(state, parsed, marks, '', why) };
+    }
+  }
+  for (const { marks, where } of acceptLadder(text, parsed, edits, named)) {
     const made = acceptedThen(state, text, marks, edits, backward, tracking);
-    if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+    if (made) {
+      const words = acceptWords(state, parsed, marks, where, first.length > 0 ? undefined : why);
+      return { tracked: made, words };
+    }
   }
   return null;
+}
+
+/** Whether `made`, written on `text`, keeps every mark of `parsed` but those of `decided`, live and
+ * unescaped. */
+function keepsOthers(
+  text: string,
+  parsed: Parsed,
+  decided: readonly string[],
+  made: Tracked,
+): boolean {
+  let after = '';
+  let at = 0;
+  made.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+    after += text.slice(at, from) + inserted.toString();
+    at = to;
+  });
+  after += text.slice(at);
+  const live = new Set(parse(after).marks.map((mark) => mark.id));
+  const escapes = (file: string) => file.split('<!-\\-').length;
+  return (
+    parsed.marks.every((mark) => decided.includes(mark.id) || live.has(mark.id)) &&
+    escapes(after) <= escapes(text)
+  );
 }
 
 /**
@@ -1861,11 +2531,14 @@ export function acceptChoices(
   ranges: readonly Range[] = [state.selection.main],
   /** What the question asks last, where the command names what it does ("Make the text bold?"). */
   ask?: string,
+  /** The marks that may be accepted: a choice with another in it is left out. */
+  only?: (mark: MarkRange) => boolean,
 ): { changes: ChangeSet; words: UntrackedWords }[] {
   const text = state.doc.toString();
   const parsed = state.field(parsedField);
   const choices: { changes: ChangeSet; words: UntrackedWords }[] = [];
   for (const { marks, where } of acceptLadder(text, parsed, ranges)) {
+    if (only && !marks.every(only)) continue;
     try {
       const decided = acceptMarks(
         text,
@@ -1898,6 +2571,8 @@ function acceptLadder(
   text: string,
   parsed: Parsed,
   edits: readonly { from: number; to: number }[],
+  /** The marks the refusal named, wherever they are (`EditError.marks`): tried last, alone. */
+  named: readonly string[] = [],
 ): { marks: MarkRange[]; where: string }[] {
   const unit = unitAround(text, parsed, edits);
   const { range, before, after } = unit;
@@ -1930,6 +2605,8 @@ function acceptLadder(
     [...own, ...above],
     [...own, ...below],
     [...own, ...above, ...below],
+    // (the marks an edit would hide in code further down than the units next to it, #2484)
+    parsed.marks.filter((mark) => named.includes(mark.id) && mark.kind !== 'cmt'),
   ];
   const tried = new Set<string>();
   const ladder: { marks: MarkRange[]; where: string }[] = [];
@@ -1950,6 +2627,35 @@ function acceptLadder(
   return ladder;
 }
 
+/**
+ * `changes` with each change that takes only markers away, and text after what it keeps, split
+ * into those deletions, so that an edit maps onto the text between them. Accepting insertions
+ * nested with their closers side by side, at the body's end, is one change over all of them and
+ * the ledger (#2472: Dee's inside Cy's at a soft line's end), and an edit inside it would map to
+ * its two ends, the wrong way round.
+ */
+function markersOnly(text: string, changes: readonly TextChange[]): TextChange[] {
+  return changes.flatMap((change) => {
+    const old = text.slice(change.from, change.to);
+    if (!old.includes('<!--') || !old.replace(/<!--[^]*?-->/g, '').startsWith(change.insert)) {
+      return [change];
+    }
+    const parts: TextChange[] = [];
+    const cut = (from: number, to: number) => {
+      const last = parts.at(-1);
+      if (last && last.to === from) last.to = to;
+      else parts.push({ from, to, insert: '' });
+    };
+    let kept = 0;
+    for (const token of old.matchAll(/<!--[^]*?-->|[^]/g)) {
+      const from = change.from + token.index;
+      if (token[0].length > 1 || kept >= change.insert.length) cut(from, from + token[0].length);
+      else kept++;
+    }
+    return parts;
+  });
+}
+
 /** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when
  * they still can't be made, or are inside text that accepting takes away. */
 function acceptedThen(
@@ -1961,9 +2667,12 @@ function acceptedThen(
   tracking: boolean,
 ): Tracked | null {
   try {
-    const decided = acceptMarks(
+    const decided = markersOnly(
       text,
-      marks.map((mark) => mark.id),
+      acceptMarks(
+        text,
+        marks.map((mark) => mark.id),
+      ),
     );
     const accept = ChangeSet.of(decided, text.length);
     const accepted = applyChanges(text, decided);
@@ -2029,6 +2738,14 @@ function untrackedSpec(
  * tracked, after the acceptance. */
 const acceptTrackedAnnotation = Annotation.define<boolean>();
 
+/** Put on it with the marks the refusal named (`EditError.marks`), which Make Edit accepts from
+ * wherever they are (the review of #2484). */
+const acceptNamedAnnotation = Annotation.define<readonly string[]>();
+
+/** Put on it with the refusal itself where it names the changes it would take into the author's
+ * (#2472): Make Edit tries those first, as the question did. */
+const acceptWhyAnnotation = Annotation.define<EditError>();
+
 /**
  * With Track Changes on, an edit that another person's pending change is in the way of (`why`: their
  * line break taken in, or their changes hidden in code), which no unit holds either: the person is
@@ -2042,21 +2759,30 @@ function acceptedTracked(
   why?: EditError,
 ): TransactionSpec | null {
   const start = tr.startState;
+  // (On Make Edit the refusal is gone: what it named and, for #2472's, itself ride on the edit.)
+  const asked = why ?? tr.annotation(acceptWhyAnnotation);
+  const named = asked?.marks ?? tr.annotation(acceptNamedAnnotation);
   const plan = acceptPlan(
     start,
     start.doc.toString(),
     start.field(parsedField),
     edits,
     backward,
-    why,
+    asked,
     true,
+    named,
   );
   if (!plan) return null;
   if (tr.annotation(untrackedAnswerAnnotation) !== true) {
     return holdEdit(
       tr,
       'accept-pending',
-      [...annotationsOfTransaction(tr), acceptTrackedAnnotation.of(true)],
+      [
+        ...annotationsOfTransaction(tr),
+        acceptTrackedAnnotation.of(true),
+        ...(named ? [acceptNamedAnnotation.of(named)] : []),
+        ...(asked?.message.startsWith(TAKES_THEIRS) ? [acceptWhyAnnotation.of(asked)] : []),
+      ],
       plan.words,
     );
   }
@@ -2439,6 +3165,7 @@ export function trackedTyping(): Extension {
     rawWhileTracking,
     rawEditsRefused,
     untrackedRunField,
+    untrackedPlaceField,
     untrackedAsking,
     systemCorrections(),
   ];

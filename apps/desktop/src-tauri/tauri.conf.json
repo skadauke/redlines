@@ -72,12 +72,27 @@
         "trafficLightPosition": { "x": 20, "y": 22 }
       },
       {
+        "label": "welcome",
+        "create": false,
+        "url": "welcome.html",
+        "title": "Welcome to Redlines",
+        "width": 480,
+        "height": 400,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "center": true,
+        "visible": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      },
+      {
         "label": "about",
         "create": false,
         "url": "about.html",
         "title": "About Redlines",
         "width": 300,
-        "height": 296,
+        "height": 320,
         "resizable": false,
         "minimizable": false,
         "maximizable": false,

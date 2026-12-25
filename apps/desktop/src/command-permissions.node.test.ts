@@ -1,3 +1,4 @@
+// @whole-tree: the windows' sources and capabilities
 // Each window may call the app's own commands (src-tauri/src/lib.rs, `generate_handler!`) that its
 // code calls, and no others. Tauri refuses a command that no capability grants once `build.rs`
 // lists it in the app manifest; what this test keeps in step is the three things a person could
@@ -20,6 +21,7 @@ const WINDOWS = [
   { capability: 'preferences', entry: 'preferences/main.ts', windows: ['preferences'] },
   { capability: 'install', entry: 'install/main.ts', windows: ['install'] },
   { capability: 'about', entry: 'about/main.ts', windows: ['about'] },
+  { capability: 'welcome', entry: 'welcome/main.ts', windows: ['welcome'] },
   {
     capability: 'openclaw-setup',
     entry: 'openclaw-setup/main.ts',

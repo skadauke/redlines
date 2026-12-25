@@ -6,7 +6,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { COPYRIGHT, loadAbout, versionLine, type About } from '../about.ts';
+import { COPYRIGHT, loadAbout, showVersion, type About } from '../about.ts';
 import { loadSettings } from '../settings.ts';
 import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
@@ -20,6 +20,10 @@ import redline from '../../src-tauri/icons/family/redline.png';
 import '@redlines/themes/fonts.css';
 import '@redlines/themes/tokens.css';
 import './about.css';
+import { swallowBackAndForward } from '../text-system-keys.ts';
+
+// ⌃⌘← and ⌃⌘→ do nothing here, without a sound (#2341).
+swallowBackAndForward();
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 
@@ -54,7 +58,7 @@ const about: About = isTauri
     })
   : { name: 'Redlines', version: '0.0.0-dev', build: 'browser' };
 element('name').textContent = about.name;
-element('version').textContent = about.version ? versionLine(about) : '';
+showVersion(element('version'), about);
 element('copyright').textContent = COPYRIGHT;
 
 // Acknowledgements: the notices of what the app includes, in a window of their own that shows them as

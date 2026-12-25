@@ -2,14 +2,7 @@
 // that touches another mark, where the markers of both read as punctuation to the delimiters between
 // them, and deciding either mark changes which delimiters stand next to which (format §3.1, rule 5).
 
-import { micromark } from 'micromark';
-import {
-  gfmAutolinkLiteral,
-  gfmAutolinkLiteralHtml,
-} from 'micromark-extension-gfm-autolink-literal';
-import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
-import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
-import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item';
+import { readHtml } from './micromark-read.ts';
 import { lineEnd, lineStart, nextLineStart } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
@@ -22,6 +15,7 @@ import { markerRanges } from './markers.ts';
 import { parse } from './parse.ts';
 import type { MarkRange, Parsed, Range } from './types.ts';
 import { newestView } from './views.ts';
+import { maxOf, minOf } from './many.ts';
 
 /**
  * The text with the delimiters that are no emphasis left out, in the same places: an escaped
@@ -180,24 +174,6 @@ export function neighbours(after: string, seeds: ReadonlySet<string>): MarkRange
   return parsed.marks.filter((mark) => cluster.has(mark.id));
 }
 
-/** What micromark, with GFM, reads `source` as, with comments and white space folded. */
-function readHtml(source: string): string {
-  return micromark(source, {
-    allowDangerousHtml: true,
-    extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
-    htmlExtensions: [
-      gfmAutolinkLiteralHtml(),
-      gfmStrikethroughHtml(),
-      gfmTableHtml(),
-      gfmTaskListItemHtml(),
-    ],
-  })
-    .replace(/<!--[^]*?-->/g, '')
-    .replace(/\s+/g, ' ')
-    .replace(/ ?(<[^>]*>) ?/g, '$1')
-    .trim();
-}
-
 /** Whether micromark reads the body of `text` as its newest view. */
 export function readsLikeView(text: string): boolean {
   const ledger = parse(text).ledgerRange;
@@ -229,8 +205,8 @@ export function hardBreakBesideDeletionReadsOtherwise(
   if (!typed || changes.length === 0) return false;
   const after = applyChanges(text, changes);
   const parsed = parse(after);
-  const first = Math.min(...changes.map((change) => change.from));
-  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const first = minOf(changes.map((change) => change.from));
+  const last = maxOf(changes.map((change) => change.from + change.insert.length));
   const near = parsed.marks.filter(
     (mark) =>
       mark.kind !== 'cmt' &&

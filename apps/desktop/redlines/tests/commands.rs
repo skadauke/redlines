@@ -156,6 +156,68 @@ fn str_replace_writes_a_tracked_change_and_reject_restores_the_exact_bytes() {
 }
 
 #[test]
+fn an_edit_in_a_grid_table_of_a_qmd_file_is_fitted_to_its_cell() {
+    // The format library leaves the fitting to its host, and the program has it from the start
+    // (#2237): the column is made wider on every line, and rejecting gives the bytes back.
+    let table = "Before.\n\n+-----+-----+\n| a   | b   |\n+-----+-----+\n\nAfter.\n";
+    let folder = Folder::new();
+    let file = folder.file("talk.qmd", table);
+    let args = [&["--old", "| a   |", "--new", "| apple |"], &AS_CLAUDE[..]].concat();
+    let printed = works(&file, "str-replace", &args);
+    let id = printed
+        .strip_prefix("Suggested 1 change: ")
+        .expect(&printed)
+        .trim_end()
+        .to_owned();
+    assert_eq!(
+        works(&file, "view", &[])
+            .trim_end()
+            .lines()
+            .skip_while(|line| !line.starts_with("Before."))
+            .collect::<Vec<_>>(),
+        [
+            "Before.",
+            "",
+            "+--------+-----+",
+            "| apple  | b   |",
+            "+--------+-----+",
+            "",
+            "After.",
+        ],
+    );
+    assert_eq!(works(&file, "reject", &[&id]), format!("Rejected {id}\n"));
+    assert_eq!(fs::read(&file).unwrap(), table.as_bytes());
+}
+
+#[test]
+fn str_replace_of_an_item_made_a_heading_is_one_replacement_of_the_list() {
+    // A change of a block's kind is one replacement of the whole blocks, as the tools write it
+    // (format §3.11, #2187), and rejecting it gives back the file's bytes.
+    let before = "Intro.\n\n- Mooring list\n- Tide table\n\nAfter.\n";
+    let folder = Folder::new();
+    let file = folder.file("plan.md", before);
+    let args = [
+        &["--old", "- Mooring list", "--new", "## Mooring list"],
+        &AS_CLAUDE[..],
+    ];
+    let printed = works(&file, "str-replace", &args.concat());
+    let id = printed
+        .strip_prefix("Suggested 1 change: ")
+        .expect(&printed)
+        .trim_end()
+        .to_owned();
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(
+        text.starts_with(&format!(
+            "Intro.\n\n<!--sub {id} - Mooring list\\n- Tide table-->\n## Mooring list\n- Tide table<!--/{id}-->\n\nAfter.\n"
+        )),
+        "{text}"
+    );
+    assert_eq!(works(&file, "reject", &[&id]), format!("Rejected {id}\n"));
+    assert_eq!(fs::read(&file).unwrap(), before.as_bytes());
+}
+
+#[test]
 fn str_replace_of_a_rewritten_paragraph_prints_one_change() {
     let old = "The importer reads every file in the folder and writes one record for each line it finds there.";
     let new = "The importer reads each file once and writes a record per line.";

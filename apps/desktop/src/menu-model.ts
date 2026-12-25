@@ -66,16 +66,15 @@ export interface MenuCommands {
   /** Shows the word count in the window's corner, or hides it (Preferences' switch). */
   toggleWordCount(): void;
   toggleTracking(): void;
-  /**
-   * Accepts the changes in the selection, or with only a caret all of them, and turns Track Changes
-   * off (`Editor.acceptAllAndStopTracking`).
-   */
-  acceptAllAndStopTracking(): void;
-  openReview(): void;
   /** Shows resolved comments in the rail, or hides them. */
   toggleResolved(): void;
-  /** Pastes the clipboard's plain text at the selection. */
-  pastePlain(): void;
+  /**
+   * ⌘A: the selection grows by one step, out to the whole document (#2354); in a text field, the
+   * field's text.
+   */
+  selectMore(): void;
+  /** ⇧⌘A: the whole document at once; in a text field, the field's text. */
+  selectAll(): void;
   /**
    * Undo, which goes to the document's history, or to the text field that has the keys: a comment
    * box, the find bar, a Preferences field (`MenuState.inDocument`).
@@ -92,8 +91,6 @@ export interface MenuCommands {
   smallerText(): void;
   /** Takes the text size back to the theme's own. */
   actualTextSize(): void;
-  nextChange(): void;
-  previousChange(): void;
   /** Checks for an update now, and says what it found in a notification. */
   checkForUpdates(): void;
   /** Opens the Preferences window, or brings it forward. */
@@ -110,6 +107,11 @@ export interface MenuCommands {
    */
   writeToLog?(): void;
   revealDevLog?(): void;
+  /**
+   * Help › Welcome to Redlines, in every build (#2351): the app's own document to try it in, here
+   * when the window holds nothing, and otherwise in a window of its own.
+   */
+  welcomeDocument(): void;
   /** Help › Replay Onboarding, in dev builds only (#1206): the first-launch sheet and tour again. */
   replayOnboarding?(): void;
   /**
@@ -158,6 +160,10 @@ export interface MenuState {
   canGoBack?: boolean;
   /** Whether Back left a file ahead, for File › Forward. */
   canGoForward?: boolean;
+  /** The name of the file Back opens, as its window's title shows it, for the row to say (#2341). */
+  backTo?: string | null;
+  /** The name of the file Forward opens. */
+  forwardTo?: string | null;
   /** The editor's `EditorUiState.activeCommands`. */
   activeCommands: readonly string[];
   /** The editor's `EditorUiState.enabledCommands`. */
@@ -191,7 +197,6 @@ interface StandardRow {
     | 'Cut'
     | 'Copy'
     | 'Paste'
-    | 'SelectAll'
     | 'Fullscreen'
     | 'CloseWindow'
     | 'Minimize'
@@ -227,6 +232,8 @@ export interface ActionRow {
    * no menu bar: the editor's keymap has the key, or the browser keeps it.
    */
   keyInMenuOnly?: true;
+  /** More words the command palette finds it by, besides its text and its menu's title. */
+  synonyms?: readonly string[];
 }
 
 export interface SubmenuRow {
@@ -288,6 +295,25 @@ const acceleratorOf = (shortcut: string | undefined) =>
 
 const SEPARATOR: StandardRow = { item: 'Separator' };
 
+/** Paste as Plain Text's command, which the Edit menu shows beside the Mac's Paste. */
+const PASTE_PLAIN = 'edit.pastePlain';
+
+/**
+ * Commands whose rows the menus place among their own, where those rows were before they were
+ * commands (#2358): never moved by becoming one. A menu's other commands follow its own rows.
+ */
+const PLACED: ReadonlySet<string> = new Set([
+  PASTE_PLAIN,
+  'review.acceptAllStop',
+  'review.start',
+  'review.next',
+  'review.previous',
+]);
+
+/** Rows without a separator next to another, as a menu with no `PLACED` command registered has. */
+const tidy = (rows: readonly MenuRow[]): MenuRow[] =>
+  rows.filter((row, i) => !(row === SEPARATOR && rows[i - 1] === SEPARATOR));
+
 function commandRow(command: EditorCommand, registry: CommandRegistry): ActionRow {
   const { id } = command;
   return {
@@ -334,10 +360,48 @@ export function drawnCommandsCheck(registry: CommandRegistry): () => void {
 export function appMenuModel(
   commands: MenuCommands,
   registry: CommandRegistry,
-  options: { browser?: boolean } = {},
+  options: {
+    browser?: boolean;
+    /**
+     * The order of each menu's registered commands, by menu: the palette's (`MENU_ORDER` of
+     * @redlines/toolbar, #2358), so that the menu bar and the palette list them alike. A command it
+     * doesn't name follows, in the registry's order.
+     */
+    order?: Readonly<Record<string, readonly string[]>>;
+  } = {},
 ): MenuModel {
   // In a browser the zoom is the browser's own: its three keys stay with it (design §5.1).
   const zoomKey = options.browser ? { keyInMenuOnly: true as const } : {};
+  /** A menu's registered commands, in the palette's order where it gives one. */
+  const commandsOf = (menu: NonNullable<EditorCommand['menu']>): EditorCommand[] => {
+    const listed = registry.list().filter((command) => command.menu === menu);
+    const order = options.order?.[menu];
+    if (!order) return listed;
+    const rank = (command: EditorCommand) => {
+      const at = order.indexOf(command.id);
+      return at < 0 ? order.length : at;
+    };
+    // Stable: those the order doesn't name keep the registry's order, after the others.
+    return listed
+      .map((command, index) => ({ command, index }))
+      .sort((a, b) => rank(a.command) - rank(b.command) || a.index - b.index)
+      .map(({ command }) => command);
+  };
+  /**
+   * The rows of the commands `ids` registered with `menu`, in that order, where that menu places
+   * them: a command that names no menu, or another, has no row here.
+   */
+  const placed = (menu: NonNullable<EditorCommand['menu']>, ...ids: string[]): MenuRow[] =>
+    ids.flatMap((id) => {
+      const command = registry.list().find((one) => one.id === id && one.menu === menu);
+      return command ? [commandRow(command, registry)] : [];
+    });
+  /** The rows of `commands`, with a separator wherever the group changes. */
+  const rowsOfCommands = (commands: readonly EditorCommand[]): MenuRow[] =>
+    commands.flatMap((command, i) => {
+      const row = commandRow(command, registry);
+      return i > 0 && commands[i - 1]?.group !== command.group ? [SEPARATOR, row] : [row];
+    });
   /**
    * A menu's own rows, then its registered commands in order, set apart from them, with a separator
    * wherever the group changes.
@@ -347,11 +411,8 @@ export function appMenuModel(
     rows: readonly MenuRow[],
     last: readonly MenuRow[] = [],
   ): MenuRow[] => {
-    const registered = registry.list().filter((command) => command.menu === menu);
-    const commandRows = registered.flatMap((command, i) => {
-      const row = commandRow(command, registry);
-      return i > 0 && registered[i - 1]?.group !== command.group ? [SEPARATOR, row] : [row];
-    });
+    // Paste as Plain Text has its place beside Paste, among the Mac's items, and so on (`PLACED`).
+    const commandRows = rowsOfCommands(commandsOf(menu).filter(({ id }) => !PLACED.has(id)));
     const body =
       rows.length && commandRows.length
         ? [...rows, SEPARATOR, ...commandRows]
@@ -368,10 +429,6 @@ export function appMenuModel(
     // A Plain-only file has Plain alone (the title bar's menu says why, in its hint).
     enabled: view === 'raw' ? undefined : (state) => !state.plainOnly,
   });
-  // Reviewing needs a document with redlines. The Redlines view is there for any document
-  // (design §5.3), and a disabled item would take its shortcut away.
-  const hasRedlines = (state: MenuState) => state.hasRedlines;
-
   const menus: AppMenu[] = [
     {
       title: 'Redlines',
@@ -432,17 +489,22 @@ export function appMenuModel(
         SEPARATOR,
         // Between the files this window has shown (#1865), with no button on screen. ⌃⌘← and ⌃⌘→:
         // ⌥⌘← and ⌥⌘→ are a table's Insert Column Left and Right, and ⌘[ and ⌘] Outdent and Indent.
+        // Each names the file it goes to (#2341), and is plain and gray with nowhere to go.
         {
           text: 'Back',
           accelerator: 'Ctrl+Cmd+ArrowLeft',
           action: () => commands.goBack(),
           enabled: (state) => state.canGoBack === true,
+          textFor: (state) => goesTo('Back', state.canGoBack ? state.backTo : null),
+          synonyms: ['previous file', 'history', 'go back'],
         },
         {
           text: 'Forward',
           accelerator: 'Ctrl+Cmd+ArrowRight',
           action: () => commands.goForward(),
           enabled: (state) => state.canGoForward === true,
+          textFor: (state) => goesTo('Forward', state.canGoForward ? state.forwardTo : null),
+          synonyms: ['next file', 'history', 'go forward'],
         },
         SEPARATOR,
         { text: 'Save', accelerator: 'CmdOrCtrl+S', action: () => commands.save() },
@@ -504,16 +566,37 @@ export function appMenuModel(
         { item: 'Cut' },
         { item: 'Copy' },
         { item: 'Paste' },
+        // Paste as Plain Text, a command (#2358), stays beside the Mac's Paste.
+        ...placed('edit', PASTE_PLAIN),
+        // The app's own items, not the Mac's Select All: ⌘A grows the selection by steps and ⇧⌘A
+        // takes everything (#2354). The editor's keymap has both keys; in a text field the menu's
+        // row selects the field's text, as the Mac's item would.
         {
-          text: 'Paste as Plain Text',
-          accelerator: 'Shift+CmdOrCtrl+V',
-          action: () => commands.pastePlain(),
+          text: 'Select More',
+          accelerator: 'CmdOrCtrl+A',
+          action: () => commands.selectMore(),
+          keyInMenuOnly: true,
         },
-        { item: 'SelectAll' },
+        {
+          text: 'Select All',
+          accelerator: 'Shift+CmdOrCtrl+A',
+          action: () => commands.selectAll(),
+          keyInMenuOnly: true,
+        },
       ]),
     },
     { title: 'Insert', rows: withCommands('insert', []) },
-    { title: 'Format', rows: withCommands('format', []) },
+    {
+      title: 'Format',
+      // The picture's commands are a submenu of Format (#2358), as the palette's Image menu.
+      rows: ((): MenuRow[] => {
+        const rows = withCommands('format', []);
+        const image = rowsOfCommands(commandsOf('image'));
+        if (!image.length) return rows;
+        const submenu: SubmenuRow = { text: 'Image', rows: image };
+        return rows.length ? [...rows, SEPARATOR, submenu] : [submenu];
+      })(),
+    },
     { title: 'Paragraph', rows: withCommands('paragraph', []) },
     {
       title: 'Table',
@@ -635,42 +718,32 @@ export function appMenuModel(
     },
     {
       title: 'Review',
-      rows: withCommands('review', [
-        {
-          text: 'Track Changes',
-          accelerator: 'Shift+CmdOrCtrl+E',
-          action: () => commands.toggleTracking(),
-          checked: (state) => state.tracking,
-          enabled: (state) => !state.plainOnly,
-        },
-        {
-          text: 'Accept All Changes and Stop Tracking',
-          action: () => commands.acceptAllAndStopTracking(),
-          enabled: (state) => state.canAcceptAll,
-        },
-        SEPARATOR,
-        { text: 'Review Changes', action: () => commands.openReview(), enabled: hasRedlines },
-        {
-          text: 'Next Change',
-          accelerator: 'Alt+CmdOrCtrl+]',
-          action: () => commands.nextChange(),
-          enabled: hasRedlines,
-        },
-        {
-          text: 'Previous Change',
-          accelerator: 'Alt+CmdOrCtrl+[',
-          action: () => commands.previousChange(),
-          enabled: hasRedlines,
-        },
-        SEPARATOR,
-        // A rail option, with the other things the Review menu does to the rail. Any document can
-        // show them.
-        {
-          text: 'Show Resolved Comments',
-          action: () => commands.toggleResolved(),
-          checked: (state) => state.showResolved,
-        },
-      ]),
+      rows: withCommands(
+        'review',
+        tidy([
+          {
+            text: 'Track Changes',
+            accelerator: 'Shift+CmdOrCtrl+E',
+            action: () => commands.toggleTracking(),
+            checked: (state) => state.tracking,
+            enabled: (state) => !state.plainOnly,
+          },
+          // After Track Changes, as before it was a command (#2358, design §5.3).
+          ...placed('review', 'review.acceptAllStop'),
+          SEPARATOR,
+          // Review Changes, Next Change and Previous Change: the review's commands, which a document
+          // with any redlines enables (`hasRedlines`), comments and highlights included.
+          ...placed('review', 'review.start', 'review.next', 'review.previous'),
+          SEPARATOR,
+          // A rail option, with the other things the Review menu does to the rail. Any document can
+          // show them.
+          {
+            text: 'Show Resolved Comments',
+            action: () => commands.toggleResolved(),
+            checked: (state) => state.showResolved,
+          },
+        ]),
+      ),
     },
     {
       title: 'Window',
@@ -686,6 +759,8 @@ export function appMenuModel(
       title: 'Help',
       helpMenu: true,
       rows: [
+        { text: 'Welcome to Redlines', action: () => commands.welcomeDocument() },
+        SEPARATOR,
         { text: 'Report a Problem…', action: () => commands.reportProblem() },
         { text: 'Reveal Log', action: () => commands.revealCrashLog() },
         ...(commands.writeToLog && commands.revealDevLog
@@ -733,4 +808,20 @@ function withIds(menu: AppMenu): AppMenu {
       return row;
     });
   return { ...menu, rows: rows(menu.rows) };
+}
+
+/** The most characters of a file's name a Back or Forward row shows; a longer one loses its middle. */
+export const GOES_TO_MOST = 40;
+
+/** `Back to “Build 25.md”`, or the plain word when there is no file to name. */
+export function goesTo(word: string, name: string | null | undefined): string {
+  if (!name) return word;
+  // Cut by characters, not UTF-16 units, so that an emoji isn't split in two.
+  const chars = Array.from(name);
+  const half = Math.floor((GOES_TO_MOST - 1) / 2);
+  const shown =
+    chars.length <= GOES_TO_MOST
+      ? name
+      : `${chars.slice(0, GOES_TO_MOST - 1 - half).join('')}…${chars.slice(-half).join('')}`;
+  return `${word} to “${shown}”`;
 }

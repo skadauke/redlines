@@ -13,10 +13,13 @@
 import { applyChanges } from './changes.ts';
 import { lineEnd, lineStart } from './blocks.ts';
 import type { TextChange } from './types.ts';
+import { minOf } from './many.ts';
 
-/** The openers of comments and highlights, then other markers, at the end of a line. */
+/** The openers of comments and highlights, then other markers, at the end of a line. A marker ends at
+ * its first `-->`, as a reader reads it (a payload never holds `--`, format §2.5): read lazily, a
+ * marker could end at any later one, and a line of many markers was tried in every way (#2629). */
 const OPENERS_AT_END =
-  /((?:<!--(?:cmt|hl) [a-z0-9]+(?: [^]*?)?-->)+)((?:<!--(?:split|ins|del|sub) [a-z0-9]+(?: [^]*?)?-->|<!--\/[a-z0-9]+-->)*)[ \t]*$/;
+  /((?:<!--(?:cmt|hl) [a-z0-9]+(?: (?:[^-]|-(?!->))*)?-->)+)((?:<!--(?:split|ins|del|sub) [a-z0-9]+(?: (?:[^-]|-(?!->))*)?-->|<!--\/[a-z0-9]+-->)*)[ \t]*$/;
 /** An item's line with nothing after its marker (a pending insertion's closer at most). */
 const EMPTY_ITEM =
   /^([ \t>]*)(?:[-+*]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?(?:<!--\/[a-z0-9]+-->)*[ \t]*$/;
@@ -41,13 +44,14 @@ function lineAt(text: string, at: number): { line: string; end: number; next: nu
 export function openerPastNewItem(text: string, changes: readonly TextChange[]): TextChange[] {
   if (!changes.some((change) => change.insert.includes('\n'))) return [...changes];
   const after = applyChanges(text, changes);
-  const first = Math.min(...changes.map((change) => change.from));
+  const first = minOf(changes.map((change) => change.from));
   const at = lineStart(after, first);
   const top = lineAt(after, at);
   if (top.next < 0) return [...changes];
   const own = ITEM.exec(top.line);
+  if (!own) return [...changes];
   const found = OPENERS_AT_END.exec(top.line);
-  if (!own || !found) return [...changes];
+  if (!found) return [...changes];
   // Only an empty item that the change wrote: where the files meet again after the change, the
   // rest of the text is as it was (an empty item already there is no Return's).
   let shift = 0;

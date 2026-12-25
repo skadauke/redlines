@@ -5,6 +5,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
 import { parsed } from '../test-editors.ts';
+import { newestView } from '@redlines/format';
+import { withDialect } from '../../../format/src/dialect.ts';
+import { expectSound } from '../../../format/src/oracle.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -92,9 +95,9 @@ describe('a callout typed in a list item, Track Changes on', () => {
   });
 });
 
-// Text typed at the start of a callout's body in a list item (#1994): no form at the grain of the
-// key reads alike, so the div is replaced, its closer alone under the closing fence in the item.
-// It was asked about as untrackable ("Changes on a ::: line can't be tracked.").
+// Text typed at the start of a callout's body in a list item (#1994): a plain insertion, its opener
+// alone on a line under the fence, which pandoc reads as a line of its own (#2268). It was a
+// replacement of the whole div, and before that asked about as untrackable.
 describe("text typed at the start of a callout's body in a list item, Track Changes on", () => {
   for (const [label, doc] of [
     ['an item', '- An item\n\n  ::: {.callout-note}\n  Its body here.\n  :::\n\nAfter.\n'],
@@ -117,9 +120,15 @@ describe("text typed at the start of a callout's body in a list item, Track Chan
       await tick();
       expect(asked).toEqual([]);
       const file = editor.getDoc();
-      expect(file).toContain('<!--sub');
-      expect(file).toContain('New Its body here.');
+      expect(file).not.toContain('<!--sub');
+      expect(file).toMatch(
+        /\n[ >]*<!--ins [a-z0-9]{4}-->\n[ >]*\n[ >]*New <!--\/[a-z0-9]{4}-->Its body here\./,
+      );
       expect(fenceMarkers(file)).toEqual([]);
+      withDialect('pandoc', () => {
+        expect(newestView(file).text).toContain('New Its body here.');
+        expectSound(label, file);
+      });
     });
   }
 });

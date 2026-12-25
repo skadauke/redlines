@@ -28,9 +28,11 @@ import { EditError } from './errors.ts';
 import { inspectPlace } from './inline.ts';
 import { applyChanges } from './changes.ts';
 import { readHtml, readHtmlExactly } from './micromark-read.ts';
+import { underDivFence } from './div-ends.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView } from './views.ts';
 import type { DocView, MarkKind, MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
+import { pushAll } from './many.ts';
 
 /** Where a position of the text went in the changed text, or null when a change took it away or
  * it lies inside text that a change replaced. Text inserted at the position goes in front of it. */
@@ -397,11 +399,13 @@ function scaffolds(
     const list = old && movableItemOpener(current, range.from) ? oldList(range.from) : undefined;
     if (old && !list) continue;
     const read = lineStartKind(current, range.from, hidden);
-    // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
+    // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849),
+    // and under a div's opening fence in a pandoc file (#2268).
     // An old opener after a bullet is at its item's start, where the reader of line starts may take
     // a numbered line under a paragraph for a lazy one (#446): micromark decides it below.
     const kind =
-      read === 'continuation' && (old || afterDefinitions(current, range.from, hidden))
+      read === 'continuation' &&
+      (old || afterDefinitions(current, range.from, hidden) || underDivFence(current, range.from))
         ? 'block'
         : read;
     if (kind !== 'block' && !(removing && kind === 'continuation')) continue;
@@ -414,7 +418,7 @@ function scaffolds(
     if (removing && run.every((s) => s.closes && (s.kind === 'cmt' || s.kind === 'hl'))) {
       const moved = movedBack(current, hidden, range.from, last.to);
       if (moved) {
-        repairs.push(...moved);
+        pushAll(repairs, moved);
         continue;
       }
     }
@@ -443,16 +447,17 @@ function scaffolds(
     // space follows it, which its own line would leave at the text's start.)
     if (list) {
       if (above || listReadsOtherwise(current, list, each)) continue;
-      repairs.push(...each);
+      pushAll(repairs, each);
       continue;
     }
     if (above && readsOtherwise(current, each) && !readsOtherwise(current, up)) {
-      repairs.push(...up);
+      pushAll(repairs, up);
     } else {
-      repairs.push(
-        ...(lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
+      pushAll(
+        repairs,
+        lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
           ? [lastCarrier]
-          : each),
+          : each,
       );
     }
     // Closers at the end of the line keep the text off no opener: they get a line of their own,

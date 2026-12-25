@@ -1,3 +1,4 @@
+// @whole-tree: runs scripts/build-quicklook
 // The types that the Quick Look extensions list (scripts/build-quicklook, #1359). Quick Look asks an
 // extension for a file by the file's own type, never by what the type conforms to, so a Mac where
 // another app's type wins `.qmd` previews it in Redlines only if the extension lists that type. Two
